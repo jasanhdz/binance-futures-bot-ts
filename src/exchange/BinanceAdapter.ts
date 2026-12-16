@@ -24,6 +24,11 @@ import {
 } from './rate-limit';
 import { SharedBinanceRateLimiter } from './shared-binance-rate-limit';
 import { randomBytes } from 'node:crypto';
+import {
+  formatDecimal,
+  formatPrice as formatPriceAtTick,
+  formatQuantity as formatQuantityAtStep,
+} from './format';
 import { performance } from 'node:perf_hooks';
 import {
   validMicroBurstSettlementIdentity,
@@ -550,34 +555,38 @@ export class BinanceExchange implements Exchange {
     return m.includes('positionside') || m.includes('position side');
   }
 
-  /**
-   * Get price precision (decimal places) for a symbol from cached exchange info.
-   * Falls back to 2 for USDT pairs if cache is not available.
-   */
-  private getPricePrecision(symbol: string): number {
-    if (this.exchangeInfoCache) {
-      const s = this.exchangeInfoCache.data.symbols?.find((x: any) => x.symbol === symbol);
-      if (s) {
-        const pf = s.filters.find((f: any) => f.filterType === 'PRICE_FILTER');
-        if (pf?.tickSize) {
-          const tickStr = String(pf.tickSize);
-          if (tickStr.includes('.')) {
-            // Count significant decimal places (e.g., "0.01" → 2)
-            const decimals = tickStr.split('.')[1]!;
-            const trimmed = decimals.replace(/0+$/, '');
-            return Math.max(trimmed.length, 0);
-          }
-          return 0;
-        }
-      }
-    }
-    // Default: 2 for USDT pairs (ETH, BTC, etc.)
-    return 2;
+  /** PRICE_FILTER / (MARKET_)LOT_SIZE of a symbol from the cached exchangeInfo, if loaded. */
+  private cachedOrderSteps(
+    symbol: string,
+  ): { tickSize?: string; stepSize?: string; marketStepSize?: string } {
+    const info = this.exchangeInfoCache?.data;
+    const entry = info?.symbols?.find?.((x: any) => x.symbol === symbol);
+    if (!entry || !Array.isArray(entry.filters)) return {};
+    const filter = (type: string) => entry.filters.find((f: any) => f?.filterType === type);
+    const lot = filter('LOT_SIZE')?.stepSize;
+    const market = filter('MARKET_LOT_SIZE')?.stepSize;
+    const valid = (v: unknown) => (typeof v === 'string' && Number(v) > 0 ? v : undefined);
+    return {
+      tickSize: valid(filter('PRICE_FILTER')?.tickSize),
+      stepSize: valid(lot),
+      marketStepSize: valid(market) ?? valid(lot),
+    };
   }
 
-  /** Format a price to the correct precision for the symbol */
+  /**
+   * Plain-decimal price at the symbol's tick (see exchange/format.ts). Without
+   * cached filters the value is still sent as a plain decimal, never exponent form.
+   */
   private formatPrice(symbol: string, price: number): string {
-    return price.toFixed(this.getPricePrecision(symbol));
+    const { tickSize } = this.cachedOrderSteps(symbol);
+    return tickSize ? formatPriceAtTick(price, tickSize) : formatDecimal(price);
+  }
+
+  /** Plain-decimal quantity rounded down to the symbol's (market) step size. */
+  private formatQuantity(symbol: string, quantity: number, market = true): string {
+    const steps = this.cachedOrderSteps(symbol);
+    const step = market ? steps.marketStepSize : steps.stepSize;
+    return step ? formatQuantityAtStep(quantity, step) : formatDecimal(quantity);
   }
 
   // ---------- Exchange implementation ----------
@@ -1255,7 +1264,7 @@ export class BinanceExchange implements Exchange {
     const base: any = {
       symbol,
       type: 'MARKET' as const,
-      quantity: String(quantity),
+      quantity: this.formatQuantity(symbol, quantity),
       newOrderRespType: 'RESULT' as const,
       side: side === 'LONG' ? 'BUY' : 'SELL',
       ...(clientOrderId ? { newClientOrderId: clientOrderId } : {}),
@@ -1482,20 +1491,20 @@ export class BinanceExchange implements Exchange {
   async sendStopCloseOnce(
     request: import('./Exchange').IdentifiedStopRequest,
   ): Promise<import('./Exchange').StopOrderReceipt> {
+    if (!validIdentifiedStop(request)) throw new Error('STOP_REQUEST_INVALID');
     const params = {
       symbol: request.symbol,
       side: request.side === 'LONG' ? 'SELL' : 'BUY',
       positionSide: request.positionSide,
       algoType: 'CONDITIONAL',
       type: 'STOP_MARKET',
-      triggerPrice: String(request.triggerPrice),
+      triggerPrice: this.formatPrice(request.symbol, request.triggerPrice),
       workingType: request.workingType,
       ...(request.closePosition
         ? { closePosition: 'true' }
-        : { quantity: String(request.quantity), reduceOnly: 'true' }),
+        : { quantity: this.formatQuantity(request.symbol, request.quantity!), reduceOnly: 'true' }),
       clientAlgoId: request.clientOrderId,
     };
-    if (!validIdentifiedStop(request)) throw new Error('STOP_REQUEST_INVALID');
     const receipt = await this.enqueue(
       () => this.placeAlgoOrderRaw(params),
       DEFAULT_REQUEST_WEIGHT,
@@ -1660,7 +1669,7 @@ export class BinanceExchange implements Exchange {
     };
 
     if (qty) {
-      algoParams.quantity = String(qty);
+      algoParams.quantity = this.formatQuantity(symbol, qty);
       if (!hedge) algoParams.reduceOnly = 'true';
     } else {
       algoParams.closePosition = 'true';
@@ -1763,73 +1772,6 @@ export class BinanceExchange implements Exchange {
     }
   }
 
-  private async placeStopCloseAlgo(symbol: string, side: Side, stopPrice: number): Promise<void> {
-    const hedge = await this.mutationHedgeMode();
-
-    const params: any = {
-      symbol,
-      algoType: 'CONDITIONAL',
-      type: 'STOP_MARKET',
-      side: side === 'LONG' ? 'SELL' : 'BUY',
-      triggerPrice: this.formatPrice(symbol, stopPrice),
-      workingType: 'MARK_PRICE',
-      closePosition: 'true',
-    };
-
-    if (hedge) {
-      params.positionSide = side;
-    }
-
-    const timestamp = Date.now();
-    const recvWindow = this.connection.recvWindowMs;
-    const queryString =
-      Object.keys(params)
-        .map((key) => `${key}=${encodeURIComponent(params[key])}`)
-        .join('&') + `&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-
-    const signature = require('crypto')
-      .createHmac('sha256', this.connection.apiSecret)
-      .update(queryString)
-      .digest('hex');
-
-    const signedParams = {
-      ...params,
-      timestamp,
-      recvWindow,
-      signature,
-    };
-
-    await this.enqueue(
-      async () => {
-        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder`, {
-          method: 'POST',
-          headers: {
-            'X-MBX-APIKEY': this.connection.apiKey,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams(signedParams as any).toString(),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw rawHttpError(
-            'Algo Order failed',
-            response.status,
-            errorText,
-            response.headers.get('retry-after'),
-          );
-        }
-
-        return response.json();
-      },
-      DEFAULT_REQUEST_WEIGHT,
-      'protection_algo_mutation',
-      'critical',
-    );
-
-    this.log.info('api_stop_algo_placed', { symbol, side, stopPrice });
-  }
-
   async placeTpClose(
     symbol: string,
     side: Side,
@@ -1858,7 +1800,7 @@ export class BinanceExchange implements Exchange {
     };
 
     if (qty) {
-      algoParams.quantity = String(qty);
+      algoParams.quantity = this.formatQuantity(symbol, qty);
       if (!hedge) algoParams.reduceOnly = 'true';
     } else {
       algoParams.closePosition = 'true';
@@ -1924,7 +1866,7 @@ export class BinanceExchange implements Exchange {
       newClientOrderId: bracketClientId(type === 'STOP_MARKET' ? 'sl' : 'tp', symbol, side),
     };
     if (qty) {
-      params.quantity = String(qty);
+      params.quantity = this.formatQuantity(symbol, qty);
       if (!hedge) params.reduceOnly = 'true';
     } else {
       params.closePosition = 'true';
@@ -2028,73 +1970,6 @@ export class BinanceExchange implements Exchange {
     return res.json();
   }
 
-  private async placeTpCloseAlgo(symbol: string, side: Side, triggerPrice: number): Promise<void> {
-    const hedge = await this.mutationHedgeMode();
-
-    const params: any = {
-      symbol,
-      algoType: 'CONDITIONAL',
-      type: 'TAKE_PROFIT_MARKET',
-      side: side === 'LONG' ? 'SELL' : 'BUY',
-      triggerPrice: this.formatPrice(symbol, triggerPrice),
-      workingType: 'MARK_PRICE',
-      closePosition: 'true',
-    };
-
-    if (hedge) {
-      params.positionSide = side;
-    }
-
-    const timestamp = Date.now();
-    const recvWindow = this.connection.recvWindowMs;
-    const queryString =
-      Object.keys(params)
-        .map((key) => `${key}=${encodeURIComponent(params[key])}`)
-        .join('&') + `&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-
-    const signature = require('crypto')
-      .createHmac('sha256', this.connection.apiSecret)
-      .update(queryString)
-      .digest('hex');
-
-    const signedParams = {
-      ...params,
-      timestamp,
-      recvWindow,
-      signature,
-    };
-
-    await this.enqueue(
-      async () => {
-        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder`, {
-          method: 'POST',
-          headers: {
-            'X-MBX-APIKEY': this.connection.apiKey,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams(signedParams as any).toString(),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw rawHttpError(
-            'Algo TP Order failed',
-            response.status,
-            errorText,
-            response.headers.get('retry-after'),
-          );
-        }
-
-        return response.json();
-      },
-      DEFAULT_REQUEST_WEIGHT,
-      'protection_algo_mutation',
-      'critical',
-    );
-
-    this.log.info('api_tp_algo_placed', { symbol, side, tp: triggerPrice });
-  }
-
   async sendMarketCloseOnce(request: import('./Exchange').IdentifiedCloseRequest): Promise<void> {
     if (
       !/^[A-Z0-9]+$/.test(request.symbol) ||
@@ -2114,7 +1989,7 @@ export class BinanceExchange implements Exchange {
             symbol: request.symbol,
             type: 'MARKET',
             side: request.side === 'LONG' ? 'SELL' : 'BUY',
-            quantity: String(request.quantity),
+            quantity: this.formatQuantity(request.symbol, request.quantity),
             positionSide: request.positionSide,
             ...(request.positionSide === 'BOTH' ? { reduceOnly: 'true' as const } : {}),
             newClientOrderId: request.clientOrderId,
@@ -2194,7 +2069,7 @@ export class BinanceExchange implements Exchange {
     const base: any = {
       symbol,
       type: 'MARKET',
-      quantity: String(qtyAbs),
+      quantity: this.formatQuantity(symbol, qtyAbs),
       newOrderRespType: 'RESULT' as const,
       side: side === 'LONG' ? 'SELL' : 'BUY',
     };
@@ -2233,186 +2108,6 @@ export class BinanceExchange implements Exchange {
         : stops.reduce((a, b) => (Number(a.stopPrice) < Number(b.stopPrice) ? a : b));
 
     return { stopPrice: pick.stopPrice, orderId: pick.orderId };
-  }
-
-  async cancelCloseOrdersForSide(symbol: string, side: Side) {
-    try {
-      // 1. Cancelar Órdenes Estándar (Standard Orders)
-      const open = await this.enqueue(() => this.cli.futuresOpenOrders({ symbol }));
-      for (const o of open as any[]) {
-        if (
-          (o.type === 'STOP_MARKET' ||
-            o.type === 'TAKE_PROFIT_MARKET' ||
-            o.type === 'STOP' ||
-            o.type === 'TAKE_PROFIT') &&
-          (isTrueish(o.closePosition) || isTrueish(o.reduceOnly)) &&
-          (!o.positionSide || o.positionSide === side || o.positionSide === 'BOTH')
-        ) {
-          await this.enqueue(() =>
-            this.cli.futuresCancelOrder({ symbol, orderId: Number(o.orderId) }),
-          );
-        }
-      }
-
-      // 2. Cancelar Órdenes Algo (Conditional Orders) - EL ESLABÓN PERDIDO
-      // Necesario porque la App de Binance a veces crea estos stops
-      try {
-        const timestamp = Date.now();
-        const recvWindow = this.connection.recvWindowMs;
-        const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-        const signature = require('crypto')
-          .createHmac('sha256', this.connection.apiSecret)
-          .update(queryString)
-          .digest('hex');
-
-        const response = await this.enqueue(() =>
-          fetch(
-            `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
-            {
-              headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-            },
-          ),
-        );
-
-        if (response.ok) {
-          const algoOrders = await response.json();
-          for (const o of algoOrders as any[]) {
-            // Filtrar solo las órdenes condicionales que sean de cierre para nuestro lado
-            if (o.algoType !== 'CONDITIONAL') continue;
-
-            // Mapeo de lado: Si tengo LONG, el stop es SELL.
-            const wantSide = side === 'LONG' ? 'SELL' : 'BUY';
-
-            if (o.side !== wantSide) continue;
-
-            // Verificar si es Stop o TP
-            // Algo orders use 'orderType', not 'type'
-            const type = o.orderType || o.type;
-            const isStop = type === 'STOP_MARKET' || type === 'STOP';
-            const isTp = type === 'TAKE_PROFIT_MARKET' || type === 'TAKE_PROFIT';
-
-            if (isStop || isTp) {
-              // Usar el endpoint específico para cancelar Algo Orders
-              const cancelParams: any = { symbol, algoId: o.algoId };
-              const qs = `symbol=${symbol}&algoId=${o.algoId}&timestamp=${Date.now()}&recvWindow=${recvWindow}`;
-              const sig = require('crypto')
-                .createHmac('sha256', this.connection.apiSecret)
-                .update(qs)
-                .digest('hex');
-
-              const delRes = await this.enqueue(() =>
-                fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
-                  method: 'DELETE',
-                  headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-                }),
-              );
-
-              if (!delRes.ok) {
-                const txt = await delRes.text();
-                this.log.warn('cancel_algo_api_fail', {
-                  symbol,
-                  algoId: o.algoId,
-                  status: delRes.status,
-                  body: txt,
-                });
-              } else {
-                this.log.info('cancel_algo_success', { symbol, algoId: o.algoId });
-              }
-            }
-          }
-        }
-      } catch (err: any) {
-        // Ignorar errores de algo orders si no existen o fallan, para no bloquear el flujo principal
-        this.log.debug('cancel_algo_check_fail', { symbol, err: err?.message });
-      }
-    } catch (err) {
-      noteRateLimitFromError(err);
-      throw err;
-    }
-  }
-
-  async cancelStopOrdersForSide(symbol: string, side: Side) {
-    try {
-      // 1. Cancelar Órdenes Estándar (Standard Orders) - SOLO STOPS
-      const open = await this.enqueue(() => this.cli.futuresOpenOrders({ symbol }));
-      for (const o of open as any[]) {
-        if (
-          (o.type === 'STOP_MARKET' || o.type === 'STOP') &&
-          (isTrueish(o.closePosition) || isTrueish(o.reduceOnly)) &&
-          (!o.positionSide || o.positionSide === side || o.positionSide === 'BOTH')
-        ) {
-          await this.enqueue(() =>
-            this.cli.futuresCancelOrder({ symbol, orderId: Number(o.orderId) }),
-          );
-        }
-      }
-
-      // 2. Cancelar Órdenes Algo (Conditional Orders) - SOLO STOPS
-      try {
-        const timestamp = Date.now();
-        const recvWindow = this.connection.recvWindowMs;
-        const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-        const signature = require('crypto')
-          .createHmac('sha256', this.connection.apiSecret)
-          .update(queryString)
-          .digest('hex');
-
-        const response = await this.enqueue(() =>
-          fetch(
-            `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
-            {
-              headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-            },
-          ),
-        );
-
-        if (response.ok) {
-          const algoOrders = await response.json();
-          for (const o of algoOrders as any[]) {
-            if (o.algoType !== 'CONDITIONAL') continue;
-
-            const wantSide = side === 'LONG' ? 'SELL' : 'BUY';
-            if (o.side !== wantSide) continue;
-
-            const type = o.orderType || o.type;
-            const isStop = type === 'STOP_MARKET' || type === 'STOP';
-
-            // SOLO CANCELAR SI ES STOP (Ignorar TP)
-            if (isStop) {
-              const qs = `symbol=${symbol}&algoId=${o.algoId}&timestamp=${Date.now()}&recvWindow=${recvWindow}`;
-              const sig = require('crypto')
-                .createHmac('sha256', this.connection.apiSecret)
-                .update(qs)
-                .digest('hex');
-
-              const delRes = await this.enqueue(() =>
-                fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
-                  method: 'DELETE',
-                  headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-                }),
-              );
-
-              if (!delRes.ok) {
-                const txt = await delRes.text();
-                this.log.warn('cancel_algo_stop_fail', {
-                  symbol,
-                  algoId: o.algoId,
-                  status: delRes.status,
-                  body: txt,
-                });
-              } else {
-                this.log.info('cancel_algo_stop_success', { symbol, algoId: o.algoId });
-              }
-            }
-          }
-        }
-      } catch (err: any) {
-        this.log.debug('cancel_algo_stop_check_fail', { symbol, err: err?.message });
-      }
-    } catch (err) {
-      noteRateLimitFromError(err);
-      throw err;
-    }
   }
 
   private async cancelAlgoOrderRaw(symbol: string, algoId: string) {
@@ -3309,14 +3004,6 @@ export class BinanceExchange implements Exchange {
       throw new Error(`close-order listing failed: ${listingErrors.map(String).join('; ')}`);
     }
     return results;
-  }
-
-  async openTpForSide(symbol: string, side: Side) {
-    const list = await this.listCloseOrdersForSide(symbol, side);
-    const tps = list.filter((o) => o.type === 'TAKE_PROFIT_MARKET' || o.type === 'TAKE_PROFIT');
-    if (!tps.length) return null;
-    const pick = tps[0];
-    return { stopPrice: pick.stopPrice, orderId: pick.orderId };
   }
 
   async cancelOrdersByIds(symbol: string, orderIds: (string | number)[]) {
