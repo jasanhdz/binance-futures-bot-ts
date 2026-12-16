@@ -134,6 +134,21 @@ describe('OrderExecutionService (micro entry + durable stop)', () => {
     expect(sleep).not.toHaveBeenCalled();
     // One read before the entry (pre-existing position check) and one cross-check.
     expect(exchange.readActivePosition).toHaveBeenCalledTimes(2);
+    // Structured events checked by the testnet session report.
+    expect(logger.info).toHaveBeenCalledWith(
+      'entry_filled',
+      expect.objectContaining({
+        symbol: 'ETHUSDT',
+        orderId: 'order-1',
+        status: 'FILLED',
+        executedQty: 2,
+        avgPrice: 100,
+      }),
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      'initial_stop_confirmed',
+      expect.objectContaining({ symbol: 'ETHUSDT', stopPrice: 99 }),
+    );
   });
 
   it('refuses to absorb a position that existed before the entry', async () => {

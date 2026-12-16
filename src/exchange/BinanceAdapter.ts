@@ -863,6 +863,19 @@ export class BinanceExchange implements Exchange {
    * Plain-decimal price at the symbol's tick (see exchange/format.ts). Without
    * cached filters the value is still sent as a plain decimal, never exponent form.
    */
+  /**
+   * Audit of the exact decimal strings sent for an order (testnet validation checks
+   * that no quantity/price ever leaves in exponent notation).
+   */
+  private logOrderParams(
+    kind: 'MARKET_OPEN' | 'STOP_MARKET' | 'MARKET_CLOSE',
+    symbol: string,
+    params: { quantity?: string; triggerPrice?: string },
+    clientOrderId?: string,
+  ): void {
+    this.log.info('order_params_formatted', { kind, symbol, ...params, clientOrderId });
+  }
+
   private formatPrice(symbol: string, price: number): string {
     const { tickSize } = this.cachedOrderSteps(symbol);
     return tickSize ? formatPriceAtTick(price, tickSize) : formatDecimal(price);
@@ -1662,6 +1675,7 @@ export class BinanceExchange implements Exchange {
       ...(clientOrderId ? { newClientOrderId: clientOrderId } : {}),
     };
     const payload = hedge ? { ...base, positionSide: side } : base;
+    this.logOrderParams('MARKET_OPEN', symbol, { quantity: base.quantity }, clientOrderId);
 
     const t0 = Date.now();
     // The stream cannot answer for this symbol until it reports the order's effect.
@@ -1906,6 +1920,15 @@ export class BinanceExchange implements Exchange {
         : { quantity: this.formatQuantity(request.symbol, request.quantity!), reduceOnly: 'true' }),
       clientAlgoId: request.clientOrderId,
     };
+    this.logOrderParams(
+      'STOP_MARKET',
+      request.symbol,
+      {
+        triggerPrice: params.triggerPrice,
+        ...('quantity' in params ? { quantity: params.quantity } : {}),
+      },
+      request.clientOrderId,
+    );
     const receipt = await this.enqueue(
       () => this.placeAlgoOrderRaw(params),
       DEFAULT_REQUEST_WEIGHT,
@@ -2352,6 +2375,13 @@ export class BinanceExchange implements Exchange {
     )
       throw new Error('CLOSE_REQUEST_INVALID');
     this.accountState?.markDirty(request.symbol, this.nowMs());
+    const closeQuantity = this.formatQuantity(request.symbol, request.quantity);
+    this.logOrderParams(
+      'MARKET_CLOSE',
+      request.symbol,
+      { quantity: closeQuantity },
+      request.clientOrderId,
+    );
     try {
       await this.enqueue(
         () =>
@@ -2359,7 +2389,7 @@ export class BinanceExchange implements Exchange {
             symbol: request.symbol,
             type: 'MARKET',
             side: request.side === 'LONG' ? 'SELL' : 'BUY',
-            quantity: this.formatQuantity(request.symbol, request.quantity),
+            quantity: closeQuantity,
             positionSide: request.positionSide,
             ...(request.positionSide === 'BOTH' ? { reduceOnly: 'true' as const } : {}),
             newClientOrderId: request.clientOrderId,

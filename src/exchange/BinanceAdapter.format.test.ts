@@ -68,6 +68,12 @@ describe('BinanceExchange order parameter formatting', () => {
     expect(mockClient.futuresOrder).toHaveBeenCalledWith(
       expect.objectContaining({ quantity: '1234' }), // rounded down, never up
     );
+    expect(logger.info).toHaveBeenCalledWith('order_params_formatted', {
+      kind: 'MARKET_OPEN',
+      symbol: 'DOGEUSDT',
+      quantity: '1234',
+      clientOrderId: 'se_format_test',
+    });
     // Without cached filters the fallback is still a plain decimal.
     await exchange.closeSideMarketSafe('ETHUSDT', 'LONG', 1e-7, 'BOTH');
     expect(mockClient.futuresOrder).toHaveBeenLastCalledWith(
