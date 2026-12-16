@@ -10,7 +10,11 @@
  * supervision stops making progress.
  */
 import type { Logger } from '../observability/Logger';
-import type { TradingExchangePort, USDTAccountSnapshot } from '../exchange/Exchange';
+import type {
+  ExchangeSessionPort,
+  TradingExchangePort,
+  USDTAccountSnapshot,
+} from '../exchange/Exchange';
 import type { TradingSettings } from '../config/TradingSettings';
 import type { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import type { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
@@ -70,7 +74,7 @@ interface Drainable {
 }
 
 export interface BotRuntimeDeps {
-  exchange: TradingExchangePort;
+  exchange: TradingExchangePort & ExchangeSessionPort;
   logger: Logger;
   settings: Pick<TradingSettings, 'getMicroBurstConfig' | 'getMicroBurstProvenance'>;
   symbols: readonly string[];
@@ -183,6 +187,7 @@ export class BotRuntime {
         // Initialization may still be adopting/protecting positions or starting a producer.
         await this.startupTask?.catch(() => undefined);
         await deps.strategyRuntime.stop();
+        await deps.exchange.stopSession?.();
       },
       activeTasks: () => deps.tasks.snapshot(),
       flushResources: () => [
@@ -284,6 +289,9 @@ export class BotRuntime {
       return !tasks.stopping;
     };
     tasks.acceptingEntries = false;
+    // Server clock (and, in live mode, account pre-warm + user-data stream) before any signed call.
+    if (!(await phase('EXCHANGE_SESSION', () => deps.exchange.startSession?.(deps.symbols))))
+      return;
     if (!(await phase('STOP_COORDINATOR_STARTING', () => coordinators.stop.start()))) return;
     if (!(await phase('CLOSE_COORDINATOR_STARTING', () => coordinators.close.start()))) return;
     if (

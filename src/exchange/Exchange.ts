@@ -223,7 +223,16 @@ export interface TradingExchangePort
   cancelOrderById(symbol: string, orderId: string): Promise<void>;
 }
 
-export interface Exchange extends MarketDataPort, TradingExchangePort {}
+/**
+ * Venue session lifecycle: server-clock sync, per-symbol account pre-warm and
+ * the user-data stream. Started once before any signed request, stopped on shutdown.
+ */
+export interface ExchangeSessionPort {
+  startSession?(symbols: readonly string[]): Promise<void>;
+  stopSession?(): Promise<void>;
+}
+
+export interface Exchange extends MarketDataPort, TradingExchangePort, ExchangeSessionPort {}
 
 export interface CancelTarget {
   symbol: string;

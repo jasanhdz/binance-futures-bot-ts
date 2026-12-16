@@ -23,7 +23,9 @@ import {
   parseRateLimitError,
 } from './rate-limit';
 import { SharedBinanceRateLimiter } from './shared-binance-rate-limit';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
+import { ServerClock, withTimestampRecovery } from './ServerClock';
+import { withSignedRequestPolicy } from './SignedClient';
 import {
   formatDecimal,
   formatPrice as formatPriceAtTick,
@@ -168,10 +170,19 @@ function sleep(ms: number) {
 }
 
 function rawHttpError(prefix: string, status: number, body: string, retryAfter?: string | null) {
+  // Binance error bodies are {"code":-2021,"msg":"..."}: expose the code like the client does.
+  let code: number | undefined;
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown };
+    if (typeof parsed?.code === 'number') code = parsed.code;
+  } catch {
+    /* not JSON (proxy/HTML error) */
+  }
   const error = Object.assign(new Error(`${prefix}: ${status} ${body}`), {
     status,
-    response: { status, data: { msg: body } },
+    response: { status, data: { msg: body, ...(code !== undefined ? { code } : {}) } },
     retryAfter: retryAfter ?? undefined,
+    ...(code !== undefined ? { code } : {}),
   });
   return error;
 }
@@ -211,13 +222,29 @@ import type {
   LiveCandleUpdate,
 } from '../market-data/MarketData';
 
+/** Operational knobs from the YAML `execution:` section (all optional: safe defaults). */
+export interface BinanceExchangeOptions {
+  /** `execution.clock_sync_interval_ms`; 0 disables periodic re-sync. */
+  clockSyncIntervalMs?: number;
+}
+
 export class BinanceExchange implements Exchange {
-  private cli = Binance({
-    apiKey: this.connection.apiKey,
-    apiSecret: this.connection.apiSecret,
-    httpFutures: this.connection.restBaseUrl,
-    wsFutures: this.connection.wsBaseUrl,
+  /** Server-time offset; every signed request is stamped with `clock.now()`. */
+  readonly clock: ServerClock = new ServerClock({
+    fetchServerTime: () => this.fetchServerTimeForClock(),
+    intervalMs: this.options.clockSyncIntervalMs ?? 60_000,
+    logger: this.log,
   });
+  private cli = withSignedRequestPolicy(
+    Binance({
+      apiKey: this.connection.apiKey,
+      apiSecret: this.connection.apiSecret,
+      httpFutures: this.connection.restBaseUrl,
+      wsFutures: this.connection.wsBaseUrl,
+      getTime: () => this.nowMs(),
+    }),
+    { recvWindowMs: this.connection.recvWindowMs, clock: () => this.clock },
+  );
   private wsManager: WebSocketManager;
 
   private hedgeCache?: { value: boolean; at: number };
@@ -273,6 +300,7 @@ export class BinanceExchange implements Exchange {
   constructor(
     private log: Logger,
     private readonly connection: BinanceConnection,
+    private readonly options: BinanceExchangeOptions = {},
   ) {
     const isTestnet = connection.environment === 'testnet';
     this.wsManager = new WebSocketManager(this.cli, log, { isTestnet });
@@ -289,6 +317,78 @@ export class BinanceExchange implements Exchange {
         noteRateLimitFromError(err);
         this.log.error('binance_connect_error', { err: err?.message || String(err) });
       });
+  }
+
+  /** Server-aligned now for signed timestamps (Date.now() before the first sync). */
+  private nowMs(): number {
+    return this.clock?.now() ?? Date.now();
+  }
+
+  /** Measures the server-time offset now and keeps it fresh in the background. */
+  async startClock(): Promise<void> {
+    await this.clock.start();
+  }
+
+  /** Session start: clock first (every signed request depends on it). */
+  async startSession(_symbols: readonly string[]): Promise<void> {
+    await this.startClock();
+  }
+
+  async stopSession(): Promise<void> {
+    this.stopClock();
+  }
+
+  stopClock(): void {
+    this.clock?.stop();
+  }
+
+  private async fetchServerTimeForClock(): Promise<number> {
+    const t: any = await this.runIndependentRead(() => this.cli.futuresTime(), 1, 'server_time');
+    return Number((t && t.serverTime) ?? t);
+  }
+
+  /**
+   * One signed raw REST call (endpoints binance-api-node lacks: algo orders,
+   * commission rate). Signed at dispatch with the server clock and the configured
+   * recvWindow; -1021 re-syncs the clock and retries once only when `retry` is set
+   * (never for order placement).
+   */
+  private signedRaw(
+    method: 'GET' | 'POST' | 'DELETE',
+    endpoint: string,
+    params: Record<string, string | number | boolean>,
+    options: { retry: boolean; label: string; timeoutMs?: number },
+  ): Promise<any> {
+    const send = async () => {
+      const signed: Record<string, string> = {};
+      for (const [key, value] of Object.entries(params)) signed[key] = String(value);
+      signed.timestamp = String(this.nowMs());
+      signed.recvWindow = String(this.connection.recvWindowMs);
+      const query = new URLSearchParams(signed).toString();
+      const signature = createHmac('sha256', this.connection.apiSecret).update(query).digest('hex');
+      const url = `${this.connection.restBaseUrl}${endpoint}`;
+      const response = await fetch(
+        method === 'POST' ? url : `${url}?${query}&signature=${signature}`,
+        {
+          method,
+          headers: {
+            'X-MBX-APIKEY': this.connection.apiKey,
+            ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+          },
+          body: method === 'POST' ? `${query}&signature=${signature}` : undefined,
+          ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+        },
+      );
+      if (!response.ok)
+        throw rawHttpError(
+          options.label,
+          response.status,
+          await response.text(),
+          response.headers.get('retry-after'),
+        );
+      return response.json();
+    };
+    return withTimestampRecovery(this.clock, send, options.retry);
   }
 
   public getRequestMetrics() {
@@ -507,11 +607,7 @@ export class BinanceExchange implements Exchange {
     }
     try {
       const data = await this.enqueue(
-        () =>
-          this.cli.futuresLeverageBracket({
-            symbol,
-            recvWindow: this.connection.recvWindowMs,
-          }),
+        () => this.cli.futuresLeverageBracket({ symbol, recvWindow: this.connection.recvWindowMs }),
         DEFAULT_REQUEST_WEIGHT,
         'leverage_bracket',
       );
@@ -556,9 +652,11 @@ export class BinanceExchange implements Exchange {
   }
 
   /** PRICE_FILTER / (MARKET_)LOT_SIZE of a symbol from the cached exchangeInfo, if loaded. */
-  private cachedOrderSteps(
-    symbol: string,
-  ): { tickSize?: string; stepSize?: string; marketStepSize?: string } {
+  private cachedOrderSteps(symbol: string): {
+    tickSize?: string;
+    stepSize?: string;
+    marketStepSize?: string;
+  } {
     const info = this.exchangeInfoCache?.data;
     const entry = info?.symbols?.find?.((x: any) => x.symbol === symbol);
     if (!entry || !Array.isArray(entry.filters)) return {};
@@ -591,7 +689,12 @@ export class BinanceExchange implements Exchange {
 
   // ---------- Exchange implementation ----------
 
+  /**
+   * Binance server time. Served from the synced ServerClock (no REST call) once it
+   * has measured the offset; falls back to GET /fapi/v1/time before that.
+   */
   async getServerTime() {
+    if (this.clock?.health().syncs) return this.clock.now();
     try {
       const t: any = await this.enqueue(
         () => this.cli.futuresTime(),
@@ -1664,7 +1767,6 @@ export class BinanceExchange implements Exchange {
       algoType: 'CONDITIONAL',
       triggerPrice: this.formatPrice(symbol, stopPrice),
       workingType: 'MARK_PRICE',
-      timestamp: Date.now(),
       clientAlgoId: bracketClientId('sl', symbol, side),
     };
 
@@ -1795,7 +1897,6 @@ export class BinanceExchange implements Exchange {
       algoType: 'CONDITIONAL',
       triggerPrice: this.formatPrice(symbol, triggerPrice),
       workingType: 'MARK_PRICE',
-      timestamp: Date.now(),
       clientAlgoId: bracketClientId('tp', symbol, side),
     };
 
@@ -1932,42 +2033,12 @@ export class BinanceExchange implements Exchange {
   }
 
   private async placeAlgoOrderRaw(params: any, method: 'POST' | 'GET' = 'POST'): Promise<any> {
-    const timestamp = params.timestamp || Date.now();
-    const recvWindow = this.connection.recvWindowMs;
-    const qsParams = { ...params, timestamp, recvWindow };
-    const queryString = Object.keys(qsParams)
-      .map((key) => `${key}=${encodeURIComponent(qsParams[key])}`)
-      .join('&');
-
-    const signature = require('crypto')
-      .createHmac('sha256', this.connection.apiSecret)
-      .update(queryString)
-      .digest('hex');
-
-    const signedParams = {
-      ...params,
-      timestamp,
-      recvWindow,
-      signature,
-    };
-
-    const res = await fetch(
-      `${this.connection.restBaseUrl}/fapi/v1/algoOrder${method === 'GET' ? `?${queryString}&signature=${signature}` : ''}`,
-      {
-        method,
-        headers: {
-          'X-MBX-APIKEY': this.connection.apiKey,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: method === 'POST' ? new URLSearchParams(signedParams).toString() : undefined,
-      },
-    );
-
-    if (!res.ok) {
-      const txt = await res.text();
-      throw rawHttpError('Raw algo order failed', res.status, txt, res.headers.get('retry-after'));
-    }
-    return res.json();
+    const { timestamp: _ignored, ...rest } = params ?? {};
+    // A new conditional order is never resent on -1021; reads are.
+    return this.signedRaw(method, '/fapi/v1/algoOrder', rest, {
+      retry: method === 'GET',
+      label: 'Raw algo order failed',
+    });
   }
 
   async sendMarketCloseOnce(request: import('./Exchange').IdentifiedCloseRequest): Promise<void> {
@@ -2111,35 +2182,18 @@ export class BinanceExchange implements Exchange {
   }
 
   private async cancelAlgoOrderRaw(symbol: string, algoId: string) {
-    const timestamp = Date.now();
-    const recvWindow = this.connection.recvWindowMs;
-    const queryString = `symbol=${symbol}&algoId=${algoId}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-    const signature = require('crypto')
-      .createHmac('sha256', this.connection.apiSecret)
-      .update(queryString)
-      .digest('hex');
-
-    const response = await this.enqueue(() =>
-      fetch(
-        `${this.connection.restBaseUrl}/fapi/v1/algoOrder?${queryString}&signature=${signature}`,
-        {
-          method: 'DELETE',
-          headers: {
-            'X-MBX-APIKEY': this.connection.apiKey,
-          },
-        },
-      ),
+    await this.enqueue(
+      () =>
+        this.signedRaw(
+          'DELETE',
+          '/fapi/v1/algoOrder',
+          { symbol, algoId },
+          { retry: true, label: 'Raw algo cancel failed' },
+        ),
+      DEFAULT_REQUEST_WEIGHT,
+      'protection_algo_cancel',
+      'critical',
     );
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw rawHttpError(
-        'Raw algo cancel failed',
-        response.status,
-        text,
-        response.headers.get('retry-after'),
-      );
-    }
     return true;
   }
 
@@ -2218,43 +2272,23 @@ export class BinanceExchange implements Exchange {
   }
 
   private async microCommissionRate(symbol: string): Promise<number | null> {
-    const serverTime = await this.getServerTime();
-    const sampledMono = performance.now();
-    const response = await this.enqueue(
-      () => {
-        // Sign at transport dispatch, after queue/rate-limit waits. Advancing the
-        // server sample does not refresh any account or signal evidence.
-        const params = new URLSearchParams({
-          symbol,
-          timestamp: String(Math.floor(serverTime + performance.now() - sampledMono)),
-          recvWindow: '5000',
-        });
-        const signature = require('node:crypto')
-          .createHmac('sha256', this.connection.apiSecret)
-          .update(params.toString())
-          .digest('hex');
-        return fetch(
-          `${this.connection.restBaseUrl}/fapi/v1/commissionRate?${params}&signature=${signature}`,
-          {
-            headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-            signal: AbortSignal.timeout(5000),
-          },
-        );
-      },
-      20,
-      'micro_commission_rate',
-    );
-    if (!response.ok) {
-      const error = rawHttpError(
-        'MICRO_COMMISSION_READ_FAILED',
-        response.status,
-        '',
-        response.headers.get('retry-after'),
+    let value: { symbol?: unknown; takerCommissionRate?: unknown };
+    try {
+      value = await this.enqueue(
+        () =>
+          this.signedRaw(
+            'GET',
+            '/fapi/v1/commissionRate',
+            { symbol },
+            { retry: true, label: 'MICRO_COMMISSION_READ_FAILED', timeoutMs: 5000 },
+          ),
+        20,
+        'micro_commission_rate',
       );
+    } catch (error) {
       noteRateLimitFromError(error);
       throw error;
     }
-    const value = (await response.json()) as { symbol?: unknown; takerCommissionRate?: unknown };
     const rate =
       typeof value.takerCommissionRate === 'string' && value.takerCommissionRate.trim()
         ? Number(value.takerCommissionRate)
@@ -2336,7 +2370,7 @@ export class BinanceExchange implements Exchange {
     if (!Number.isFinite(equity) || equity <= 0) return null;
     const [tiers, info, takerFeeRate] = await Promise.all([
       this.runIndependentRead(
-        () => this.cli.futuresLeverageBracket({ symbol, recvWindow: 5000 }),
+        () => this.cli.futuresLeverageBracket({ symbol, recvWindow: this.connection.recvWindowMs }),
         1,
         'micro_entry_tiers',
         'normal',
@@ -2576,33 +2610,13 @@ export class BinanceExchange implements Exchange {
     );
     if (!Array.isArray(regular) || regular.length !== 0) return null;
     const algo = await this.enqueue(
-      async () => {
-        const query = new URLSearchParams({
-          symbol,
-          timestamp: String(Date.now()),
-          recvWindow: '5000',
-        }).toString();
-        const signature = require('crypto')
-          .createHmac('sha256', this.connection.apiSecret)
-          .update(query)
-          .digest('hex');
-        const response = await fetch(
-          `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${query}&signature=${signature}`,
-          {
-            headers: { 'X-MBX-APIKEY': this.connection.apiKey },
-            signal: AbortSignal.timeout(5000),
-            redirect: 'error',
-          },
-        );
-        if (!response.ok)
-          throw rawHttpError(
-            'historical open algo orders failed',
-            response.status,
-            await response.text(),
-            response.headers.get('retry-after'),
-          );
-        return response.json();
-      },
+      () =>
+        this.signedRaw(
+          'GET',
+          '/fapi/v1/openAlgoOrders',
+          { symbol },
+          { retry: true, label: 'historical open algo orders failed', timeoutMs: 5000 },
+        ),
       1,
       'historical_open_algo_orders',
     );
@@ -2917,36 +2931,15 @@ export class BinanceExchange implements Exchange {
 
     // 2. Check Algo Orders
     try {
-      const timestamp = Date.now();
-      const recvWindow = this.connection.recvWindowMs;
-      const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
-      const signature = require('crypto')
-        .createHmac('sha256', this.connection.apiSecret)
-        .update(queryString)
-        .digest('hex');
-
-      const response = await this.enqueue(() =>
-        fetch(
-          `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
-          {
-            headers: {
-              'X-MBX-APIKEY': this.connection.apiKey,
-            },
-          },
+      const algoOrders = await this.enqueue(() =>
+        this.signedRaw(
+          'GET',
+          '/fapi/v1/openAlgoOrders',
+          { symbol },
+          { retry: true, label: 'open algo orders failed' },
         ),
       );
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw rawHttpError(
-          'open algo orders failed',
-          response.status,
-          text,
-          response.headers.get('retry-after'),
-        );
-      }
       {
-        const algoOrders = await response.json();
         if (!Array.isArray(algoOrders)) throw new Error('open algo orders returned invalid data');
 
         this.log.debug('raw_algo_orders', {

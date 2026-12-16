@@ -55,7 +55,9 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     ctx,
     logger,
     telegram,
-    exchange: new BinanceExchange(logger, binanceConnection(config, secrets)),
+    exchange: new BinanceExchange(logger, binanceConnection(config, secrets), {
+      clockSyncIntervalMs: config.execution.clock_sync_interval_ms,
+    }),
     stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {

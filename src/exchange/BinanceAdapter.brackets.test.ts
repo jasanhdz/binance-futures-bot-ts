@@ -132,6 +132,7 @@ describe('BinanceExchange bracket placement', () => {
       expect(mockClient.futuresGetOrder).toHaveBeenLastCalledWith({
         symbol: 'BTCUSDT',
         origClientOrderId: request.clientOrderId,
+        recvWindow: 20_000,
       });
       for (const patch of [
         { symbol: 'ETHUSDT' },
@@ -216,6 +217,7 @@ describe('BinanceExchange bracket placement', () => {
           expect(mockClient.futuresGetOrder).toHaveBeenCalledExactlyOnceWith({
             symbol: 'BTCUSDT',
             orderId: 123,
+            recvWindow: 20_000,
           });
           expect(fetch).not.toHaveBeenCalled();
         }
@@ -831,6 +833,7 @@ describe('BinanceExchange bracket placement', () => {
         newOrderRespType: 'RESULT',
         side: orderSide,
         ...modeFields,
+        recvWindow: 20_000,
       });
     },
   );
@@ -885,6 +888,7 @@ describe('BinanceExchange bracket placement', () => {
     expect(mockClient.futuresGetOrder).toHaveBeenCalledWith({
       symbol: 'BTCUSDT',
       origClientOrderId: 'se_client-order-123',
+      recvWindow: 20_000,
     });
     expect(order).toEqual({ avgPrice: 100, orderId: '123' });
   });
