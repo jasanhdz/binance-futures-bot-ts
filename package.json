@@ -25,7 +25,12 @@
     "research:analyze:signals": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowSignalsCli.ts",
     "research:analyze:trades": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowTradesCli.ts",
     "research:audit:account": "ts-node -P research/tsconfig.json research/audit/binance-usdm-readonly/binance-usdm-readonly-audit.ts",
-    "research:data:download": "ts-node -P research/tsconfig.json research/data/binance-public-cli.ts"
+    "research:data:download": "ts-node -P research/tsconfig.json research/data/binance-public-cli.ts",
+    "research:data:signals": "ts-node -P research/tsconfig.json research/signals/ExtractSignalsCli.ts",
+    "research:analyze:breakeven": "ts-node -P research/tsconfig.json research/edge/BreakevenCli.ts",
+    "research:analyze:baselines": "ts-node -P research/tsconfig.json research/edge/BaselinesCli.ts",
+    "research:analyze:horizons": "ts-node -P research/tsconfig.json research/edge/HorizonGridCli.ts",
+    "research:simulate:maker": "ts-node -P research/tsconfig.json research/edge/MakerSimulationCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
