@@ -18,6 +18,7 @@ import os from 'node:os';
 import Database from 'better-sqlite3';
 import { loadConfig, readFlag, resolveConfigPath } from '../config/loadConfig';
 import { credentialsFor, loadSecrets } from '../config/secrets';
+import { runtimePaths } from '../config/paths';
 import {
   MicroBurstNetLossLedger,
   type MicroBurstNetLossSnapshot,
@@ -46,12 +47,13 @@ export function locateLedger(input: {
   explicitPath?: string;
   apiKey: string;
   environment: 'testnet' | 'mainnet';
-  cwd?: string;
+  /** Absolute `runtime.data_dir`. */
+  dataDir: string;
 }): string {
   if (input.explicitPath) return path.resolve(input.explicitPath);
   const isTestnet = input.environment === 'testnet';
-  if (input.apiKey) return microNetLossLedgerPath(input.apiKey, isTestnet, input.cwd).databasePath;
-  const directory = microNetLossLedgerDirectory(input.cwd);
+  if (input.apiKey) return microNetLossLedgerPath(input.apiKey, isTestnet, input.dataDir).databasePath;
+  const directory = microNetLossLedgerDirectory(input.dataDir);
   const suffix = `-${isTestnet ? 'testnet' : 'production'}.sqlite`;
   const candidates = fs.existsSync(directory)
     ? fs.readdirSync(directory).filter((file) => file.endsWith(suffix))
@@ -133,6 +135,7 @@ if (require.main === module) {
       explicitPath: readFlag(argv, '--db'),
       apiKey: credentialsFor(secrets, config.bot.environment).apiKey,
       environment: config.bot.environment,
+      dataDir: runtimePaths(config).dataDir,
     });
     const outcome = runRiskReset({
       databasePath,

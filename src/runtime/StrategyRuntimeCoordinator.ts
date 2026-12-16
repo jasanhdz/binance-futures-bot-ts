@@ -41,6 +41,8 @@ import type {
 import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import { microBurstExecutableExitEconomics } from '../strategies/micro-burst/domain/MicroBurstExecutableExitEconomics';
+import path from 'node:path';
+import { defaultRuntimePaths } from '../config/paths';
 
 export type MicroBurstRuntimeProvenance = NonNullable<MicroBurstRuntimeDeps['provenance']>;
 
@@ -48,6 +50,8 @@ export interface StrategyRuntimeCoordinatorDeps {
   exchange: Exchange;
   logger: Logger;
   clock: { now(): number };
+  /** Absolute `logging.dir` (shadow and prospective journals). Defaults to the schema default. */
+  logsDir?: string;
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   decisionSink: DecisionEvidenceSink;
   marketSnapshotSink: MarketSnapshotEvidenceSink;
@@ -222,6 +226,10 @@ export class StrategyRuntimeCoordinator {
     }
   }
 
+  private logsDir(): string {
+    return this.deps.logsDir ?? defaultRuntimePaths().logsDir;
+  }
+
   async stop(): Promise<void> {
     const microBurstRuntime = this.microBurstRuntime;
     this.microBurstRuntime = null;
@@ -258,8 +266,11 @@ export class StrategyRuntimeCoordinator {
       const storage = archiveConfig?.enabled
         ? new MicroBurstStorage({
             databasePath:
-              archiveConfig.sqlitePath ?? 'data/micro-burst/micro_burst_research.sqlite',
-            archivePath: archiveConfig.rootDir ?? 'data/micro-burst/market-data',
+              archiveConfig.sqlitePath ??
+              path.join(defaultRuntimePaths().dataDir, 'micro-burst/micro_burst_research.sqlite'),
+            archivePath:
+              archiveConfig.rootDir ??
+              path.join(defaultRuntimePaths().dataDir, 'micro-burst/market-data'),
             maxActiveSegmentRecords: archiveConfig.maxActiveSegmentRecords,
             maxActiveSegmentBytes: archiveConfig.maxActiveSegmentBytes,
             maxActiveSegmentDurationMs: archiveConfig.maxActiveSegmentDurationMs,
@@ -315,6 +326,7 @@ export class StrategyRuntimeCoordinator {
           exchange: readOnlyExchange.exchange,
           logger: this.deps.logger,
           clock: this.deps.clock,
+          logsDir: this.logsDir(),
           strategyRouter: this.deps.microBurstStrategyRouter,
           orderBookDataPlane: this.sharedMarketDataRuntime.orderBookDataPlane,
           aggTradeDataPlane: this.sharedMarketDataRuntime.aggTradeDataPlane,
@@ -343,7 +355,9 @@ export class StrategyRuntimeCoordinator {
         this.prospectiveExitRuntime = createMicroBurstProspectiveExitRuntime(
           {
             enabled: prospectiveEnabled,
-            journalPath: prospectiveExitJournalPath ?? 'logs/micro-burst/prospective-exits.jsonl',
+            journalPath:
+              prospectiveExitJournalPath ??
+              path.join(this.logsDir(), 'micro-burst/prospective-exits.jsonl'),
           },
           this.deps.microBurstProspectiveExit.source,
           {

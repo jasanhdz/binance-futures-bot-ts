@@ -1,4 +1,5 @@
 import path from 'path';
+import { defaultRuntimePaths } from '../config/paths';
 import { promises as fs } from 'fs';
 import { Logger } from './Logger';
 import { LegacyStrategyId, StrategyId } from '../strategies/StrategyIdentity';
@@ -185,7 +186,7 @@ export class StrategyHistoryLogger {
       writeFailureMessage?: string;
     } = {},
   ) {
-    this.baseDir = options.baseDir ?? path.join(process.cwd(), 'logs', 'strategy');
+    this.baseDir = options.baseDir ?? path.join(defaultRuntimePaths().logsDir, 'strategy');
     this.logger = options.logger;
     this.writeFailureMessage = options.writeFailureMessage ?? 'strategy_history_write_failed';
     this.filePrefixes = {

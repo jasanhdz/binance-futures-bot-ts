@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { defaultRuntimePaths } from '../config/paths';
 import type { Logger } from './Logger';
 import Table from 'cli-table3';
 
@@ -50,7 +51,6 @@ export const trendBadge = (dir?: string) => {
 };
 
 // ===== Config =====
-const logDir = path.resolve(__dirname, '../../../logs');
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 0, info: 1, warn: 2, error: 3 };
@@ -60,8 +60,10 @@ export interface FsLoggerOptions {
   level: Level;
   /** Human-readable console lines instead of JSON. */
   pretty: boolean;
-  /** Also append JSON lines to logs/history-YYYY-MM-DD.log. */
+  /** Also append JSON lines to <dir>/history-YYYY-MM-DD.log. */
   toFile: boolean;
+  /** Absolute log directory (`logging.dir`). */
+  dir?: string;
   retainDays: number;
   /** Forwards deduplicated error lines (e.g. to Telegram). Omit to disable. */
   systemErrorSink?: (text: string) => Promise<void>;
@@ -81,19 +83,22 @@ let STARTUP_PRUNE_DONE = false;
 const telegramErrorLastSent = new Map<string, number>();
 
 // ===== Helpers =====
-function ensureLogDir() {
+function logDirOf(options: Pick<FsLoggerOptions, 'dir'>): string {
+  return options.dir ?? defaultRuntimePaths().logsDir;
+}
+function ensureLogDir(logDir: string) {
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 }
 function should(options: FsLoggerOptions, level: Level) {
   return ORDER[level] >= ORDER[options.level];
 }
-function todayPath() {
+function todayPath(logDir: string) {
   const date = new Date().toISOString().slice(0, 10);
   return path.join(logDir, `history-${date}.log`);
 }
-function pruneOldLogs(retainDays: number) {
+function pruneOldLogs(logDir: string, retainDays: number) {
   try {
-    ensureLogDir();
+    ensureLogDir(logDir);
     const now = Date.now();
     const cutoff = now - retainDays * 86_400_000;
     for (const f of fs.readdirSync(logDir)) {
@@ -118,14 +123,14 @@ function pruneOldLogs(retainDays: number) {
 }
 function append(options: FsLoggerOptions, file: string, line: string) {
   if (!options.toFile || FILE_LOGGING_DISABLED) return;
-  ensureLogDir();
+  ensureLogDir(logDirOf(options));
   fs.appendFile(file, line + '\n', (err) => {
     if (!err) return;
     if (err.code === 'ENOSPC' || err.code === 'EFBIG') {
       console.warn(
         color.warn(`[Logger] ${err.code}: deshabilitando archivo; quedará solo consola.`),
       );
-      pruneOldLogs(Math.max(3, Math.min(options.retainDays, 30)));
+      pruneOldLogs(logDirOf(options), Math.max(3, Math.min(options.retainDays, 30)));
       FILE_LOGGING_DISABLED = true;
       return;
     }
@@ -455,7 +460,7 @@ function write(options: FsLoggerOptions, level: Level, msg: string, ctx?: any) {
 
   // 2) Archivo estructurado actual (si está habilitado)
   if (options.toFile && !FILE_LOGGING_DISABLED) {
-    append(options, todayPath(), JSON.stringify(payload));
+    append(options, todayPath(logDirOf(options)), JSON.stringify(payload));
   }
 
   // 3) Telegram System Log (Errors & Warnings)
@@ -478,7 +483,7 @@ export class FsLogger implements Logger {
       STARTUP_PRUNE_DONE = true;
       // Startup cleanup: structured-log retention and removal of the legacy flat file.
       try {
-        pruneOldLogs(this.options.retainDays);
+        pruneOldLogs(logDirOf(this.options), this.options.retainDays);
       } catch {}
     }
   }

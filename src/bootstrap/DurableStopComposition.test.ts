@@ -9,9 +9,9 @@ it('lazily opens a uniquely locked, environment-scoped stop journal and closes s
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-composition-'));
   const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   const exchange = {} as TradingExchangePort;
-  const first = composeDurableStopCoordinator(exchange, true);
-  const competitor = composeDurableStopCoordinator(exchange, true);
-  const other = composeDurableStopCoordinator(exchange, false);
+  const first = composeDurableStopCoordinator(exchange, true, path.join(dir, 'data'));
+  const competitor = composeDurableStopCoordinator(exchange, true, path.join(dir, 'data'));
+  const other = composeDurableStopCoordinator(exchange, false, path.join(dir, 'data'));
   try {
     expect(fs.readdirSync(dir)).toEqual([]);
     await first.start();

@@ -4,6 +4,7 @@ import { formatStartupBanner, startupBannerFields } from './bootstrap/StartupBan
 import { readBuildInfo } from './config/buildInfo';
 import { ConfigError, loadConfig, readFlag, resolveConfigPath } from './config/loadConfig';
 import { loadSecrets } from './config/secrets';
+import { runtimePaths } from './config/paths';
 import { createCommandListener } from './bootstrap/CommandComposition';
 import { composeStrategyRuntime } from './bootstrap/StrategyComposition';
 import { MarketDataDiagnosticsServer } from './observability/MarketDataDiagnosticsServer';
@@ -46,7 +47,13 @@ export function createAppContext(argv: readonly string[] = process.argv.slice(2)
   const envFile = readFlag(argv, '--env-file');
   const secrets = loadSecrets(envFile ? { envFile } : {});
   const loaded = loadConfig({ path: resolveConfigPath(argv), secrets });
-  return { config: loaded.config, loaded, secrets, build: readBuildInfo() };
+  return {
+    config: loaded.config,
+    loaded,
+    secrets,
+    build: readBuildInfo(),
+    paths: runtimePaths(loaded.config),
+  };
 }
 
 /** Process entry point and application composition root. */

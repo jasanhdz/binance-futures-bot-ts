@@ -61,6 +61,7 @@ describe('offline startup check', () => {
       loaded: { config, path: '/tmp/bot.yaml', hash: 'f'.repeat(64) },
       secrets: testSecrets(),
       build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+      paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
     });
     expect(text).toContain('leverage <= 3x');
     expect(text).toContain('OK: runtime composed offline');

@@ -12,6 +12,8 @@ export function composeDurableEntryCoordinator(
   exchange: TradingExchangePort,
   isTestnet: boolean,
   stateStore: StateStore,
+  /** Absolute `runtime.data_dir`. */
+  dataDir: string,
 ): DurableEntryCoordinator {
   const scope = {
     account: 'binance-futures-bot-primary',
@@ -20,11 +22,11 @@ export function composeDurableEntryCoordinator(
   return new DurableEntryCoordinator({
     scope,
     journal: () => {
-      const data = path.join(process.cwd(), 'data');
+      const data = dataDir;
       const directory = path.join(data, 'runtime');
       fs.mkdirSync(directory, { recursive: true });
       // Stabilize newly created ancestor entries before creating the journal/lock.
-      for (const parent of [process.cwd(), data, directory]) {
+      for (const parent of [data, directory]) {
         const fd = fs.openSync(parent, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
         try {
           fs.fsyncSync(fd);

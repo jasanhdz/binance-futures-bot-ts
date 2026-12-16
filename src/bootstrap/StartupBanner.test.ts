@@ -12,6 +12,7 @@ describe('startup banner', () => {
         loaded: { config, path: `${REPO_ROOT}/config/bot.mainnet.yaml`, hash: 'f'.repeat(64) },
         secrets: testSecrets(),
         build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+      paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
       }),
     );
     expect(text).toContain('Environment: MAINNET');

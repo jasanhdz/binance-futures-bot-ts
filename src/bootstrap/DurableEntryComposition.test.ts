@@ -72,7 +72,7 @@ describe('production durable entry factory in an explicit filesystem fixture', (
       })),
       listCloseOrdersForSide: list,
     } as unknown as TradingExchangePort;
-    const coordinator = composeDurableEntryCoordinator(exchange, true, store);
+    const coordinator = composeDurableEntryCoordinator(exchange, true, store, path.join(directory, 'data'));
     const intent: StrategyExecutionIntent = {
       identity: {
         strategyId: 'MICRO_BURST',
@@ -123,9 +123,9 @@ describe('production durable entry factory in an explicit filesystem fixture', (
       reset: () => {},
       flush: async () => {},
     };
-    const first = composeDurableEntryCoordinator(exchange, true, state);
-    const competitor = composeDurableEntryCoordinator(exchange, true, state);
-    const production = composeDurableEntryCoordinator(exchange, false, state);
+    const first = composeDurableEntryCoordinator(exchange, true, state, path.join(directory, 'data'));
+    const competitor = composeDurableEntryCoordinator(exchange, true, state, path.join(directory, 'data'));
+    const production = composeDurableEntryCoordinator(exchange, false, state, path.join(directory, 'data'));
     try {
       expect(fs.readdirSync(directory)).toEqual([]);
       await first.start();
@@ -142,7 +142,7 @@ describe('production durable entry factory in an explicit filesystem fixture', (
         'data/runtime/entry-mutations-binance-futures-bot-primary-testnet.jsonl.lock',
       );
       fs.writeFileSync(lock, '999999999:orphan\n');
-      const orphanAttempt = composeDurableEntryCoordinator(exchange, true, state);
+      const orphanAttempt = composeDurableEntryCoordinator(exchange, true, state, path.join(directory, 'data'));
       await expect(orphanAttempt.start()).rejects.toThrow('JOURNAL_WRITER_LOCKED');
       expect(fs.readFileSync(lock, 'utf8')).toBe('999999999:orphan\n');
       await orphanAttempt.close().catch(() => undefined);

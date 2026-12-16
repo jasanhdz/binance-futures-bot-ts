@@ -8,6 +8,8 @@ import type { TradingExchangePort } from '../exchange/Exchange';
 export function composeDurableStopCoordinator(
   exchange: TradingExchangePort,
   isTestnet: boolean,
+  /** Absolute `runtime.data_dir`. */
+  dataDir: string,
 ): DurableStopCoordinator {
   const scope = {
     account: 'binance-futures-bot-primary',
@@ -17,10 +19,10 @@ export function composeDurableStopCoordinator(
     scope,
     exchange,
     journal: () => {
-      const data = path.join(process.cwd(), 'data');
+      const data = dataDir;
       const directory = path.join(data, 'runtime');
       fs.mkdirSync(directory, { recursive: true });
-      for (const parent of [process.cwd(), data, directory]) {
+      for (const parent of [data, directory]) {
         const fd = fs.openSync(parent, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
         try {
           fs.fsyncSync(fd);

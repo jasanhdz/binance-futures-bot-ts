@@ -213,14 +213,62 @@ export const ExecutionSchema = z
     confirmation_attempts: positiveInt().default(3),
     confirmation_delays_ms: z.array(nonNegativeInt()).min(1).default([300, 500, 1000]),
     max_market_open_attempts: positiveInt().default(6),
-    /** Binance signed-request recvWindow. */
+    /** Binance signed-request recvWindow, applied to every signed REST call. */
     recv_window_ms: z.number().int().min(1000).max(60_000).default(20_000),
+    /** How often the server-time offset is re-measured (GET /fapi/v1/time). */
+    clock_sync_interval_ms: z.number().int().min(5_000).default(60_000),
+    /** TTL of exchangeInfo filters, leverage brackets and commission rates (invalidated on related errors). */
+    metadata_cache_ttl_ms: z.number().int().min(60_000).default(21_600_000),
+    /** After a definitive protective-stop rejection, block new entries on that symbol this long (or until reset). */
+    block_symbol_after_stop_failure_ms: nonNegativeInt().default(3_600_000),
+    /** Poll interval of the fast watcher that confirms an ambiguous initial stop. */
+    unprotected_check_interval_ms: z.number().int().min(100).default(500),
+    /** Close a fresh position whose initial stop is still unconfirmed after this long. */
+    max_unprotected_ms: z.number().int().min(500).default(3_000),
+    /** Balance/position reads come from the user-data stream while its state is younger than this. */
+    account_state_max_age_ms: z.number().int().min(1_000).default(30_000),
   })
   .strict()
   .refine((value) => value.confirmation_delays_ms.length >= value.confirmation_attempts, {
     message: 'execution.confirmation_delays_ms needs one delay per confirmation attempt',
     path: ['confirmation_delays_ms'],
+  })
+  .refine((value) => value.unprotected_check_interval_ms < value.max_unprotected_ms, {
+    message: 'execution.unprotected_check_interval_ms must be < execution.max_unprotected_ms',
+    path: ['unprotected_check_interval_ms'],
   });
+
+// ─── market_data ────────────────────────────────────────────────────────────
+/** WebSocket reconnect policy (exponential backoff with full jitter) and snapshot pacing. */
+export const MarketDataSchema = z
+  .object({
+    /** First reconnect delay ceiling; attempt n waits random(0, min(cap, base * 2^n)). */
+    reconnect_base_delay_ms: z.number().int().min(50).default(500),
+    /** Upper bound of any reconnect delay. */
+    reconnect_max_delay_ms: z.number().int().min(1_000).default(30_000),
+    /** A connection open this long resets the backoff attempt counter. */
+    stable_connection_ms: z.number().int().min(1_000).default(60_000),
+    /** Reconnect proactively before Binance's 24 h forced disconnect. */
+    proactive_reconnect_ms: z.number().int().min(60_000).max(86_000_000).default(82_800_000),
+    /** Minimum spacing between order-book snapshot requests (resyncs after a reconnect are staggered). */
+    snapshot_resync_spacing_ms: nonNegativeInt().default(1_000),
+  })
+  .strict()
+  .refine((value) => value.reconnect_base_delay_ms <= value.reconnect_max_delay_ms, {
+    message: 'market_data.reconnect_base_delay_ms must be <= reconnect_max_delay_ms',
+    path: ['reconnect_base_delay_ms'],
+  });
+
+// ─── user_data_stream ───────────────────────────────────────────────────────
+/** Binance user-data stream (listenKey): live balances, positions and order updates. */
+export const UserDataStreamSchema = z
+  .object({
+    /** Off = every balance/position read goes to REST (live mode only; shadow never opens it). */
+    enabled: z.boolean().default(true),
+    /** listenKey keepalive (Binance expires keys after 60 min without one). */
+    keepalive_interval_ms: z.number().int().min(60_000).max(3_000_000).default(1_800_000),
+  })
+  .strict();
 
 // ─── runtime ────────────────────────────────────────────────────────────────
 export const RuntimeSchema = z
@@ -236,6 +284,8 @@ export const RuntimeSchema = z
      * by this label, so changing it starts a fresh history.
      */
     trade_history_label: z.string().min(1).default('MICRO_LIVE'),
+    /** Root for durable runtime data (journals, state, telemetry, ledgers). Relative = from the working dir. */
+    data_dir: z.string().min(1).default('data'),
   })
   .strict();
 
@@ -245,8 +295,10 @@ export const LoggingSchema = z
     level: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
     /** Human-readable console lines instead of JSON. */
     pretty: z.boolean().default(true),
-    /** Also write JSON lines to logs/history-YYYY-MM-DD.log. */
+    /** Also write JSON lines to <dir>/history-YYYY-MM-DD.log. */
     to_file: z.boolean().default(true),
+    /** Log/journal directory. Relative = from the working dir. */
+    dir: z.string().min(1).default('logs'),
     retain_days: z.number().int().min(1).max(30).default(7),
   })
   .strict();
@@ -291,6 +343,8 @@ export const BotConfigSchema = z
     strategies: StrategiesSchema.default({}),
     protection: ProtectionSchema.default({}),
     execution: ExecutionSchema.default({}),
+    market_data: MarketDataSchema.default({}),
+    user_data_stream: UserDataStreamSchema.default({}),
     runtime: RuntimeSchema.default({}),
     logging: LoggingSchema.default({}),
     telegram: TelegramSchema.default({}),

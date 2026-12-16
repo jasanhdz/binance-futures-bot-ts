@@ -13,9 +13,9 @@ it('lazily owns an environment-scoped close writer, independently of entry mode'
     readMarketCloseByClientOrderId: vi.fn(),
     readFreshActivePosition: vi.fn(),
   } as unknown as TradingExchangePort;
-  const first = composeDurableCloseCoordinator(exchange, true);
-  const competitor = composeDurableCloseCoordinator(exchange, true);
-  const other = composeDurableCloseCoordinator(exchange, false);
+  const first = composeDurableCloseCoordinator(exchange, true, path.join(dir, 'data'));
+  const competitor = composeDurableCloseCoordinator(exchange, true, path.join(dir, 'data'));
+  const other = composeDurableCloseCoordinator(exchange, false, path.join(dir, 'data'));
   try {
     expect(fs.readdirSync(dir)).toEqual([]);
     expect(first.blockedReason()).toBe('CLOSE_NOT_STARTED');
@@ -39,7 +39,7 @@ it('lazily owns an environment-scoped close writer, independently of entry mode'
 });
 
 it('does not silently fall back when the production exchange lacks identified close capability', async () => {
-  const coordinator = composeDurableCloseCoordinator({} as TradingExchangePort, true);
+  const coordinator = composeDurableCloseCoordinator({} as TradingExchangePort, true, os.tmpdir());
   await expect(coordinator.start()).rejects.toThrow('IDENTIFIED_CLOSE_CAPABILITY_REQUIRED');
   expect(coordinator.blockedReason()).toContain('CLOSE_JOURNAL_BLOCKED');
   await coordinator.close().catch(() => {});
@@ -47,5 +47,5 @@ it('does not silently fall back when the production exchange lacks identified cl
 
 it('requires the close coordinator at the production composition root, without a feature switch', () => {
   const source = fs.readFileSync(path.join(__dirname, 'StrategyComposition.ts'), 'utf8');
-  expect(source).toContain('closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet)');
+  expect(source).toContain('closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet, dataDir)');
 });

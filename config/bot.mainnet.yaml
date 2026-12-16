@@ -76,17 +76,36 @@ execution:
   confirmation_attempts: 3
   confirmation_delays_ms: [300, 500, 1000]
   max_market_open_attempts: 6
-  recv_window_ms: 20000
+  recv_window_ms: 20000 # signed-request recvWindow, applied to every signed REST call
+  clock_sync_interval_ms: 60000 # re-measure the Binance server-time offset this often
+  metadata_cache_ttl_ms: 21600000 # exchangeInfo filters / leverage brackets / commission cache (6 h)
+  block_symbol_after_stop_failure_ms: 3600000 # no new entries on a symbol whose stop was definitively rejected (1 h, or risk:reset)
+  unprotected_check_interval_ms: 500 # fast watcher poll while an initial stop is unconfirmed
+  max_unprotected_ms: 3000 # close a fresh position whose stop is still unconfirmed after this long
+  account_state_max_age_ms: 30000 # entry hot path uses user-data-stream balances/positions younger than this, else REST
+
+market_data:
+  reconnect_base_delay_ms: 500 # WS reconnect backoff base: attempt n waits random(0, min(cap, base*2^n))
+  reconnect_max_delay_ms: 30000 # WS reconnect backoff cap
+  stable_connection_ms: 60000 # a connection open this long resets the backoff
+  proactive_reconnect_ms: 82800000 # reconnect before Binance's 24 h forced disconnect (23 h)
+  snapshot_resync_spacing_ms: 1000 # min spacing between order-book snapshots (staggers resyncs)
+
+user_data_stream:
+  enabled: true # live balances/positions/order updates via listenKey (REST stays the source of truth)
+  keepalive_interval_ms: 1800000 # listenKey keepalive (30 min)
 
 runtime:
   tick_interval_ms: 2000
   adoption_scan_interval_ms: 30000
   trade_history_label: MICRO_LIVE
+  data_dir: data # durable runtime data (journals, state, telemetry); relative to the working dir
 
 logging:
   level: info
   pretty: true
   to_file: true
+  dir: logs # log and journal directory; relative to the working dir
   retain_days: 7
 
 telegram:

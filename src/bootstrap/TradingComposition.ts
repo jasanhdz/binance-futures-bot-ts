@@ -22,11 +22,13 @@ import type { StrategyLossStateRegistry } from '../persistence/StrategyLossState
 import type { ClosedTradeOutcome } from '../risk/ConsecutiveLossTracker';
 import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 import type { BotState, Side } from '../shared/types';
+import type { RuntimePaths } from '../config/paths';
+import path from 'node:path';
 import { DEFAULT_IMMEDIATE_TRIGGER_BUFFER_PCT } from '../config/TradingSettings';
 import { KeyedMutex } from '../shared/KeyedMutex';
 import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import { TradeProvenance } from '../persistence/TradeProvenance';
-import { TradeHistoryLogger } from '../persistence/TradeHistoryLogger';
+import { TradeHistoryLogger, tradeHistoryDir } from '../persistence/TradeHistoryLogger';
 import { readStrategyClosedTradeOutcomes } from '../persistence/ClosedTradeHistoryReader';
 import { EntryGateDiagnostics } from '../observability/EntryGateDiagnostics';
 import { StrategyHistoryService } from '../observability/StrategyHistoryService';
@@ -96,6 +98,8 @@ export interface TradingRuntimeDeps {
 
 export interface TradingRuntimeConfig {
   symbols: string[];
+  /** Absolute data/log roots (`runtime.data_dir`, `logging.dir`). */
+  paths: RuntimePaths;
   tickIntervalMs: number;
   adoptionScanIntervalMs: number;
   supervisionConcurrency: number;
@@ -120,13 +124,16 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
   deps.microBurstProspectiveExit?.setEnabled(micro.prospectiveValidation?.enabled === true);
 
   // ── observability ──────────────────────────────────────────────────────────
-  const telemetrySink = new JsonlStrategyTelemetrySink('data/strategy-telemetry/events-v2.jsonl');
+  const { dataDir, logsDir } = config.paths;
+  const telemetrySink = new JsonlStrategyTelemetrySink(
+    path.join(dataDir, 'strategy-telemetry/events-v2.jsonl'),
+  );
   const telemetry = new StrategyTelemetryBus([telemetrySink]);
   const decisionSink = new JsonlDecisionEvidenceSink(
-    'data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl',
+    path.join(dataDir, 'strategy-blackbox/strategy-decisions/decisions-v2.jsonl'),
   );
   const snapshotSink = new JsonlMarketSnapshotSink(
-    'data/strategy-blackbox/market-snapshots/snapshots-v2.jsonl',
+    path.join(dataDir, 'strategy-blackbox/market-snapshots/snapshots-v2.jsonl'),
   );
   const admissionDiagnostics = new EntryGateDiagnostics(logger, 'MICRO_BURST', () => Date.now());
   const exitObservation = new MicroBurstExitObservation({
@@ -155,7 +162,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
 
   // ── risk + history ─────────────────────────────────────────────────────────
   const readClosedOutcomes = async () =>
-    deps.closedTradeOutcomeReader?.() ?? readStrategyClosedTradeOutcomes(undefined, tradingMode);
+    deps.closedTradeOutcomeReader?.() ?? readStrategyClosedTradeOutcomes(tradeHistoryDir(logsDir), tradingMode);
   const riskSession = new StrategyRiskSessionService({
     state: deps.state,
     logger,
@@ -163,7 +170,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     readClosedOutcomes,
     now: () => Date.now(),
   });
-  const historyLogger = deps.historyLogger ?? new TradeHistoryLogger({ logger });
+  const historyLogger = deps.historyLogger ?? new TradeHistoryLogger({ logger, baseDir: tradeHistoryDir(logsDir) });
   const tradeProvenance = new TradeProvenance(states, microBurstIdentity);
   const history = new StrategyHistoryService({
     logger,
@@ -258,6 +265,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     exchange,
     logger,
     clock: { now: () => Date.now() },
+    logsDir,
     microBurstStrategyRouter: microBurstRouter,
     decisionSink: new DecisionEvidenceTelemetrySink(decisionSink, telemetry),
     marketSnapshotSink: snapshotSink,

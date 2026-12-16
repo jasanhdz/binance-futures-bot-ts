@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import { defaultRuntimePaths } from '../config/paths';
 
 export const STRATEGY_LOSS_STATE_SCHEMA = 'strategy-loss-state-v2' as const;
 
@@ -39,6 +40,8 @@ export interface StrategyLossStateStorePort {
 export interface StrategyLossStateStoreOptions {
   strategyId: string;
   filePath?: string;
+  /** Absolute `runtime.data_dir` (used when filePath is omitted). */
+  dataDir?: string;
   invalidStateError?: string;
   legacy?: {
     filePath: string;
@@ -65,8 +68,7 @@ export class StrategyLossStateStore implements StrategyLossStateStorePort {
     this.filePath =
       options.filePath ??
       path.join(
-        process.cwd(),
-        'data',
+        options.dataDir ?? defaultRuntimePaths().dataDir,
         'runtime',
         'strategy-loss',
         `${safeStrategyFileName(this.strategyId)}.json`,

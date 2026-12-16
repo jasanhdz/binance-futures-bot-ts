@@ -4,7 +4,8 @@ import path from 'path';
 import { StateStore } from './StateStore';
 import { BotState } from '../shared/types';
 
-const dataDir = path.resolve(__dirname, '../../../data');
+import { defaultRuntimePaths } from '../config/paths';
+
 const defaultState: BotState = { mode: 'IDLE' };
 
 function ensureDir(directory: string) {
@@ -26,7 +27,8 @@ export class FsStateStore implements StateStore {
   constructor(
     private readonly key: string = 'default',
     private readonly scope = 'prod',
-    private readonly baseDir = dataDir,
+    /** Absolute directory (`runtime.data_dir`). */
+    private readonly baseDir = defaultRuntimePaths().dataDir,
   ) {
     const scopeSuffix = this.scope ? `_${sanitizeKey(this.scope)}` : '';
     const keySuffix = key === 'default' ? '' : `_${sanitizeKey(key)}`;

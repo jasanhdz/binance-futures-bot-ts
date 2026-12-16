@@ -2,7 +2,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import type { ClosedTradeOutcome } from '../risk/ConsecutiveLossTracker';
 import { isVerifiedBotMetricRecord } from './TradeOwnership';
-import { defaultTradeHistoryDir } from './TradeHistoryLogger';
+import { tradeHistoryDir } from './TradeHistoryLogger';
 import { isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
 
 type CachedFile<T> = { ino: number; mtimeMs: number; size: number; outcomes: T[] };
@@ -78,7 +78,7 @@ function parseStrategyOutcome(
 }
 
 export async function readStrategyClosedTradeOutcomes(
-  baseDir = defaultTradeHistoryDir(),
+  baseDir = tradeHistoryDir(),
   mode: string,
 ): Promise<ClosedTradeOutcome[]> {
   return readCachedOutcomeFiles(

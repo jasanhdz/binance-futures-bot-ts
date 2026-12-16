@@ -79,6 +79,7 @@ export function runStartupCheck(ctx: AppContext): string {
     },
     {
       symbols: [...config.universe.symbols],
+      paths: ctx.paths,
       tickIntervalMs: config.runtime.tick_interval_ms,
       adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
       supervisionConcurrency: config.runtime.supervision_concurrency,

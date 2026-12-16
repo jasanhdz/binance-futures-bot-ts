@@ -30,7 +30,7 @@ class TelegramNotifier implements Notifier {
 
 /**
  * Historical state file name. Kept unchanged so existing per-symbol state
- * (data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json) keeps loading after restart.
+ * (<runtime.data_dir>/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json) keeps loading after restart.
  */
 const STATE_FILE_NAME = 'aegis_state.json';
 
@@ -44,6 +44,7 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     pretty: config.logging.pretty,
     toFile: config.logging.to_file,
     retainDays: config.logging.retain_days,
+    dir: ctx.paths.logsDir,
     systemErrorDedupeMs: config.telegram.system_error_dedupe_ms,
     systemErrorSink:
       telegram && config.telegram.notifications.system_errors
@@ -55,7 +56,7 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     logger,
     telegram,
     exchange: new BinanceExchange(logger, binanceConnection(config, secrets)),
-    stateStore: new FsStateStore(STATE_FILE_NAME),
+    stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {
       codeCommitSha: ctx.build.commit,

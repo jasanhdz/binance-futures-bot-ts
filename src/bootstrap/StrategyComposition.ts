@@ -14,10 +14,12 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   const { config, secrets } = ctx;
   const isTestnet = config.bot.environment === 'testnet';
   const microBurstProspectiveExit = new MicroBurstProspectiveExitEventBus();
-  const lossStates = new StrategyLossStateRegistry();
+  const { dataDir } = ctx.paths;
+  const lossStates = new StrategyLossStateRegistry(dataDir);
 
   const runtimeConfig: TradingRuntimeConfig = {
     symbols: [...config.universe.symbols],
+    paths: ctx.paths,
     tickIntervalMs: config.runtime.tick_interval_ms,
     adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
     supervisionConcurrency: config.runtime.supervision_concurrency,
@@ -27,6 +29,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   const microNetLossLedger = composeMicroNetLossLedger(
     credentialsFor(secrets, config.bot.environment).apiKey,
     isTestnet,
+    dataDir,
     (signal) => exchange.getServerTimeWithSignal(signal),
     undefined,
     config.risk.max_consecutive_losses,
@@ -40,9 +43,9 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
       notifier,
       settings,
       strategyLossStateRegistry: lossStates,
-      entryCoordinator: composeDurableEntryCoordinator(exchange, isTestnet, stateStore),
-      stopCoordinator: composeDurableStopCoordinator(exchange, isTestnet),
-      closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet),
+      entryCoordinator: composeDurableEntryCoordinator(exchange, isTestnet, stateStore, dataDir),
+      stopCoordinator: composeDurableStopCoordinator(exchange, isTestnet, dataDir),
+      closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet, dataDir),
       microNetLossLedger,
       microBurstProspectiveExit,
     },

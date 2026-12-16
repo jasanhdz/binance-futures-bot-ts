@@ -5,19 +5,19 @@ import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger'
 import { MicroUtcClock } from '../persistence/MicroUtcClock';
 
 /** Directory holding one ledger file per (API key, environment). */
-export function microNetLossLedgerDirectory(cwd = process.cwd()): string {
-  return path.join(cwd, 'data', 'runtime', 'micro-net-loss');
+export function microNetLossLedgerDirectory(dataDir: string): string {
+  return path.join(dataDir, 'runtime', 'micro-net-loss');
 }
 
 /** Ledger file for an API key; the key itself is only stored as a sha256 digest. */
-export function microNetLossLedgerPath(apiKey: string, isTestnet: boolean, cwd = process.cwd()) {
+export function microNetLossLedgerPath(apiKey: string, isTestnet: boolean, dataDir: string) {
   const account = microNetLossAccount(apiKey);
   const environment = isTestnet ? 'testnet' : 'production';
   return {
     account,
     environment,
     databasePath: path.join(
-      microNetLossLedgerDirectory(cwd),
+      microNetLossLedgerDirectory(dataDir),
       `micro-net-loss-${account}-${environment}.sqlite`,
     ),
   };
@@ -35,16 +35,18 @@ export function microNetLossAccount(apiKey: string): string {
 export function composeMicroNetLossLedger(
   apiKey: string,
   isTestnet: boolean,
+  /** Absolute `runtime.data_dir`. */
+  dataDir: string,
   readServerTime?: (signal: AbortSignal) => Promise<number>,
   clock = readServerTime ? new MicroUtcClock(readServerTime) : undefined,
   maxConsecutiveLosses = 3,
 ): MicroBurstNetLossLedger | undefined {
   if (!apiKey.trim()) return undefined;
-  const { account, environment, databasePath } = microNetLossLedgerPath(apiKey, isTestnet);
-  const data = path.join(process.cwd(), 'data');
+  const { account, environment, databasePath } = microNetLossLedgerPath(apiKey, isTestnet, dataDir);
+  const data = dataDir;
   const runtime = path.join(data, 'runtime');
   const directory = path.join(runtime, 'micro-net-loss');
-  for (const parent of [process.cwd(), data, runtime, directory]) {
+  for (const parent of [data, runtime, directory]) {
     try {
       fs.lstatSync(parent);
     } catch (error) {
