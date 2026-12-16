@@ -1,3 +1,12 @@
-node_modules
-dist
+node_modules/
+dist/
+coverage/
+data/
+logs/
+reports/
+package-lock.json
 .env
+.env.*
+# Prose and history are edited by hand.
+docs/
+AGENTS.md
