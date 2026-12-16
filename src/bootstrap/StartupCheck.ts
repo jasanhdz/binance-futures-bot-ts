@@ -98,6 +98,9 @@ export function runStartupCheck(ctx: AppContext): string {
     `Sizing: ${(limits.perTradePct * 100).toFixed(2)}% of equity at the stop ` +
       `(fees ${limits.feeReserveBps} bps + stop stress ${limits.stopStressBps} bps), ` +
       `leverage <= ${limits.maxLeverage}x`,
+    ...(ctx.loaded.warnings ?? []).map(
+      (warning) => `WARNING: ${warning} - the bot will refuse to start until it is set`,
+    ),
     'OK: runtime composed offline (no network, no journals, no ledger opened)',
   ].join('\n');
 }

@@ -43,10 +43,18 @@ export async function cleanupFailedStartup(input: {
  * default config/bot.yaml), secrets from .env (`--env-file <path>` to override) and the
  * running git commit. Throws ConfigError with a readable list of problems.
  */
-export function createAppContext(argv: readonly string[] = process.argv.slice(2)): AppContext {
+export function createAppContext(
+  argv: readonly string[] = process.argv.slice(2),
+  options: { offlineCheck?: boolean } = {},
+): AppContext {
   const envFile = readFlag(argv, '--env-file');
   const secrets = loadSecrets(envFile ? { envFile } : {});
-  const loaded = loadConfig({ path: resolveConfigPath(argv), secrets });
+  // Only the offline `--check` tolerates missing live credentials (reported as warnings).
+  const loaded = loadConfig({
+    path: resolveConfigPath(argv),
+    secrets,
+    secretProblems: options.offlineCheck ? 'warn' : 'throw',
+  });
   return {
     config: loaded.config,
     loaded,
@@ -64,7 +72,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
   }
   let ctx: AppContext;
   try {
-    ctx = createAppContext(argv);
+    ctx = createAppContext(argv, { offlineCheck: argv.includes('--check') });
   } catch (error) {
     console.error(error instanceof ConfigError ? error.message : error);
     process.exitCode = 1;

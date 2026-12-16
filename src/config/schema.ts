@@ -326,6 +326,35 @@ export const DiagnosticsSchema = z
   })
   .strict();
 
+// ─── testnet_faults ─────────────────────────────────────────────────────────
+/**
+ * Fault injection for validating the live execution path on Binance TESTNET only
+ * (docs/TESTNET_VALIDATION.md). Everything defaults to off; any non-default value
+ * is rejected when `bot.environment` is `mainnet`. Wired only in the composition
+ * root as decorators around the exchange port and the WebSocket clients.
+ */
+export const TestnetFaultsSchema = z
+  .object({
+    /** Added to the local clock before the ServerClock correction (proves the sync fixes it). */
+    clock_skew_ms: z.number().int().min(-60_000).max(60_000).default(0),
+    /** The next n protective stop placements fail as if Binance returned -2021. */
+    reject_next_stops: nonNegativeInt().max(100).default(0),
+    /** Accepted stops stay invisible to confirmation reads this long (triggers the unprotected watcher). */
+    delay_stop_confirmation_ms: nonNegativeInt().max(600_000).default(0),
+    /** Force-close the market-data sockets once, this long after the first one is created (0 = off). */
+    drop_market_ws_after_ms: nonNegativeInt().default(0),
+    /** Force-close the user-data stream socket once, this long after it is created (0 = off). */
+    drop_user_stream_after_ms: nonNegativeInt().default(0),
+  })
+  .strict();
+
+export type TestnetFaults = z.infer<typeof TestnetFaultsSchema>;
+
+/** Names of the `testnet_faults` keys whose value differs from the default (all off). */
+export function activeTestnetFaults(faults: TestnetFaults): (keyof TestnetFaults)[] {
+  return (Object.keys(faults) as (keyof TestnetFaults)[]).filter((key) => faults[key] !== 0);
+}
+
 // ─── root ───────────────────────────────────────────────────────────────────
 export const BotConfigSchema = z
   .object({
@@ -341,9 +370,17 @@ export const BotConfigSchema = z
     logging: LoggingSchema.prefault({}),
     telegram: TelegramSchema.prefault({}),
     diagnostics: DiagnosticsSchema.prefault({}),
+    testnet_faults: TestnetFaultsSchema.prefault({}),
   })
   .strict()
   .superRefine((config, ctx) => {
+    if (config.bot.environment === 'mainnet')
+      for (const key of activeTestnetFaults(config.testnet_faults))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['testnet_faults', key],
+          message: 'fault injection is only allowed with bot.environment: testnet',
+        });
     const universe = new Set(config.universe.symbols);
     for (const name of Object.keys(config.strategies.micro_burst.symbol_overrides)) {
       if (!universe.has(name))

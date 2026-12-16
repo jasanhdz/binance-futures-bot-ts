@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ZodError } from 'zod';
-import { BotConfigSchema, type BotConfig } from './schema';
+import { BotConfigSchema, activeTestnetFaults, type BotConfig } from './schema';
 import {
   REPO_ROOT,
   configPathFromEnv,
@@ -27,6 +27,11 @@ export interface LoadedConfig {
   readonly path: string;
   /** sha256 (hex) of the canonical, fully-defaulted config. Stamped on logs and trades. */
   readonly hash: string;
+  /**
+   * Secret problems downgraded to warnings (`secretProblems: 'warn'`, offline checks
+   * only). Real startup uses the default `'throw'` and never gets here with problems.
+   */
+  readonly warnings?: readonly string[];
 }
 
 export class ConfigError extends Error {
@@ -100,7 +105,17 @@ export function checkSecretsForConfig(config: BotConfig, secrets: Secrets): stri
   return problems;
 }
 
-export function loadConfig(options: { path?: string; secrets?: Secrets } = {}): LoadedConfig {
+export function loadConfig(
+  options: {
+    path?: string;
+    secrets?: Secrets;
+    /**
+     * 'throw' (default, real startup): missing live credentials are a ConfigError.
+     * 'warn' (offline checks: `config:check`, `--check`): reported in `warnings`.
+     */
+    secretProblems?: 'throw' | 'warn';
+  } = {},
+): LoadedConfig {
   const file = path.resolve(options.path ?? resolveConfigPath());
   let text: string;
   try {
@@ -115,15 +130,24 @@ export function loadConfig(options: { path?: string; secrets?: Secrets } = {}): 
     throw new ConfigError(file, [`YAML syntax error: ${(error as Error).message}`]);
   }
   const config = parseBotConfig(raw, file);
-  if (options.secrets) {
-    const problems = checkSecretsForConfig(config, options.secrets);
-    if (problems.length) throw new ConfigError(file, problems);
-  }
-  return Object.freeze({ config, path: file, hash: configHash(config) });
+  const problems = options.secrets ? checkSecretsForConfig(config, options.secrets) : [];
+  if (problems.length && options.secretProblems !== 'warn') throw new ConfigError(file, problems);
+  return Object.freeze({
+    config,
+    path: file,
+    hash: configHash(config),
+    ...(problems.length ? { warnings: Object.freeze(problems) } : {}),
+  });
 }
 
+/**
+ * The all-off `testnet_faults` section is left out of the hash so configs that do
+ * not use fault injection keep the hash they had before the section existed.
+ */
 export function configHash(config: BotConfig): string {
-  return createHash('sha256').update(canonicalJson(config)).digest('hex');
+  const { testnet_faults: faults, ...rest } = config;
+  const hashed = activeTestnetFaults(faults).length ? config : rest;
+  return createHash('sha256').update(canonicalJson(hashed)).digest('hex');
 }
 
 function formatZodError(error: ZodError): string[] {
