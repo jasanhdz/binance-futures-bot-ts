@@ -66,7 +66,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | `npm run build` | Compila `src/` a `dist/` (sin tests ni `research/`). |
 | `npm start` | Ejecuta `dist/main.js` (acepta `-- --config`, `--env-file`, `--check`, `--help`). |
 | `npm run config:check` | Valida el YAML y muestra la config efectiva, su hash, el commit y qué secretos están presentes (nunca sus valores). |
-| `npm run risk:reset -- --reason "<motivo>"` | Libera el halt por pérdidas consecutivas (`--status` solo consulta). Ver [docs/RISK_POLICY.md](docs/RISK_POLICY.md). |
+| `npm run risk:reset -- --reason "<motivo>"` | Libera el halt por pérdidas consecutivas y los bloqueos de símbolo tras fallo de stop (`--status` solo consulta). Ver [docs/RISK_POLICY.md](docs/RISK_POLICY.md). |
 | `npm run check` | Typecheck + lint + formato + tests (lo mismo que CI, salvo build y validaciones). |
 | `npm test` / `npm run test:watch` | Tests (vitest, offline). |
 | `npm run typecheck`, `npm run lint`, `npm run lint:fix`, `npm run format`, `npm run format:check` | Calidad de código por separado. |

@@ -109,3 +109,7 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
 - Eliminada `execution.fee_buffer_pct`: solo alimentaba la `positionFraction` registrada
   como metadato, nunca el tamaño (la reserva de comisiones del tamaño es
   `risk.fee_reserve_bps`). **Incompatible:** bórrala de YAMLs propios.
+- El bloqueo de símbolo tras fallo del stop protector se guarda en el SQLite del ledger
+  (`micro_symbol_blocks`) en vez de en el estado del símbolo: `npm run risk:reset` lo
+  levanta igual que `/reset_risk` y `--status` lista los bloqueos activos. Los bloqueos
+  antiguos (`entryBlockedUntilMs`) se migran al arrancar.

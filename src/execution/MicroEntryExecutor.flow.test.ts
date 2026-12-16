@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { InMemorySymbolEntryBlocks } from '../risk/SymbolEntryBlocks';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -536,6 +537,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       historyLogger: { logTradeOpen: vi.fn() } as any,
       riskSession: { recordConfirmedOpen: vi.fn() },
       prospective: prospectiveBus,
+      symbolBlocks: new InMemorySymbolEntryBlocks(),
     });
     supervisor = new PositionSupervisor({
       exchange,

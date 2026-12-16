@@ -227,7 +227,7 @@ brackets, break-even y trailing. Las posiciones de micro-burst usan su propia po
 | `execution.recv_window_ms` | entero 1000–60000 | `20000` | `recvWindow` de todas las peticiones firmadas. | |
 | `execution.clock_sync_interval_ms` | entero ≥ 5000 | `60000` | Cada cuánto se re-mide el offset con el servidor. | |
 | `execution.metadata_cache_ttl_ms` | entero ≥ 60000 | `21600000` | TTL de filtros, brackets de leverage y comisiones (6 h). | |
-| `execution.block_symbol_after_stop_failure_ms` | entero ≥ 0 | `3600000` | Bloqueo de entradas en un símbolo tras fallo del stop protector (1 h). | |
+| `execution.block_symbol_after_stop_failure_ms` | entero ≥ 0 | `3600000` | Bloqueo de entradas en un símbolo tras fallo del stop protector (1 h); se levanta antes con `npm run risk:reset` o `/reset_risk`. | |
 | `execution.unprotected_check_interval_ms` | entero ≥ 100 | `500` | Sondeo del vigilante de stop sin confirmar. | |
 | `execution.max_unprotected_ms` | entero ≥ 500 | `3000` | Tras este tiempo sin stop confirmado se cierra la posición. | |
 | `execution.account_state_max_age_ms` | entero ≥ 1000 | `30000` | Antigüedad máxima del estado del user-data stream para usarlo en vez de REST. | |

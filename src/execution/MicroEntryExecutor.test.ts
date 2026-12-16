@@ -1,4 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
+import { runRiskReset } from '../risk/RiskResetCli';
 import { MicroEntryExecutor } from './MicroEntryExecutor';
 import { RiskEngine } from '../risk/RiskEngine';
 import { RuntimeTasks } from '../runtime/RuntimeTasks';
@@ -6,6 +11,11 @@ import { KeyedMutex } from '../shared/KeyedMutex';
 import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import { createMicroBurstIdentity } from '../strategies/micro-burst/domain/MicroBurstIdentity';
 import { testLogger } from '../testing/runtimeFixtures';
+import {
+  InMemorySymbolEntryBlocks,
+  migrateLegacySymbolBlocks,
+  type SymbolEntryBlocks,
+} from '../risk/SymbolEntryBlocks';
 
 function storeFactory() {
   const stores = new Map<string, any>();
@@ -22,7 +32,10 @@ function storeFactory() {
   return make();
 }
 
-function harness(maxOpenPositions = 1) {
+function harness(
+  maxOpenPositions = 1,
+  symbolBlocks: SymbolEntryBlocks = new InMemorySymbolEntryBlocks(),
+) {
   let now = Date.now();
   const closeUnprotected = vi.fn(async (_symbol: string, _store: unknown) => true);
   const notifyError = vi.fn(async () => undefined);
@@ -140,6 +153,7 @@ function harness(maxOpenPositions = 1) {
     riskSession: { recordConfirmedOpen: vi.fn() },
     closeUnprotected,
     blockSymbolAfterStopFailureMs: 3_600_000,
+    symbolBlocks,
     now: () => now,
   });
   const request = (symbol: string) => ({
@@ -164,6 +178,8 @@ function harness(maxOpenPositions = 1) {
     tasks,
     closeUnprotected,
     notifyError,
+    symbolBlocks,
+    now: () => now,
     advance: (ms: number) => (now += ms),
   };
 }
@@ -234,11 +250,8 @@ describe('MicroEntryExecutor', () => {
       const store = h.states.forSymbol('ETHUSDT');
       expect(h.closeUnprotected).toHaveBeenCalledExactlyOnceWith('ETHUSDT', store);
       // The close runs on the owned position state written by the failed entry.
-      expect(store.get()).toMatchObject({
-        mode: 'LONG_RIDE',
-        positionOwner: 'BOT',
-        entryBlockedReason: reason,
-      });
+      expect(store.get()).toMatchObject({ mode: 'LONG_RIDE', positionOwner: 'BOT' });
+      expect(h.symbolBlocks.activeSymbolBlock('ETHUSDT', h.now())).toMatchObject({ reason });
       expect(h.notifyError).toHaveBeenCalledWith(
         'ETHUSDT',
         'UNPROTECTED_POSITION_CLOSED',
@@ -273,6 +286,71 @@ describe('MicroEntryExecutor', () => {
     );
     await h.entries.open(h.request('ETHUSDT'));
     expect(h.closeUnprotected).not.toHaveBeenCalled();
-    expect(h.states.forSymbol('ETHUSDT').get().entryBlockedUntilMs).toBeUndefined();
+    expect(h.symbolBlocks.activeSymbolBlocks(h.now())).toEqual([]);
+  });
+
+  it('persists the stop-failure block in the ledger, where risk:reset clears it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'symbol-block-'));
+    try {
+      const databasePath = path.join(dir, 'ledger.sqlite');
+      const ledgerOptions = {
+        databasePath,
+        account: 'binance-key-synthetic',
+        environment: 'testnet',
+      };
+      const ledger = new MicroBurstNetLossLedger(ledgerOptions);
+      const h = harness(1, ledger);
+      h.execute.mockImplementationOnce(
+        async (intent: any) =>
+          ({
+            status: 'FAILED' as const,
+            identity: intent.identity,
+            tradeId: intent.tradeId,
+            symbol: intent.symbol,
+            side: intent.side,
+            reason: 'BRACKETS_FAILED' as const,
+            metadata: { positionStillOpen: true, stopRejected: true, stopRejectCode: -2021 },
+          }) as any,
+      );
+      await h.entries.open(h.request('ETHUSDT'));
+      ledger.close();
+
+      // A restarted bot (fresh ledger handle) still sees the block.
+      const reopened = new MicroBurstNetLossLedger(ledgerOptions);
+      expect(reopened.activeSymbolBlocks(Date.now())).toMatchObject([
+        { symbol: 'ETHUSDT', reason: 'STOP_REJECTED_-2021' },
+      ]);
+      const status = runRiskReset({ databasePath, actor: 'test', statusOnly: true });
+      expect(status.symbolBlocks.map((block) => block.symbol)).toEqual(['ETHUSDT']);
+
+      const reset = runRiskReset({
+        databasePath,
+        reason: 'stop reviewed',
+        actor: 'cli:test',
+        statusOnly: false,
+      });
+      expect(reset).toMatchObject({ action: 'RESET', clearedSymbols: ['ETHUSDT'] });
+      // The running bot's handle observes the CLI reset immediately.
+      expect(reopened.activeSymbolBlock('ETHUSDT', Date.now())).toBeNull();
+      expect(reopened.commandHistory()[0]).toMatchObject({
+        action: 'CLEAR_SYMBOL_BLOCKS',
+        actor: 'cli:test',
+      });
+      reopened.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates a legacy state-file block into the shared store', () => {
+    const blocks = new InMemorySymbolEntryBlocks();
+    const states = new SymbolStateRegistry(storeFactory());
+    const now = 1_000_000;
+    states.forSymbol('ETHUSDT').set({ entryBlockedUntilMs: now + 60_000, entryBlockedReason: 'X' });
+    states.forSymbol('BTCUSDT').set({ entryBlockedUntilMs: now - 1, entryBlockedReason: 'OLD' });
+    migrateLegacySymbolBlocks(['ETHUSDT', 'BTCUSDT'], states, blocks, testLogger(), now);
+    expect(blocks.activeSymbolBlocks(now)).toMatchObject([{ symbol: 'ETHUSDT', reason: 'X' }]);
+    for (const symbol of ['ETHUSDT', 'BTCUSDT'])
+      expect(states.forSymbol(symbol).get().entryBlockedUntilMs).toBeUndefined();
   });
 });

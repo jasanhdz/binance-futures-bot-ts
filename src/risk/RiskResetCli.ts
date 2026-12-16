@@ -1,6 +1,8 @@
 /**
- * `npm run risk:reset -- --reason "why"`  clears a latched consecutive-loss halt.
- * `npm run risk:reset -- --status`        shows the ledger state without changing it.
+ * `npm run risk:reset -- --reason "why"`  clears a latched consecutive-loss halt and every
+ *                                         per-symbol block left by a protective-stop failure.
+ * `npm run risk:reset -- --status`        shows the ledger state (halt + active symbol
+ *                                         blocks) without changing it.
  *
  * Options:
  *   --config <path>   YAML config (selects testnet/mainnet). Default config/bot.yaml.
@@ -10,7 +12,7 @@
  *   --env-file <path> Secrets file (default .env).
  *
  * Safe to run while the bot is running: the ledger is SQLite (WAL) and the bot reads
- * the halt state from disk on every entry decision.
+ * the halt state and the symbol blocks from disk on every entry decision.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,19 +29,27 @@ import {
   microNetLossLedgerDirectory,
   microNetLossLedgerPath,
 } from '../bootstrap/MicroNetLossComposition';
+import type { SymbolEntryBlock } from './SymbolEntryBlocks';
 
 export interface RiskResetOptions {
   databasePath: string;
   reason?: string;
   actor: string;
   statusOnly: boolean;
+  /** Wall clock used to decide which symbol blocks are still active. */
+  now?: () => number;
 }
 
 export interface RiskResetOutcome {
   databasePath: string;
+  /** RESET: the halt and/or at least one symbol block was cleared. */
   action: 'STATUS' | 'RESET' | 'NOT_HALTED';
   before: MicroBurstNetLossSnapshot;
   after: MicroBurstNetLossSnapshot;
+  /** Symbol blocks active before the command ran. */
+  symbolBlocks: SymbolEntryBlock[];
+  /** Symbols unblocked by this reset. */
+  clearedSymbols: string[];
 }
 
 /** Locates the ledger file for the configured environment. */
@@ -100,21 +110,47 @@ function openLedger(databasePath: string): MicroBurstNetLossLedger {
 
 export function runRiskReset(options: RiskResetOptions): RiskResetOutcome {
   const ledger = openLedger(options.databasePath);
+  const nowMs = (options.now ?? Date.now)();
   try {
     const before = ledger.snapshot();
+    const symbolBlocks = ledger.activeSymbolBlocks(nowMs);
     if (options.statusOnly)
-      return { databasePath: options.databasePath, action: 'STATUS', before, after: before };
+      return {
+        databasePath: options.databasePath,
+        action: 'STATUS',
+        before,
+        after: before,
+        symbolBlocks,
+        clearedSymbols: [],
+      };
     if (!options.reason?.trim()) throw new Error('A reason is required: --reason "<why>"');
     const result = ledger.resetLossHalt({ reason: options.reason, actor: options.actor });
+    const clearedSymbols = ledger.clearSymbolBlocks({
+      reason: options.reason,
+      actor: options.actor,
+      nowMs,
+    });
     return {
       databasePath: options.databasePath,
-      action: result.cleared ? 'RESET' : 'NOT_HALTED',
+      action: result.cleared || clearedSymbols.length > 0 ? 'RESET' : 'NOT_HALTED',
       before: result.before,
       after: result.after,
+      symbolBlocks,
+      clearedSymbols,
     };
   } finally {
     ledger.close();
   }
+}
+
+function describeBlocks(blocks: SymbolEntryBlock[]): string {
+  if (!blocks.length) return 'none';
+  return blocks
+    .map(
+      (block) =>
+        `${block.symbol} until ${new Date(block.blockedUntilMs).toISOString()} (${block.reason})`,
+    )
+    .join(', ');
 }
 
 function describe(snapshot: MicroBurstNetLossSnapshot): string {
@@ -146,9 +182,15 @@ if (require.main === module) {
     });
     console.log(`ledger: ${outcome.databasePath}`);
     console.log(`before: ${describe(outcome.before)}`);
-    if (outcome.action === 'RESET')
-      console.log(`after:  ${describe(outcome.after)}\nHalt cleared.`);
-    if (outcome.action === 'NOT_HALTED') console.log('Nothing to reset: the ledger is not halted.');
+    console.log(`symbol blocks: ${describeBlocks(outcome.symbolBlocks)}`);
+    if (outcome.action === 'RESET') {
+      console.log(`after:  ${describe(outcome.after)}`);
+      if (outcome.before.halted && !outcome.after.halted) console.log('Halt cleared.');
+      if (outcome.clearedSymbols.length)
+        console.log(`Symbols unblocked: ${outcome.clearedSymbols.join(', ')}`);
+    }
+    if (outcome.action === 'NOT_HALTED')
+      console.log('Nothing to reset: the ledger is not halted and no symbol is blocked.');
   } catch (error) {
     console.error(`risk:reset failed: ${(error as Error).message}`);
     process.exitCode = 1;

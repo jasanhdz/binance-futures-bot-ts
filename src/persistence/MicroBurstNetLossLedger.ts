@@ -12,6 +12,7 @@ import {
   type MicroBurstSettlementIdentity,
   type MicroBurstSettlementResult,
 } from '../strategies/micro-burst/domain/MicroBurstSettlement';
+import type { SymbolEntryBlock, SymbolEntryBlocks } from '../risk/SymbolEntryBlocks';
 
 /** Result of an explicit operator reset of the consecutive-loss halt. */
 export interface MicroBurstLossResetResult {
@@ -45,9 +46,11 @@ interface StateRow {
  * - `maxConsecutiveLosses` (default 3) consecutive net losses within a UTC day LATCH a halt that blocks new entries.
  * - The halt persists across restarts and UTC midnight; only an explicit operator
  *   action clears it (`npm run risk:reset` or Telegram /reset_risk).
+ * - Per-symbol entry blocks after a protective-stop failure live here too
+ *   (`micro_symbol_blocks`), so the bot, the CLI and Telegram share one mechanism.
  * - The ledger initializes itself on first use.
  */
-export class MicroBurstNetLossLedger {
+export class MicroBurstNetLossLedger implements SymbolEntryBlocks {
   private readonly db: Database.Database;
   private failure: string | null = null;
   private readonly scope: { account: string; environment: string };
@@ -103,6 +106,9 @@ export class MicroBurstNetLossLedger {
         );
         CREATE TABLE IF NOT EXISTS micro_loss_rollovers (
           revision INTEGER PRIMARY KEY, from_day INTEGER, to_day INTEGER NOT NULL, observed_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS micro_symbol_blocks (
+          symbol TEXT PRIMARY KEY, blocked_at INTEGER NOT NULL, blocked_until INTEGER NOT NULL, reason TEXT NOT NULL
         );
       `);
       // Older builds appended an operator public-key fingerprint (7th element) and used
@@ -397,6 +403,55 @@ export class MicroBurstNetLossLedger {
     return { cleared: true, before, after: this.snapshot() };
   }
 
+  blockSymbol(block: SymbolEntryBlock): void {
+    if (
+      !block.symbol.trim() ||
+      !Number.isSafeInteger(block.blockedAtMs) ||
+      !Number.isSafeInteger(block.blockedUntilMs) ||
+      block.blockedUntilMs <= block.blockedAtMs
+    )
+      throw new Error('MICRO_SYMBOL_BLOCK_INVALID');
+    // Never shortens an active block.
+    this.db
+      .prepare(
+        `INSERT INTO micro_symbol_blocks VALUES (?, ?, ?, ?)
+         ON CONFLICT(symbol) DO UPDATE SET blocked_at = excluded.blocked_at,
+           blocked_until = excluded.blocked_until, reason = excluded.reason
+         WHERE excluded.blocked_until > micro_symbol_blocks.blocked_until`,
+      )
+      .run(block.symbol, block.blockedAtMs, block.blockedUntilMs, block.reason);
+  }
+
+  activeSymbolBlock(symbol: string, nowMs: number): SymbolEntryBlock | null {
+    const row = this.db
+      .prepare('SELECT * FROM micro_symbol_blocks WHERE symbol = ? AND blocked_until > ?')
+      .get(symbol, nowMs) as SymbolBlockRow | undefined;
+    return row ? symbolBlock(row) : null;
+  }
+
+  activeSymbolBlocks(nowMs: number): SymbolEntryBlock[] {
+    const rows = this.db
+      .prepare('SELECT * FROM micro_symbol_blocks WHERE blocked_until > ? ORDER BY symbol')
+      .all(nowMs) as SymbolBlockRow[];
+    return rows.map(symbolBlock);
+  }
+
+  /** Explicit operator action: lifts every symbol block (expired rows are purged too). */
+  clearSymbolBlocks(input: { reason: string; actor: string; nowMs: number }): string[] {
+    const reason = String(input.reason ?? '').trim();
+    const actor = String(input.actor ?? '').trim() || 'unknown';
+    if (!reason || reason.length > 1000) throw new Error('MICRO_NET_LOSS_RESET_REASON_REQUIRED');
+    return this.db
+      .transaction(() => {
+        const cleared = this.activeSymbolBlocks(input.nowMs).map((block) => block.symbol);
+        this.db.prepare('DELETE FROM micro_symbol_blocks').run();
+        if (cleared.length)
+          this.recordCommand('CLEAR_SYMBOL_BLOCKS', `${reason} [${cleared.join(',')}]`, actor);
+        return cleared;
+      })
+      .immediate();
+  }
+
   /** Audit trail of initialization and resets (newest first). */
   commandHistory(
     limit = 20,
@@ -510,6 +565,22 @@ export class MicroBurstNetLossLedger {
     if (!calendar || calendar.day_start !== day || persistClock)
       this.db.prepare('INSERT OR REPLACE INTO micro_loss_calendar VALUES (1, ?, ?)').run(day, now);
   }
+}
+
+interface SymbolBlockRow {
+  symbol: string;
+  blocked_at: number;
+  blocked_until: number;
+  reason: string;
+}
+
+function symbolBlock(row: SymbolBlockRow): SymbolEntryBlock {
+  return {
+    symbol: row.symbol,
+    blockedAtMs: row.blocked_at,
+    blockedUntilMs: row.blocked_until,
+    reason: row.reason,
+  };
 }
 
 function cashflows(evidence: MicroBurstSettlementEvidence): string {

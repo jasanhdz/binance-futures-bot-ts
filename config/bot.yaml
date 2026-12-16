@@ -83,7 +83,7 @@ execution:
   recv_window_ms: 20000 # signed-request recvWindow, applied to every signed REST call
   clock_sync_interval_ms: 60000 # re-measure the Binance server-time offset this often
   metadata_cache_ttl_ms: 21600000 # exchangeInfo filters / leverage brackets / commission cache (6 h)
-  block_symbol_after_stop_failure_ms: 3600000 # no new entries on a symbol whose stop was definitively rejected (1 h, or risk:reset)
+  block_symbol_after_stop_failure_ms: 3600000 # no new entries on a symbol whose stop was definitively rejected (1 h, or `npm run risk:reset` / /reset_risk)
   unprotected_check_interval_ms: 500 # fast watcher poll while an initial stop is unconfirmed
   max_unprotected_ms: 3000 # close a fresh position whose stop is still unconfirmed after this long
   account_state_max_age_ms: 30000 # entry hot path uses user-data-stream balances/positions younger than this, else REST

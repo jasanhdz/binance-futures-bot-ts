@@ -7,6 +7,7 @@
  * How many positions may be open at once is the RiskEngine's decision.
  */
 import type { Logger } from '../observability/Logger';
+import type { SymbolEntryBlock, SymbolEntryBlocks } from '../risk/SymbolEntryBlocks';
 import type { EntryGateDiagnostics } from '../observability/EntryGateDiagnostics';
 import type { TradingExchangePort, USDTAccountSnapshot } from '../exchange/Exchange';
 import type { TradingSettings } from '../config/TradingSettings';
@@ -84,6 +85,8 @@ export interface MicroEntryExecutorDeps {
   closeUnprotected?: (symbol: string, store: StateStore) => Promise<boolean>;
   /** `execution.block_symbol_after_stop_failure_ms`: entry block after such a failure. */
   blockSymbolAfterStopFailureMs?: number;
+  /** Durable per-symbol entry blocks (the net-loss ledger), shared with risk:reset and /reset_risk. */
+  symbolBlocks: SymbolEntryBlocks;
   now?: () => number;
 }
 
@@ -190,11 +193,16 @@ export class MicroEntryExecutor {
   ): Promise<boolean> {
     const { deps } = this;
     const symbolState = deps.states.forSymbol(request.symbol);
-    const blockedUntil = symbolState.get().entryBlockedUntilMs;
-    if (blockedUntil !== undefined && blockedUntil > this.now())
+    let symbolBlock: SymbolEntryBlock | null;
+    try {
+      symbolBlock = deps.symbolBlocks.activeSymbolBlock(request.symbol, this.now());
+    } catch (error) {
+      return this.deny(request, 'SYMBOL_BLOCK_STATE_UNAVAILABLE', { error: String(error) });
+    }
+    if (symbolBlock)
       return this.deny(request, 'SYMBOL_BLOCKED_AFTER_STOP_FAILURE', {
-        blockedUntil,
-        blockedReason: symbolState.get().entryBlockedReason,
+        blockedUntil: symbolBlock.blockedUntilMs,
+        blockedReason: symbolBlock.reason,
       });
     if (symbolState.get().microBurstPnlUnverified === true) {
       const sample = {
@@ -527,8 +535,23 @@ export class MicroEntryExecutor {
         ? `STOP_REJECTED_${String(metadata.stopRejectCode ?? 'UNKNOWN')}`
         : 'STOP_UNCONFIRMED_TIMEOUT';
     const blockMs = deps.blockSymbolAfterStopFailureMs ?? 3_600_000;
-    const blockedUntil = this.now() + blockMs;
-    symbolState.set({ entryBlockedUntilMs: blockedUntil, entryBlockedReason: reason });
+    const blockedAt = this.now();
+    const blockedUntil = blockedAt + blockMs;
+    if (blockMs > 0) {
+      try {
+        deps.symbolBlocks.blockSymbol({
+          symbol: request.symbol,
+          blockedAtMs: blockedAt,
+          blockedUntilMs: blockedUntil,
+          reason,
+        });
+      } catch (error) {
+        deps.logger.error('micro_burst_symbol_block_persist_failed', {
+          symbol: request.symbol,
+          error: String(error),
+        });
+      }
+    }
     const sample = {
       ...this.sample(request),
       reason: 'MICRO_UNPROTECTED_POSITION_CLOSING',

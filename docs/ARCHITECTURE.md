@@ -276,10 +276,10 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | Ruta | Qué guarda |
 | ---- | ---------- |
 | `data/state_PROD_AEGIS_STATE_JSON.json` | Estado global: riesgo del día (`dailyRisk`: trades, balance de inicio). |
-| `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` | Estado por símbolo: modo, propiedad, ids de trade/orden, política congelada, stop, bloqueos (`entryBlockedUntilMs`), cuarentenas. |
+| `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` | Estado por símbolo: modo, propiedad, ids de trade/orden, política congelada, stop, cuarentenas. |
 | `data/runtime/entry-mutations-binance-futures-bot-primary-<testnet\|production>.jsonl` | Journal durable de órdenes de entrada (+ `.lock`). |
 | `data/runtime/stop-mutations-…jsonl`, `close-mutations-…jsonl` | Journals de stops y cierres. |
-| `data/runtime/micro-net-loss/micro-net-loss-binance-key-<sha256>-<testnet\|production>.sqlite` | Ledger de pérdidas netas y halt (WAL). Directorio con permisos 0700. La clave API solo aparece como hash. |
+| `data/runtime/micro-net-loss/micro-net-loss-binance-key-<sha256>-<testnet\|production>.sqlite` | Ledger de pérdidas netas, halt y bloqueos de símbolo tras fallo de stop (WAL). Directorio con permisos 0700. La clave API solo aparece como hash. |
 | `data/runtime/strategy-loss/micro_burst.json` | Racha de pérdidas por estrategia (contador auxiliar). |
 | `data/strategy-telemetry/events-v2.jsonl` | Telemetría de estrategia. |
 | `data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl`, `…/market-snapshots/snapshots-v2.jsonl` | Black box: cada decisión y la instantánea de mercado que la produjo. |

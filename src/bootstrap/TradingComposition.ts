@@ -44,6 +44,11 @@ import { StrategyRiskSessionService } from '../risk/StrategyRiskSessionService';
 import { OrderExecutionService } from '../execution/OrderExecutionService';
 import { MicroEntryExecutor } from '../execution/MicroEntryExecutor';
 import {
+  InMemorySymbolEntryBlocks,
+  migrateLegacySymbolBlocks,
+  type SymbolEntryBlocks,
+} from '../risk/SymbolEntryBlocks';
+import {
   CloseAccounting,
   calculateRoe,
   entryMargin,
@@ -320,6 +325,10 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     }),
     telemetry,
   );
+  // Per-symbol stop-failure blocks live in the ledger so risk:reset and /reset_risk share them.
+  const symbolBlocks: SymbolEntryBlocks =
+    deps.microNetLossLedger ?? new InMemorySymbolEntryBlocks();
+  migrateLegacySymbolBlocks(config.symbols, states, symbolBlocks, logger);
   entries = new MicroEntryExecutor({
     settings,
     identity: microBurstIdentity,
@@ -345,6 +354,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     closeUnprotected: (symbol, store) =>
       deps.closeCoordinator.closeManaged(symbol, store, protection),
     blockSymbolAfterStopFailureMs: settings.execution.blockSymbolAfterStopFailureMs,
+    symbolBlocks,
   });
 
   // ── supervision ────────────────────────────────────────────────────────────
@@ -528,13 +538,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
 
   /** Lifts the per-symbol entry blocks set after protective-stop failures (operator reset). */
   const clearSymbolEntryBlocks = (actor: string, reason: string): string[] => {
-    const cleared: string[] = [];
-    for (const symbol of config.symbols) {
-      const store = states.forSymbol(symbol);
-      if (store.get().entryBlockedUntilMs === undefined) continue;
-      store.set({ entryBlockedUntilMs: undefined, entryBlockedReason: undefined });
-      cleared.push(symbol);
-    }
+    const cleared = symbolBlocks.clearSymbolBlocks({ reason, actor, nowMs: Date.now() });
     if (cleared.length)
       logger.warn('symbol_entry_blocks_cleared', { symbols: cleared, actor, reason });
     return cleared;

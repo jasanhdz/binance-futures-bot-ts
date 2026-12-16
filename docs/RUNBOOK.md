@@ -101,7 +101,8 @@ Marca cada punto y guarda los logs.
 - [ ] **Stop rechazado (-2021):** fuerza un stop que se dispararía inmediatamente.
       Esperado: cierre inmediato a mercado reduce-only, alerta en Telegram
       (`UNPROTECTED_POSITION_CLOSED`), símbolo bloqueado
-      (`SYMBOL_BLOCKED_AFTER_STOP_FAILURE`) y desbloqueo con `/reset_risk`.
+      (`SYMBOL_BLOCKED_AFTER_STOP_FAILURE`) y desbloqueo con `npm run risk:reset` o `/reset_risk`
+      (`npm run risk:reset -- --status` lista el bloqueo).
 - [ ] **Stop que no llega:** bloquea la colocación del stop (p. ej. cortando la red justo
       tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s) + bloqueo.
 - [ ] **User-data stream:** eventos `ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` llegan y
@@ -160,7 +161,7 @@ Marca cada punto y guarda los logs.
 | Entradas denegadas `MICRO_NET_LOSS_LEDGER_UNAVAILABLE` | Sin clave API o ledger inaccesible | Revisa claves y permisos de `data/runtime/micro-net-loss`. |
 | `MICRO_NET_LOSS_STORAGE_NOT_OWNED` / `_NOT_PRIVATE` | Directorio del ledger de otro usuario o con permisos > 0700 | `chown` al usuario del proceso y `chmod 700`. |
 | Entradas denegadas `MICRO_THREE_NET_LOSSES_LATCHED` | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
-| `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; espera la caducidad o `/reset_risk`. |
+| `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
 | `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
 | Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso usa el mismo `data_dir` o quedó un `.lock` tras una parada no ordenada | Comprueba que no hay otro bot (`pm2 list`, `ps`); solo entonces borra el `.lock` correspondiente en `data/runtime/`. |
 | `JOURNAL_TRUNCATED` / `JOURNAL_CORRUPT_*` | Journal dañado (disco, corte de luz) | No borrar: copia `data/`, investiga la última línea; pide revisión antes de editar. |

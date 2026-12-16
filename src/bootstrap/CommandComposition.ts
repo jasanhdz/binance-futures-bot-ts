@@ -36,7 +36,8 @@ export function createCommandListener(
         getRuntimeSnapshot: () => botRuntime.getRuntimeSnapshot(),
         getActiveSymbols: () => tradingConfig.symbols,
         resetRisk: (reason, actor) => {
-          // Operator reset also lifts per-symbol blocks left by protective-stop failures.
+          // Operator reset also lifts per-symbol blocks left by protective-stop failures
+          // (stored in the ledger, same mechanism as `npm run risk:reset`).
           const unblocked = runtime.trading.clearSymbolEntryBlocks(actor, reason);
           const suffix = unblocked.length
             ? ` Símbolos desbloqueados: ${unblocked.join(', ')}.`

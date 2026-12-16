@@ -71,6 +71,57 @@ describe('npm run risk:reset', () => {
     audit.close();
   });
 
+  it('clears symbol blocks even without a halt and never shortens an active block', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-reset-blocks-'));
+    dirs.push(dir);
+    const databasePath = path.join(dir, 'ledger.sqlite');
+    const ledger = new MicroBurstNetLossLedger({
+      databasePath,
+      account: 'binance-key-synthetic',
+      environment: 'testnet',
+    });
+    const now = 1_000_000;
+    ledger.blockSymbol({
+      symbol: 'SOLUSDT',
+      blockedAtMs: now,
+      blockedUntilMs: now + 5_000,
+      reason: 'A',
+    });
+    ledger.blockSymbol({
+      symbol: 'SOLUSDT',
+      blockedAtMs: now,
+      blockedUntilMs: now + 1_000,
+      reason: 'B',
+    });
+    ledger.blockSymbol({
+      symbol: 'XRPUSDT',
+      blockedAtMs: 0,
+      blockedUntilMs: 10,
+      reason: 'EXPIRED',
+    });
+    ledger.close();
+    const status = runRiskReset({ databasePath, actor: 'test', statusOnly: true, now: () => now });
+    expect(status.symbolBlocks).toEqual([
+      { symbol: 'SOLUSDT', blockedAtMs: now, blockedUntilMs: now + 5_000, reason: 'A' },
+    ]);
+    const reset = runRiskReset({
+      databasePath,
+      reason: 'reviewed stop failure',
+      actor: 'cli:test',
+      statusOnly: false,
+      now: () => now,
+    });
+    expect(reset).toMatchObject({
+      action: 'RESET',
+      before: { halted: false },
+      clearedSymbols: ['SOLUSDT'],
+    });
+    expect(
+      runRiskReset({ databasePath, reason: 'again', actor: 'x', statusOnly: false, now: () => now })
+        .action,
+    ).toBe('NOT_HALTED');
+  });
+
   it('locates the ledger from the API key or the single file for the environment', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-reset-locate-'));
     dirs.push(cwd);

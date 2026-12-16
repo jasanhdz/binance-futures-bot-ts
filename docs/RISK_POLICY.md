@@ -120,15 +120,17 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
 Si el stop protector inicial se rechaza de forma definitiva o no se confirma en
 `execution.max_unprotected_ms`, la posición se cierra a mercado y el símbolo queda
 bloqueado `execution.block_symbol_after_stop_failure_ms` (1 h por defecto). El bloqueo
-está en el estado del símbolo (`entryBlockedUntilMs`, `entryBlockedReason`) y sobrevive a
-reinicios.
+se guarda en el mismo SQLite que el ledger de pérdidas (tabla `micro_symbol_blocks`), así
+que sobrevive a reinicios y lo comparten el bot, `npm run risk:reset` y `/reset_risk`.
+Los bloqueos que versiones anteriores guardaban en el estado del símbolo
+(`entryBlockedUntilMs`) se migran al ledger al arrancar.
 
 ## Cómo resetear
 
 | Acción | Halt del ledger | Bloqueos de símbolo |
 | ------ | --------------- | ------------------- |
-| `npm run risk:reset -- --status` | Solo muestra estado | — |
-| `npm run risk:reset -- --reason "<motivo>"` | Lo libera | **No** los toca (caducan solos) |
+| `npm run risk:reset -- --status` | Solo muestra estado | Lista los activos (símbolo, hasta cuándo, motivo) |
+| `npm run risk:reset -- --reason "<motivo>"` | Lo libera | Los levanta todos |
 | Telegram `/reset_risk <motivo>` | Lo libera | Los levanta todos |
 
 `risk:reset`:
@@ -138,7 +140,8 @@ reinicios.
   del entorno), `--actor <nombre>` (por defecto `cli:<usuario>`).
 - Se puede ejecutar con el bot en marcha (SQLite WAL; el bot lee el estado en cada
   decisión de entrada).
-- Cada reset queda registrado en la tabla `micro_loss_commands` con motivo y actor.
+- Cada reset queda registrado en la tabla `micro_loss_commands` con motivo y actor
+  (`RESET_LOSS_HALT`, `CLEAR_SYMBOL_BLOCKS`).
 
 `/reset_risk` requiere `telegram.commands_enabled: true`, que el mensaje venga de
 `TELEGRAM_CHAT_ID` **y** que el usuario esté en `TELEGRAM_ALLOWED_USER_IDS`.

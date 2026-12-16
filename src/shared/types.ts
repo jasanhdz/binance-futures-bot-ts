@@ -63,7 +63,10 @@ export type BotState = {
   lastOrderId?: string;
   marketOpenAmbiguous?: boolean;
   marketOpenClientOrderId?: string;
-  /** New entries on this symbol are refused until then (protective stop failure); cleared by /reset_risk. */
+  /**
+   * Legacy (read once and migrated at startup): stop-failure blocks now live in the
+   * net-loss ledger (`micro_symbol_blocks`).
+   */
   entryBlockedUntilMs?: number;
   entryBlockedReason?: string;
   /** Manual/external history remains economically unresolved after operational retirement. */
