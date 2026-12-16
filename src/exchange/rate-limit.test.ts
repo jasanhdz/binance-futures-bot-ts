@@ -17,7 +17,9 @@ describe('Binance rate-limit state', () => {
       status: 429,
       banUntil: 61_000,
     });
-    expect(parseRateLimitError(new Error('Algo Order failed: 418 banned until 65000'), 1_000)).toMatchObject({
+    expect(
+      parseRateLimitError(new Error('Algo Order failed: 418 banned until 65000'), 1_000),
+    ).toMatchObject({
       status: 418,
       banUntil: 65_000,
     });
@@ -25,7 +27,9 @@ describe('Binance rate-limit state', () => {
 
   it('honors retry-after seconds and absolute timestamps', () => {
     expect(parseRateLimitError({ status: 429, retryAfter: '2' }, 1_000)?.retryAfterMs).toBe(2_000);
-    expect(parseRateLimitError({ status: 429, retryAfter: 7_000 }, 1_000)?.retryAfterMs).toBe(6_000);
+    expect(parseRateLimitError({ status: 429, retryAfter: 7_000 }, 1_000)?.retryAfterMs).toBe(
+      6_000,
+    );
   });
 
   it('opens a shared cooldown and blocks callers until it expires', () => {

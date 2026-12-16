@@ -52,7 +52,8 @@ export function locateLedger(input: {
 }): string {
   if (input.explicitPath) return path.resolve(input.explicitPath);
   const isTestnet = input.environment === 'testnet';
-  if (input.apiKey) return microNetLossLedgerPath(input.apiKey, isTestnet, input.dataDir).databasePath;
+  if (input.apiKey)
+    return microNetLossLedgerPath(input.apiKey, isTestnet, input.dataDir).databasePath;
   const directory = microNetLossLedgerDirectory(input.dataDir);
   const suffix = `-${isTestnet ? 'testnet' : 'production'}.sqlite`;
   const candidates = fs.existsSync(directory)

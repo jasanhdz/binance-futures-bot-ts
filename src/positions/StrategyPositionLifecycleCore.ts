@@ -6,7 +6,11 @@ import {
 import { calculateATR } from '../shared/TechnicalIndicators';
 import { type StrategyLifecyclePolicy } from '../strategies/StrategyLifecyclePolicy';
 import { type BotState, type Side } from '../shared/types';
-import { type PositionInfo, type SymbolFilters, type TradingExchangePort } from '../exchange/Exchange';
+import {
+  type PositionInfo,
+  type SymbolFilters,
+  type TradingExchangePort,
+} from '../exchange/Exchange';
 import { type Logger } from '../observability/Logger';
 import { type Notifier } from '../notifications/Notifier';
 import { type ProtectionConfig } from './ProtectionConfig';

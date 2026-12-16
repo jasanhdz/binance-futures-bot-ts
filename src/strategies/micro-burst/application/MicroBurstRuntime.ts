@@ -7,7 +7,10 @@ import {
   SynchronizedOrderBook,
   type SynchronizedOrderBookDeps,
 } from '../../../market-data/SynchronizedOrderBook';
-import { BtcMicroContextProvider, type BtcMicroContextDeps } from '../domain/BtcMicroContextProvider';
+import {
+  BtcMicroContextProvider,
+  type BtcMicroContextDeps,
+} from '../domain/BtcMicroContextProvider';
 import { RollingAggTradeBuffer } from '../../../market-data/RollingAggTradeBuffer';
 import type { AggTradeContinuityDiagnostics } from '../../../market-data/RollingAggTradeBuffer';
 import {
@@ -22,9 +25,7 @@ import type {
   MicroBurstRuntimeConfig,
 } from './MicroBurstRuntimeTypes';
 import type { MicroBurstShadowEvaluationResult } from './MicroBurstShadowEvaluationTypes';
-import type {
-  AggTradeEvent,
-} from '../../../market-data/MarketData';
+import type { AggTradeEvent } from '../../../market-data/MarketData';
 import { type MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { type MicroBurstContextBuilderDeps } from '../domain/MicroBurstContextBuilder';
 import { MicroBurstSignalJournal } from '../telemetry/MicroBurstSignalJournal';
@@ -38,7 +39,10 @@ import {
   type MicroBurstExitMarketEvidence,
 } from '../domain/MicroBurstTypes';
 import { analyzeBookPressure } from '../domain/MicroBurstBookPressureAnalyzer';
-import { FileShadowTradeJournal, type ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
+import {
+  FileShadowTradeJournal,
+  type ShadowJournal,
+} from '../../../execution/shadow/ShadowTradeJournal';
 import { ShadowTradingEngine } from '../../../execution/shadow/ShadowTradingEngine';
 import { type ShadowMarketQuote } from '../../../execution/shadow/ShadowTradingTypes';
 import { MicroBurstShadowPolicyAdapter } from '../domain/MicroBurstShadowPolicyAdapter';

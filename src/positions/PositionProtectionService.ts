@@ -1,6 +1,10 @@
 import { isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
 import { type BotState, type Side } from '../shared/types';
-import { type PositionInfo, type SymbolFilters, type TradingExchangePort } from '../exchange/Exchange';
+import {
+  type PositionInfo,
+  type SymbolFilters,
+  type TradingExchangePort,
+} from '../exchange/Exchange';
 import { type Logger } from '../observability/Logger';
 import { type ProtectionConfig } from './ProtectionConfig';
 import { type StateStore } from '../persistence/StateStore';

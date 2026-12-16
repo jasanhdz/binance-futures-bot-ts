@@ -9,10 +9,7 @@ import {
 export class JsonlStrategyTelemetrySink implements StrategyTelemetrySink {
   private readonly writer: RotatingJsonlWriter;
 
-  constructor(
-    filePath: string,
-    options?: RotatingJsonlWriterOptions,
-  ) {
+  constructor(filePath: string, options?: RotatingJsonlWriterOptions) {
     this.writer = new RotatingJsonlWriter(filePath, options);
   }
 

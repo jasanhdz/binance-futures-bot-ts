@@ -214,7 +214,9 @@ describe('MicroBurst prospective runtime composition', () => {
     source.publishRealPositionClosed(entry.entryId, 301_000);
     await settle();
 
-    expect(await runtime.finalizeAtHorizon(entry.entryId, 360_000, 'NO_POST_CLOSE_DATA')).toBe(true);
+    expect(await runtime.finalizeAtHorizon(entry.entryId, 360_000, 'NO_POST_CLOSE_DATA')).toBe(
+      true,
+    );
     await settle();
     expect(source.entriesSnapshot()).toHaveLength(0);
     expect(runtime.getEntry(entry.entryId)?.simulations.CURRENT.status).toBe('NO_EVALUABLE');

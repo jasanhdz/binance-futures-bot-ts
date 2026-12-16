@@ -100,9 +100,7 @@ describe('Phase R market-data convergence', () => {
 
   it('keeps generic transport independent from Micro Burst application files', () => {
     const websocketManager = source('market-data/WebSocketManager.ts');
-    expect(websocketManager).toContain(
-      "from './NormalizedMarketEvents';",
-    );
+    expect(websocketManager).toContain("from './NormalizedMarketEvents';");
     expect(websocketManager).not.toContain('app/micro-burst/MicroBurstMarketData');
   });
 

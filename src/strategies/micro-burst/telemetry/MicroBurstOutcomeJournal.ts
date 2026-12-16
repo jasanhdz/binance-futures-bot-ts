@@ -172,7 +172,12 @@ export class MicroBurstOutcomeJournal {
   }
 
   private recordMalformed(file: string, line: number, error: unknown): void {
-    const reason = error instanceof SyntaxError ? 'invalid_json' : error instanceof Error ? error.message : String(error);
+    const reason =
+      error instanceof SyntaxError
+        ? 'invalid_json'
+        : error instanceof Error
+          ? error.message
+          : String(error);
     const key = `${file}:${line}:${reason}`;
     if (!this.malformedRows.has(key)) this.malformedRows.set(key, { file, line, reason });
   }

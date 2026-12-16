@@ -501,11 +501,7 @@ export class MicroBurstProspectiveExitCapture {
     }
   }
 
-  public async finalizeAtHorizon(
-    entryId: string,
-    atMs: number,
-    reason: string,
-  ): Promise<boolean> {
+  public async finalizeAtHorizon(entryId: string, atMs: number, reason: string): Promise<boolean> {
     if (this.options.enabled !== true) return false;
     try {
       const accepted =

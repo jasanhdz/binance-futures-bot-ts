@@ -7,7 +7,10 @@ import {
   type MicroBurstContextBuilderDeps,
 } from '../domain/MicroBurstContextBuilder';
 import { type MicroBurstDuplicateSignalGuard } from '../domain/MicroBurstDuplicateSignalGuard';
-import { type MicroBurstRuntimeConfig, type MicroBurstSymbolConfig } from './MicroBurstRuntimeTypes';
+import {
+  type MicroBurstRuntimeConfig,
+  type MicroBurstSymbolConfig,
+} from './MicroBurstRuntimeTypes';
 import {
   type MicroBurstShadowEvaluationResult,
   type MicroBurstShadowTelemetryLog,

@@ -99,7 +99,12 @@ function unavailable(
   return { status: 'UNAVAILABLE', reason, missing };
 }
 
-function validDatum<T>(datum: EconomicDatum<T> | undefined, name: string, asOfMs: number, maxAgeMs: number): MicroBurstUnavailableResult | null {
+function validDatum<T>(
+  datum: EconomicDatum<T> | undefined,
+  name: string,
+  asOfMs: number,
+  maxAgeMs: number,
+): MicroBurstUnavailableResult | null {
   if (!datum) return unavailable('MISSING_INPUT', name);
   if (!Number.isFinite(datum.observedAtMs) || datum.observedAtMs > asOfMs) {
     return unavailable(datum.observedAtMs > asOfMs ? 'FUTURE_INPUT' : 'INVALID_INPUT', name);
@@ -108,17 +113,16 @@ function validDatum<T>(datum: EconomicDatum<T> | undefined, name: string, asOfMs
   return null;
 }
 
-function validNumber(datum: EconomicDatum<number>, name: string): MicroBurstUnavailableResult | null {
-  return Number.isFinite(datum.value)
-    ? null
-    : unavailable('INVALID_INPUT', name);
+function validNumber(
+  datum: EconomicDatum<number>,
+  name: string,
+): MicroBurstUnavailableResult | null {
+  return Number.isFinite(datum.value) ? null : unavailable('INVALID_INPUT', name);
 }
 
 function adversePrice(price: number, side: Side, slippageBps: number, entry: boolean): number {
-  const direction = entry
-    ? (side === 'LONG' ? 1 : -1)
-    : (side === 'LONG' ? -1 : 1);
-  return price * (1 + direction * slippageBps / BPS);
+  const direction = entry ? (side === 'LONG' ? 1 : -1) : side === 'LONG' ? -1 : 1;
+  return price * (1 + (direction * slippageBps) / BPS);
 }
 
 function sidePnl(side: Side, entryPrice: number, exitPrice: number, quantity: number): number {
@@ -147,7 +151,10 @@ export function resolveMicroBurstExecutablePrice(input: {
     return unavailable('INVALID_INPUT', 'quantity');
   }
   if (!Number.isFinite(input.observedAtMs) || input.observedAtMs > input.asOfMs) {
-    return unavailable(input.observedAtMs > input.asOfMs ? 'FUTURE_INPUT' : 'INVALID_INPUT', 'depth');
+    return unavailable(
+      input.observedAtMs > input.asOfMs ? 'FUTURE_INPUT' : 'INVALID_INPUT',
+      'depth',
+    );
   }
   if (input.asOfMs - input.observedAtMs > input.maxAgeMs) {
     return unavailable('STALE_INPUT', 'depth');
@@ -156,10 +163,18 @@ export function resolveMicroBurstExecutablePrice(input: {
   let notional = 0;
   let previous: number | null = null;
   for (const level of input.depth) {
-    if (!Number.isFinite(level.price) || !Number.isFinite(level.qty) || level.price <= 0 || level.qty < 0) {
+    if (
+      !Number.isFinite(level.price) ||
+      !Number.isFinite(level.qty) ||
+      level.price <= 0 ||
+      level.qty < 0
+    ) {
       return unavailable('INVALID_INPUT', 'depth');
     }
-    if (previous !== null && (input.side === 'LONG' ? level.price > previous : level.price < previous)) {
+    if (
+      previous !== null &&
+      (input.side === 'LONG' ? level.price > previous : level.price < previous)
+    ) {
       return unavailable('INVALID_INPUT', 'depth_order');
     }
     const taken = Math.min(remaining, level.qty);
@@ -195,7 +210,8 @@ export function calculateMicroBurstEconomicContract(
     if (issue) return issue;
   }
   for (const [datum, name] of required) {
-    if (validNumber(datum as EconomicDatum<number>, name)) return validNumber(datum as EconomicDatum<number>, name)!;
+    if (validNumber(datum as EconomicDatum<number>, name))
+      return validNumber(datum as EconomicDatum<number>, name)!;
   }
   if (input.entry.quantity.value !== input.exit.quantity.value || input.entry.quantity.value <= 0) {
     return unavailable('INVALID_INPUT', 'quantity');
@@ -203,7 +219,12 @@ export function calculateMicroBurstEconomicContract(
   const quantity = input.entry.quantity.value;
   const entryBase = input.entry.price.value;
   const exitBase = input.exit.price.value;
-  if (entryBase <= 0 || exitBase <= 0 || input.entryCommission.value < 0 || input.exitCommission.value < 0) {
+  if (
+    entryBase <= 0 ||
+    exitBase <= 0 ||
+    input.entryCommission.value < 0 ||
+    input.exitCommission.value < 0
+  ) {
     return unavailable('INVALID_INPUT', 'price_or_commission');
   }
   if (!input.entry.priceIncludesSlippage && !input.entry.slippageBps) {
@@ -214,7 +235,11 @@ export function calculateMicroBurstEconomicContract(
   }
   const entrySlippage = input.entry.slippageBps?.value ?? 0;
   const exitSlippage = input.exit.slippageBps?.value ?? 0;
-  if (![entrySlippage, exitSlippage].every(Number.isFinite) || entrySlippage < 0 || exitSlippage < 0) {
+  if (
+    ![entrySlippage, exitSlippage].every(Number.isFinite) ||
+    entrySlippage < 0 ||
+    exitSlippage < 0
+  ) {
     return unavailable('INVALID_INPUT', 'slippage');
   }
   if (input.entry.depth) {
@@ -241,26 +266,25 @@ export function calculateMicroBurstEconomicContract(
     ? executableExit
     : adversePrice(executableExit, input.side, exitSlippage, false);
   const grossPnlUsdt = sidePnl(input.side, effectiveEntry, executableExit, quantity);
-  const netPnlUsdt = grossPnlUsdt - input.entryCommission.value - input.exitCommission.value + input.funding.value;
-  const slippageUsdt = sidePnl(input.side, effectiveEntry, entryBase, quantity) +
+  const netPnlUsdt =
+    grossPnlUsdt - input.entryCommission.value - input.exitCommission.value + input.funding.value;
+  const slippageUsdt =
+    sidePnl(input.side, effectiveEntry, entryBase, quantity) +
     sidePnl(input.side, exitBase, executableExit, quantity);
-  const riskToInvalidationUsdt = Math.max(0, sidePnl(
-    input.side,
-    executableExit,
-    input.structuralInvalidationPrice.value,
-    quantity,
-  ) * -1);
-  const favorablePathGrossUsdt = Math.max(0, sidePnl(
-    input.side,
-    executableExit,
-    input.favorableObstaclePrice.value,
-    quantity,
-  ));
+  const riskToInvalidationUsdt = Math.max(
+    0,
+    sidePnl(input.side, executableExit, input.structuralInvalidationPrice.value, quantity) * -1,
+  );
+  const favorablePathGrossUsdt = Math.max(
+    0,
+    sidePnl(input.side, executableExit, input.favorableObstaclePrice.value, quantity),
+  );
   const favorablePathNetUsdt = favorablePathGrossUsdt - input.exitCommission.value;
   const fixedCosts = input.entryCommission.value + input.exitCommission.value - input.funding.value;
-  const breakEvenExitPrice = input.side === 'LONG'
-    ? effectiveEntry + fixedCosts / quantity
-    : effectiveEntry - fixedCosts / quantity;
+  const breakEvenExitPrice =
+    input.side === 'LONG'
+      ? effectiveEntry + fixedCosts / quantity
+      : effectiveEntry - fixedCosts / quantity;
   return {
     status: 'AVAILABLE',
     value: {
@@ -304,11 +328,20 @@ export function calculateMicroBurstEconomicContract(
   };
 }
 
-export function calculateSignedReturnBps(side: Side, entryPrice: number, exitPrice: number): number {
-  if (!Number.isFinite(entryPrice) || !Number.isFinite(exitPrice) || entryPrice <= 0 || exitPrice <= 0) {
+export function calculateSignedReturnBps(
+  side: Side,
+  entryPrice: number,
+  exitPrice: number,
+): number {
+  if (
+    !Number.isFinite(entryPrice) ||
+    !Number.isFinite(exitPrice) ||
+    entryPrice <= 0 ||
+    exitPrice <= 0
+  ) {
     return Number.NaN;
   }
-  return sidePnl(side, entryPrice, exitPrice, 1) / entryPrice * BPS;
+  return (sidePnl(side, entryPrice, exitPrice, 1) / entryPrice) * BPS;
 }
 
 export function roundEconomicAmount(value: number, decimals = 8): number {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { defaultMicroBurstConfig, type MicroBurstExitContext } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
+import {
+  defaultMicroBurstConfig,
+  type MicroBurstExitContext,
+} from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import { compareMicroBurstOfflineExitPolicies } from './MicroBurstOfflineExitComparison';
 
 function observation(now: number): { observedAtMs: number; context: MicroBurstExitContext } {

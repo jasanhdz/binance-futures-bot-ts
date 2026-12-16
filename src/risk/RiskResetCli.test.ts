@@ -75,7 +75,9 @@ describe('npm run risk:reset', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-reset-locate-'));
     dirs.push(cwd);
     const expected = microNetLossLedgerPath('synthetic-key', true, cwd).databasePath;
-    expect(locateLedger({ apiKey: 'synthetic-key', environment: 'testnet', dataDir: cwd })).toBe(expected);
+    expect(locateLedger({ apiKey: 'synthetic-key', environment: 'testnet', dataDir: cwd })).toBe(
+      expected,
+    );
     expect(() => locateLedger({ apiKey: '', environment: 'testnet', dataDir: cwd })).toThrow(
       /No testnet ledger/,
     );

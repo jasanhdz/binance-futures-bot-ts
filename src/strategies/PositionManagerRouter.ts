@@ -1,7 +1,4 @@
-import {
-  type PositionLifecycleDecision,
-  type PositionManagementResult,
-} from './StrategyDecision';
+import { type PositionLifecycleDecision, type PositionManagementResult } from './StrategyDecision';
 import { type StrategyId, type StrategyIdentity } from './StrategyIdentity';
 
 export interface StrategyPositionManager<TContext = unknown> {

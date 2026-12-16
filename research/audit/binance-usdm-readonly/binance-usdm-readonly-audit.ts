@@ -241,12 +241,12 @@ if (require.main === module) {
       parseArguments(argv),
       loadSecrets({ envFile: optionValue(argv, '--env-file') }).binance.mainnet,
     )
-    .then((code) => {
-      process.exitCode = code;
-    })
-    .catch((error) => {
-      const safeMessage = error instanceof Error ? error.message : 'USDM_AUDIT_FAILED';
-      process.stderr.write(`${safeMessage}\n`);
-      process.exitCode = 1;
-    });
+      .then((code) => {
+        process.exitCode = code;
+      })
+      .catch((error) => {
+        const safeMessage = error instanceof Error ? error.message : 'USDM_AUDIT_FAILED';
+        process.stderr.write(`${safeMessage}\n`);
+        process.exitCode = 1;
+      });
 }

@@ -22,9 +22,7 @@ import { MicroBurstOutcomeTracker } from '../strategies/micro-burst/telemetry/Mi
 import { MicroBurstStorage } from '../strategies/micro-burst/telemetry/MicroBurstStorage';
 import type { Exchange } from '../exchange/Exchange';
 import type { Logger } from '../observability/Logger';
-import type {
-  LiquidityStressStatus,
-} from '../market-data/LiquidityVoidDetector';
+import type { LiquidityStressStatus } from '../market-data/LiquidityVoidDetector';
 import { SharedMarketDataRuntime } from '../market-data/SharedMarketDataRuntime';
 import { SharedLiquidityState } from '../market-data/SharedLiquidityState';
 import { buildMarketDataDiagnostics } from '../observability/MarketDataDiagnostics';

@@ -10,13 +10,13 @@ answers `--help` without touching the network. The only secrets used anywhere he
 the Binance read-only credentials of `research:audit:account`, loaded through
 `src/config/secrets.ts` (`--env-file` to override `.env`).
 
-| Folder     | Purpose                                                                   |
-| ---------- | ------------------------------------------------------------------------- |
-| `record/`  | Public market-data capture: frozen collector, capture supervisor, causal raw archive writers. |
+| Folder     | Purpose                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `record/`  | Public market-data capture: frozen collector, capture supervisor, causal raw archive writers.                                                                   |
 | `replay/`  | Replays of recorded decisions: exact single-input replay, paired execution replay, pattern comparison, offline exit comparison and the paper-trading simulator. |
-| `analyze/` | Reports over what the bot recorded: shadow signals/outcomes and shadow (paper) trades. |
-| `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state. |
-| `shared/`  | Small CLI helpers.                                                        |
+| `analyze/` | Reports over what the bot recorded: shadow signals/outcomes and shadow (paper) trades.                                                                          |
+| `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
+| `shared/`  | Small CLI helpers.                                                                                                                                              |
 
 ## Commands
 

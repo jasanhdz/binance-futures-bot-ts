@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  assessMicroBurstReadiness,
-  type MicroBurstReadinessInput,
-} from './MicroBurstReadiness';
+import { assessMicroBurstReadiness, type MicroBurstReadinessInput } from './MicroBurstReadiness';
 
 const complete: MicroBurstReadinessInput = {
   codeSha: 'abc123',

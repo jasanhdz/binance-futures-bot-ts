@@ -11,7 +11,11 @@ import type {
   JournalEventType,
   OperationScope,
 } from './ExecutionJournal';
-import type { IdentifiedCloseRequest, IdentifiedClosePort, PositionInfo } from '../exchange/Exchange';
+import type {
+  IdentifiedCloseRequest,
+  IdentifiedClosePort,
+  PositionInfo,
+} from '../exchange/Exchange';
 import type { StateStore } from '../persistence/StateStore';
 import type { PositionProtectionService } from '../positions/PositionProtectionService';
 import { RuntimeShutdownError } from '../runtime/RuntimeShutdown';

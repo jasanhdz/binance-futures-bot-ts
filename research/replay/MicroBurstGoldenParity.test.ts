@@ -11,7 +11,10 @@ import {
   type MicroBurstPaperQuote,
 } from './MicroBurstPaperTrading';
 import { MicroBurstShadowPolicyAdapter } from '../../src/strategies/micro-burst/domain/MicroBurstShadowPolicyAdapter';
-import { defaultMicroBurstConfig, type MicroBurstConfig } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
+import {
+  defaultMicroBurstConfig,
+  type MicroBurstConfig,
+} from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstShadowEvaluationResult } from '../../src/strategies/micro-burst/application/MicroBurstShadowEvaluationTypes';
 import { DEFAULT_COST_SCENARIOS } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
 

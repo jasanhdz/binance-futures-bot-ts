@@ -4,12 +4,12 @@ import {
   type StrategyRuntimeContract,
 } from '../../EntryStrategy';
 import { type StrategyEvaluationResult } from '../../StrategyDecision';
+import { type StrategyIdentity, type StrategyMode, hasLiveAuthority } from '../../StrategyIdentity';
 import {
-  type StrategyIdentity,
-  type StrategyMode,
-  hasLiveAuthority,
-} from '../../StrategyIdentity';
-import { type MicroBurstConfig, type MicroBurstContext, defaultMicroBurstConfig } from './MicroBurstTypes';
+  type MicroBurstConfig,
+  type MicroBurstContext,
+  defaultMicroBurstConfig,
+} from './MicroBurstTypes';
 import { evaluateMicroBurstReactionEntry } from './MicroBurstReactionEntryPolicy';
 import type { OrderBookSnapshot } from './MicroBurstTypes';
 import { captureMicroBurstReplay } from './MicroBurstExactReplay';

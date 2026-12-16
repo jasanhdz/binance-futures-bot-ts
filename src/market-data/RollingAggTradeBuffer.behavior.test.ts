@@ -267,27 +267,15 @@ describe('RollingAggTradeBuffer', () => {
 
   it('uses persisted relevant gaps and fails closed when the query fails', () => {
     const query = vi.fn(() => true);
-    const buffer = new RollingAggTradeBuffer(
-      { now: () => NOW_MS },
-      100,
-      5_000,
-      undefined,
-      query,
-    );
+    const buffer = new RollingAggTradeBuffer({ now: () => NOW_MS }, 100, 5_000, undefined, query);
     buffer.push(makeTrade({ eventTime: NOW_MS - 5_000, aggregateTradeId: 10 }));
     buffer.push(makeTrade({ eventTime: NOW_MS, aggregateTradeId: 11 }));
     expect(buffer.getTakerFlow()).toMatchObject({ windowComplete: false, gapFree: false });
     expect(query).toHaveBeenCalledWith(NOW_MS - 5_000, NOW_MS);
 
-    const failing = new RollingAggTradeBuffer(
-      { now: () => NOW_MS },
-      100,
-      5_000,
-      undefined,
-      () => {
-        throw new Error('storage unavailable');
-      },
-    );
+    const failing = new RollingAggTradeBuffer({ now: () => NOW_MS }, 100, 5_000, undefined, () => {
+      throw new Error('storage unavailable');
+    });
     failing.push(makeTrade({ eventTime: NOW_MS - 5_000, aggregateTradeId: 10 }));
     failing.push(makeTrade({ eventTime: NOW_MS, aggregateTradeId: 11 }));
     expect(failing.getTakerFlow().gapFree).toBe(false);

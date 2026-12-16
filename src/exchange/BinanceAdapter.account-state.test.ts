@@ -5,12 +5,14 @@ const mockClient = vi.hoisted(() => ({
   futuresAccountBalance: vi.fn(async () => [
     { asset: 'USDT', availableBalance: '1', balance: '1' },
   ]),
-  futuresAccountInfo: vi.fn(async (): Promise<any> => ({
-    canTrade: true,
-    multiAssetsMargin: false,
-    assets: [{ asset: 'USDT', walletBalance: '1', availableBalance: '1' }],
-    positions: [{ symbol: 'ETHUSDT', positionAmt: '0', positionSide: 'BOTH', leverage: '5' }],
-  })),
+  futuresAccountInfo: vi.fn(
+    async (): Promise<any> => ({
+      canTrade: true,
+      multiAssetsMargin: false,
+      assets: [{ asset: 'USDT', walletBalance: '1', availableBalance: '1' }],
+      positions: [{ symbol: 'ETHUSDT', positionAmt: '0', positionSide: 'BOTH', leverage: '5' }],
+    }),
+  ),
   futuresPositionMode: vi.fn(async () => ({ dualSidePosition: false })),
   futuresOrder: vi.fn(async (p: any) => ({
     orderId: 1,

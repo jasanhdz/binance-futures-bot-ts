@@ -41,13 +41,20 @@ function readRetryAfter(value: unknown, now: number): number | null {
 export function parseRateLimitError(err: unknown, now = Date.now()): RateLimitDetails | null {
   const candidate = (err && typeof err === 'object' ? err : {}) as any;
   const candidateStatus = Number(
-    candidate.status ?? candidate.response?.status ?? candidate.response?.data?.status ?? candidate.code,
+    candidate.status ??
+      candidate.response?.status ??
+      candidate.response?.data?.status ??
+      candidate.code,
   );
-  const message = String(candidate.message ?? candidate.err ?? candidate.response?.data?.msg ?? err ?? '');
+  const message = String(
+    candidate.message ?? candidate.err ?? candidate.response?.data?.msg ?? err ?? '',
+  );
   const messageStatus = message.match(/\b(429|418)\b/)?.[1];
   const status = Number.isFinite(candidateStatus) ? candidateStatus : Number(messageStatus);
   const retryAfter = readRetryAfter(
-    candidate.retryAfter ?? candidate.response?.headers?.['retry-after'] ?? candidate.response?.data?.retryAfter,
+    candidate.retryAfter ??
+      candidate.response?.headers?.['retry-after'] ??
+      candidate.response?.data?.retryAfter,
     now,
   );
   const explicitBanUntil = extractBanUntil(message);

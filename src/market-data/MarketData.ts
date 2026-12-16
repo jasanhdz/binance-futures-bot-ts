@@ -1,10 +1,7 @@
 /** Neutral exchange market-data payloads and capability shared by consumers. */
 
 import { type Candle } from '../shared/types';
-import type {
-  LocalCausalEventStamp,
-  LocalCausalStateWatermark,
-} from './LocalCausalWatermark';
+import type { LocalCausalEventStamp, LocalCausalStateWatermark } from './LocalCausalWatermark';
 
 export interface BinanceDepthDiffEvent {
   /** First update ID in this USD-M diff-depth event (Binance `U`). */

@@ -34,8 +34,7 @@ if (wantsHelp(argv)) {
 const argument = (name: string): string | undefined => optionValue(argv, name);
 const logsDir = argument('--logs-dir') ?? defaultRuntimePaths().logsDir;
 const signalsDir = argument('--signals-dir') ?? path.join(logsDir, 'micro-burst/shadow-signals');
-const outcomesDir =
-  argument('--outcomes-dir') ?? path.join(logsDir, 'micro-burst/shadow-outcomes');
+const outcomesDir = argument('--outcomes-dir') ?? path.join(logsDir, 'micro-burst/shadow-outcomes');
 const seed = Number(argument('--seed') ?? '1');
 const databasePath = argument('--database');
 const archivePath = argument('--archive-dir');

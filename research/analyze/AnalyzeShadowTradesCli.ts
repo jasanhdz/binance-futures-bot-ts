@@ -32,8 +32,7 @@ const logsDir = argument('--logs-dir') ?? defaultRuntimePaths().logsDir;
 const strategyId = argument('--strategy') ?? 'MICRO_BURST';
 const symbol = argument('--symbol');
 const tradesDir = argument('--trades-dir') ?? path.join(logsDir, 'micro-burst/shadow/trades');
-const eventsDir =
-  argument('--events-dir') ?? path.join(logsDir, 'micro-burst/shadow/trade-events');
+const eventsDir = argument('--events-dir') ?? path.join(logsDir, 'micro-burst/shadow/trade-events');
 const journal = new FileShadowTradeJournal(tradesDir, eventsDir);
 const positions = journal.loadAllPositions();
 const events = journal.loadAllEvents();

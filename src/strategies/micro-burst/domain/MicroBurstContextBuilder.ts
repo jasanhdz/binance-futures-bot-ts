@@ -1,10 +1,7 @@
 import { type Candle, type Side } from '../../../shared/types';
 import type { MarketDataPort } from '../../../market-data/MarketData';
 import { getCandleProvenance } from '../../../market-data/CandleProvenance';
-import {
-  prepareClosedCandles,
-  validateCandleSequence,
-} from '../../../market-data/CandleIntegrity';
+import { prepareClosedCandles, validateCandleSequence } from '../../../market-data/CandleIntegrity';
 import {
   type BtcContext,
   type BtcDataStatus,
@@ -24,9 +21,7 @@ import { analyzeMicroMomentum } from './MicroBurstMomentumAnalyzer';
 import { classifyMicroRegime } from './MicroBurstMicroRegime';
 import { detectSupportResistance } from './MicroBurstSupportResistance';
 import { copyObservation } from '../../../observability/BoundedObservationQueue';
-import type {
-  LocalCausalStateWatermark,
-} from '../../../market-data/LocalCausalWatermark';
+import type { LocalCausalStateWatermark } from '../../../market-data/LocalCausalWatermark';
 
 const SOURCE_COPY_LIMITS = { maxBytes: 2 * 1024 * 1024, maxNodes: 40_000, maxDepth: 16 };
 

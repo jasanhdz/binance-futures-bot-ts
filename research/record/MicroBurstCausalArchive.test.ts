@@ -19,7 +19,10 @@ import {
   readVerifiedFundingEvidence,
   verifyVerifiedDecisionInterval,
 } from './MicroBurstCaptureSession';
-import { MicroBurstPullbackCandidate, PULLBACK_EXPERIMENT_V1 } from '../replay/MicroBurstPullbackCandidate';
+import {
+  MicroBurstPullbackCandidate,
+  PULLBACK_EXPERIMENT_V1,
+} from '../replay/MicroBurstPullbackCandidate';
 import { replayPairedExecutions } from '../replay/MicroBurstPairedExecutionReplay';
 import { buildVerifiedReplayFrame } from '../replay/MicroBurstVerifiedReplayFrame';
 import { summarizePairedReplay } from '../replay/MicroBurstPairedReplayReport';

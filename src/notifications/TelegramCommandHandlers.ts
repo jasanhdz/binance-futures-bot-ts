@@ -8,7 +8,10 @@ import {
 } from './StatusMessageFormatter';
 import type { RiskConfig } from '../config/views';
 import type { ProtectionConfig } from '../positions/ProtectionConfig';
-import { type TelegramCommandHandlerDeps, type TelegramCommandHandlersPort } from './TelegramCommandTypes';
+import {
+  type TelegramCommandHandlerDeps,
+  type TelegramCommandHandlersPort,
+} from './TelegramCommandTypes';
 
 type CloseOrder = {
   type: 'STOP_MARKET' | 'STOP' | 'TAKE_PROFIT_MARKET' | 'TAKE_PROFIT';

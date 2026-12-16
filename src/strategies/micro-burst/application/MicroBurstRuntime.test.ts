@@ -12,7 +12,10 @@ import { type MicroBurstStrategyContext, MicroBurstStrategy } from '../domain/Mi
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
 import { type Exchange } from '../../../exchange/Exchange';
 import { type ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
-import { type ShadowPosition, type ShadowTradeEvent } from '../../../execution/shadow/ShadowTradingTypes';
+import {
+  type ShadowPosition,
+  type ShadowTradeEvent,
+} from '../../../execution/shadow/ShadowTradingTypes';
 
 const temporaryJournals: string[] = [];
 class MicroBurstRuntime extends ProductionMicroBurstRuntime {

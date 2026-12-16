@@ -126,7 +126,12 @@ export function freezeCollector(workspace: string, destination: string): Record<
   }).trim();
   const sourceBefore = hashTree(join(root, 'src'));
   const researchBefore = hashTree(join(root, 'research'));
-  for (const name of ['src', 'research', 'node_modules', ...(existsSync(join(root, 'types')) ? ['types'] : [])])
+  for (const name of [
+    'src',
+    'research',
+    'node_modules',
+    ...(existsSync(join(root, 'types')) ? ['types'] : []),
+  ])
     cpSync(join(root, name), join(out, name), { recursive: true, verbatimSymlinks: true });
   for (const name of ['tsconfig.json', 'package.json', 'package-lock.json'])
     cpSync(join(root, name), join(out, name));

@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PositionManagerRouter } from './PositionManagerRouter';
 import { createUnfrozenStrategyIdentity } from './StrategyIdentity';
 
-const probeIdentity = createUnfrozenStrategyIdentity(
-  'MICRO_BURST',
-  'legacy-unfrozen',
-  'test-sha',
-);
+const probeIdentity = createUnfrozenStrategyIdentity('MICRO_BURST', 'legacy-unfrozen', 'test-sha');
 
 describe('PositionManagerRouter', () => {
   it('routes only to the manager that owns the strategy id', async () => {

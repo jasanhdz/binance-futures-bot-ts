@@ -26,7 +26,12 @@ describe('Micro critical ledger composition', () => {
       ['synthetic-b', false],
       ['synthetic-a', true],
     ] as const) {
-      const ledger = composeMicroNetLossLedger(credential, testnet, path.join(directory, 'data'), async () => 100_000)!;
+      const ledger = composeMicroNetLossLedger(
+        credential,
+        testnet,
+        path.join(directory, 'data'),
+        async () => 100_000,
+      )!;
       await ledger.ready();
       await vi.waitFor(() =>
         expect(ledger.snapshot()).toMatchObject({ initialized: true, blockedReason: null }),
@@ -44,8 +49,8 @@ describe('Micro critical ledger composition', () => {
     vi.spyOn(process, 'cwd').mockReturnValue(directory);
     fs.mkdirSync(path.join(directory, 'actual'));
     fs.symlinkSync(path.join(directory, 'actual'), path.join(directory, 'data'));
-    expect(() => composeMicroNetLossLedger('synthetic', false, path.join(directory, 'data'))).toThrow(
-      'MICRO_NET_LOSS_STORAGE_NOT_OWNED',
-    );
+    expect(() =>
+      composeMicroNetLossLedger('synthetic', false, path.join(directory, 'data')),
+    ).toThrow('MICRO_NET_LOSS_STORAGE_NOT_OWNED');
   });
 });

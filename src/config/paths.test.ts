@@ -5,7 +5,10 @@ import { BotConfigSchema } from './schema';
 describe('runtime paths', () => {
   it('resolves runtime.data_dir and logging.dir against the working directory', () => {
     expect(
-      runtimePaths({ runtime: { data_dir: 'state' }, logging: { dir: '/var/log/bot' } }, '/srv/bot'),
+      runtimePaths(
+        { runtime: { data_dir: 'state' }, logging: { dir: '/var/log/bot' } },
+        '/srv/bot',
+      ),
     ).toEqual({ dataDir: '/srv/bot/state', logsDir: '/var/log/bot' });
   });
 
