@@ -1,0 +1,325 @@
+/**
+ * Bot configuration schema (the single source of truth for every trading and
+ * operational decision).
+ *
+ * - The YAML file (default `config/bot.yaml`) is parsed against this schema.
+ * - Every object is `.strict()`: an unknown or misspelled key is a startup
+ *   error that names the exact path, instead of being silently ignored.
+ * - Defaults live here, next to the field they describe. A missing section
+ *   falls back to safe values (`environment: testnet`, `mode: shadow`).
+ * - Secrets (API keys, Telegram token) never live here; see `secrets.ts`.
+ *
+ * YAML keys are snake_case. The parsed `BotConfig` keeps the same snake_case
+ * shape so what you read in the file is exactly what the code reads.
+ */
+import { z } from 'zod';
+
+const pct = (label: string) =>
+  z
+    .number({ invalid_type_error: `${label} must be a number` })
+    .min(0, `${label} must be between 0 and 1`)
+    .max(1, `${label} must be between 0 and 1`);
+const positiveInt = () => z.number().int().positive();
+const nonNegativeInt = () => z.number().int().min(0);
+
+const SYMBOL_PATTERN = /^[A-Z0-9]{2,30}$/;
+const symbol = z
+  .string()
+  .transform((value) => value.trim().toUpperCase())
+  .refine((value) => SYMBOL_PATTERN.test(value), {
+    message: 'symbols must look like BTCUSDT (letters and digits only)',
+  });
+
+// ─── bot ────────────────────────────────────────────────────────────────────
+export const BotSectionSchema = z
+  .object({
+    /** Free-form label shown in logs and the startup banner. */
+    name: z.string().min(1).default('micro-burst'),
+    /** Which Binance USDT-M venue to talk to. */
+    environment: z.enum(['testnet', 'mainnet']).default('testnet'),
+    /**
+     * off    - no strategy evaluation, positions are still supervised.
+     * shadow - evaluate and record decisions with live market data; never send orders.
+     * live   - evaluate and send real orders.
+     */
+    mode: z.enum(['off', 'shadow', 'live']).default('shadow'),
+  })
+  .strict();
+
+// ─── universe ───────────────────────────────────────────────────────────────
+export const UniverseSchema = z
+  .object({
+    /** Symbols the runtime manages (market data, recovery, supervision, micro-burst). */
+    symbols: z.array(symbol).min(1, 'universe.symbols must list at least one symbol'),
+  })
+  .strict();
+
+// ─── risk ───────────────────────────────────────────────────────────────────
+export const RiskSchema = z
+  .object({
+    /** Max micro-burst entries per UTC day. */
+    max_trades_per_day: positiveInt().default(20),
+    /** Minimum time since the last micro-burst exit before a new entry. */
+    min_cooldown_ms: nonNegativeInt().default(900_000),
+    /** Block entries once verified daily PnL <= -pct of the day's start balance. */
+    daily_loss_stop_pct: pct('risk.daily_loss_stop_pct')
+      .refine((v) => v > 0, 'risk.daily_loss_stop_pct must be greater than 0')
+      .default(0.05),
+    /** Block entries above this liquidity-stress score (0..1). */
+    max_liquidity_stress: pct('risk.max_liquidity_stress').default(0.7),
+    /** Recovered/adopted positions must carry protective brackets. */
+    require_brackets: z.boolean().default(true),
+  })
+  .strict();
+
+// ─── strategies.micro_burst ─────────────────────────────────────────────────
+export const MicroBurstSymbolOverrideSchema = z
+  .object({
+    /** Set false to keep a universe symbol supervised but not traded by micro-burst. */
+    enabled: z.boolean().default(true),
+    btc_conflict_threshold_bps: z.number().positive().optional(),
+    book_depth_levels: positiveInt().optional(),
+    book_depth_speed: z.enum(['100ms', '250ms', '500ms']).optional(),
+  })
+  .strict();
+
+export const MicroBurstContextualRiskSchema = z
+  .object({
+    sizing_mode: z.literal('MARGIN_FRACTION').default('MARGIN_FRACTION'),
+    /** Fraction of available margin committed per entry (0 < x <= 0.9). */
+    margin_fraction: z
+      .number()
+      .gt(0, 'margin_fraction must be > 0')
+      .max(0.9, 'margin_fraction must be <= 0.9')
+      .default(0.9),
+    /** Leverage tiers are fixed by the strategy code; listed here for visibility. */
+    medium_leverage: z.literal(20).default(20),
+    high_leverage: z.literal(30).default(30),
+    /** Consecutive net losses (per UTC day) that latch the risk halt. Fixed by the ledger. */
+    max_consecutive_net_losses: z.literal(3).default(3),
+    /** Round-trip fee reserve in basis points (must cover exit_estimated_round_trip_cost_bps). */
+    fee_reserve_bps: z.number().positive().default(14),
+    /** Extra adverse slippage assumed at the stop, in basis points. */
+    stop_stress_bps: z.number().min(0).default(10),
+  })
+  .strict();
+
+/** Optional numeric overrides of the micro-burst exit policy defaults (see MicroBurstTypes). */
+export const MICRO_EXIT_POLICY_KEYS = [
+  'exit_proof_window_ms',
+  'exit_min_proof_excursion_bps',
+  'exit_proof_extension_ms',
+  'exit_immediate_adverse_bps',
+  'exit_immediate_adverse_risk_fraction',
+  'exit_immediate_adverse_max_bps',
+  'exit_max_hold_ms',
+  'exit_max_hold_extension_ms',
+  'exit_estimated_round_trip_cost_bps',
+  'exit_cost_cover_buffer_bps',
+  'exit_break_even_activation_bps',
+  'exit_intelligence_min_hold_ms',
+  'exit_intelligence_confirmation_ms',
+  'exit_intelligence_max_observation_gap_ms',
+  'exit_intelligence_min_evidence_families',
+  'exit_intelligence_score_threshold',
+  'exit_continuation_support_threshold',
+  'exit_intelligence_exit_pressure_threshold',
+  'exit_winner_exit_pressure_threshold',
+  'exit_momentum_reversal_bps',
+  'exit_flow_reversal_ratio',
+  'exit_flow_min_trades',
+  'exit_book_reversal_imbalance',
+  'exit_book_reversal_slope',
+  'exit_structural_exhaustion_progress',
+  'exit_structural_lock_progress',
+  'exit_protection_min_distance_bps',
+] as const;
+export type MicroExitPolicyKey = (typeof MICRO_EXIT_POLICY_KEYS)[number];
+
+export const MicroBurstExitPolicySchema = z
+  .object(
+    Object.fromEntries(
+      MICRO_EXIT_POLICY_KEYS.map((key) => [key, z.number().min(0).optional()]),
+    ) as {
+      [K in MicroExitPolicyKey]: z.ZodOptional<z.ZodNumber>;
+    },
+  )
+  .strict();
+
+export const MicroBurstProspectiveValidationSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    cohort_id: z.string().min(1).optional(),
+    horizons_ms: z.array(positiveInt()).default([15_000, 30_000, 60_000, 120_000, 300_000]),
+    conservative_entry_slippage_bps: z.number().min(0).default(5),
+  })
+  .strict();
+
+export const MicroBurstMarketArchiveSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    root_dir: z.string().min(1).default('data/micro-burst/market-data'),
+    sqlite_path: z.string().min(1).default('data/micro-burst/micro_burst_research.sqlite'),
+    trade_retention_ms: positiveInt().default(600_000),
+    book_checkpoint_interval_ms: positiveInt().default(60_000),
+    raw_trade_archive: z.boolean().default(true),
+    raw_depth_archive: z.boolean().default(true),
+    compression: z.literal('gzip').default('gzip'),
+    max_active_segment_records: positiveInt().optional(),
+    max_active_segment_bytes: positiveInt().optional(),
+    max_active_segment_duration_ms: positiveInt().optional(),
+    durability_flush_interval_ms: positiveInt().optional(),
+  })
+  .strict();
+
+export const MicroBurstSchema = z
+  .object({
+    /** Per-symbol tweaks. Every universe symbol is traded unless overridden with enabled: false. */
+    symbol_overrides: z.record(symbol, MicroBurstSymbolOverrideSchema).default({}),
+    contextual_risk: MicroBurstContextualRiskSchema.default({}),
+    exit_policy: MicroBurstExitPolicySchema.default({}),
+    prospective_validation: MicroBurstProspectiveValidationSchema.default({}),
+    market_archive: MicroBurstMarketArchiveSchema.default({}),
+  })
+  .strict();
+
+export const StrategiesSchema = z
+  .object({
+    micro_burst: MicroBurstSchema.default({}),
+  })
+  .strict();
+
+// ─── protection ─────────────────────────────────────────────────────────────
+/** Bracket/guardian profile for positions NOT owned by micro-burst (manual or legacy). */
+export const ProtectionSchema = z
+  .object({
+    leverage: z.number().int().min(1).max(125).default(15),
+    hard_stop_roe: z.number().lt(0, 'protection.hard_stop_roe must be negative').default(-0.15),
+    tp_roe: z.number().gt(0, 'protection.tp_roe must be positive').default(0.25),
+    be_roe: z.number().min(0).default(0.1),
+    trailing_step: z.number().min(0).default(0.015),
+    trailing_activation_roe: z.number().min(0).default(0.15),
+    trailing_callback_roe: z.number().min(0).default(0.08),
+    max_hold_ms: positiveInt().default(28_800_000),
+  })
+  .strict();
+
+// ─── execution ──────────────────────────────────────────────────────────────
+export const ExecutionSchema = z
+  .object({
+    /** Fraction of available wallet kept aside for fees when sizing (0..0.5). */
+    fee_buffer_pct: z.number().min(0).max(0.5).default(0.03),
+    /** Order-fill confirmation polling after an entry is sent. */
+    confirmation_attempts: positiveInt().default(3),
+    confirmation_delays_ms: z.array(nonNegativeInt()).min(1).default([300, 500, 1000]),
+    max_market_open_attempts: positiveInt().default(6),
+    /** Binance signed-request recvWindow. */
+    recv_window_ms: z.number().int().min(1000).max(60_000).default(20_000),
+  })
+  .strict()
+  .refine((value) => value.confirmation_delays_ms.length >= value.confirmation_attempts, {
+    message: 'execution.confirmation_delays_ms needs one delay per confirmation attempt',
+    path: ['confirmation_delays_ms'],
+  });
+
+// ─── runtime ────────────────────────────────────────────────────────────────
+export const RuntimeSchema = z
+  .object({
+    /** Main loop interval. */
+    tick_interval_ms: z.number().int().min(250).default(5000),
+    /**
+     * Label stamped on trade-history rows. Consecutive-loss history is read back
+     * by this label, so changing it starts a fresh history.
+     */
+    trade_history_label: z.string().min(1).default('MICRO_LIVE'),
+  })
+  .strict();
+
+// ─── logging ────────────────────────────────────────────────────────────────
+export const LoggingSchema = z
+  .object({
+    level: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+    /** Human-readable console lines instead of JSON. */
+    pretty: z.boolean().default(true),
+    /** Also write JSON lines to logs/history-YYYY-MM-DD.log. */
+    to_file: z.boolean().default(true),
+    retain_days: z.number().int().min(1).max(30).default(7),
+  })
+  .strict();
+
+// ─── telegram ───────────────────────────────────────────────────────────────
+export const TelegramSchema = z
+  .object({
+    /** Master switch. Token and chat id come from .env. */
+    enabled: z.boolean().default(true),
+    notifications: z
+      .object({
+        /** Startup banner. */
+        startup: z.boolean().default(true),
+        /** Entry/exit/position messages. */
+        trades: z.boolean().default(true),
+        /** Logged errors (deduplicated). */
+        system_errors: z.boolean().default(true),
+      })
+      .strict()
+      .default({}),
+    system_error_dedupe_ms: z.number().int().min(60_000).default(900_000),
+    /** Inbound /commands. Only TELEGRAM_CHAT_ID may use them; /reset_risk also needs an allowed user id. */
+    commands_enabled: z.boolean().default(false),
+  })
+  .strict();
+
+// ─── diagnostics ────────────────────────────────────────────────────────────
+export const DiagnosticsSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    host: z.string().min(1).default('127.0.0.1'),
+    port: z.number().int().min(1).max(65_535).default(8010),
+  })
+  .strict();
+
+// ─── root ───────────────────────────────────────────────────────────────────
+export const BotConfigSchema = z
+  .object({
+    bot: BotSectionSchema.default({}),
+    universe: UniverseSchema,
+    risk: RiskSchema.default({}),
+    strategies: StrategiesSchema.default({}),
+    protection: ProtectionSchema.default({}),
+    execution: ExecutionSchema.default({}),
+    runtime: RuntimeSchema.default({}),
+    logging: LoggingSchema.default({}),
+    telegram: TelegramSchema.default({}),
+    diagnostics: DiagnosticsSchema.default({}),
+  })
+  .strict()
+  .superRefine((config, ctx) => {
+    const universe = new Set(config.universe.symbols);
+    for (const name of Object.keys(config.strategies.micro_burst.symbol_overrides)) {
+      if (!universe.has(name))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['strategies', 'micro_burst', 'symbol_overrides', name],
+          message: `${name} is not listed in universe.symbols`,
+        });
+    }
+    if (new Set(config.universe.symbols).size !== config.universe.symbols.length)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['universe', 'symbols'],
+        message: 'universe.symbols contains duplicates',
+      });
+    const roundTrip = config.strategies.micro_burst.exit_policy.exit_estimated_round_trip_cost_bps;
+    const reserve = config.strategies.micro_burst.contextual_risk.fee_reserve_bps;
+    if (roundTrip !== undefined && reserve < roundTrip)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['strategies', 'micro_burst', 'contextual_risk', 'fee_reserve_bps'],
+        message: `fee_reserve_bps (${reserve}) must be >= exit_policy.exit_estimated_round_trip_cost_bps (${roundTrip})`,
+      });
+  });
+
+/** Fully-defaulted, validated configuration. Treat as read-only (it is deep-frozen at load). */
+export type BotConfig = z.infer<typeof BotConfigSchema>;
+export type BotMode = BotConfig['bot']['mode'];
+export type BotEnvironment = BotConfig['bot']['environment'];

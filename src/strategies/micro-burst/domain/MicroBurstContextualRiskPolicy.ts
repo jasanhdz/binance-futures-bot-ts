@@ -4,7 +4,12 @@ export interface MicroBurstContextualRiskPolicy {
   mediumLeverage: 20;
   highLeverage: 30;
   maxConsecutiveNetLosses: 3;
-  resetMode: 'SIGNED_OPERATOR';
+  /**
+   * How a latched loss halt is cleared. 'OPERATOR' = explicit `npm run risk:reset` or
+   * Telegram /reset_risk. 'SIGNED_OPERATOR' is accepted only so policies persisted by
+   * older builds (journals, open positions) keep validating.
+   */
+  resetMode: 'OPERATOR' | 'SIGNED_OPERATOR';
   feeReserveBps: number;
   stopStressBps: number;
 }
@@ -23,7 +28,7 @@ export function validMicroBurstContextualRiskPolicy(
     risk.mediumLeverage === 20 &&
     risk.highLeverage === 30 &&
     risk.maxConsecutiveNetLosses === 3 &&
-    risk.resetMode === 'SIGNED_OPERATOR' &&
+    (risk.resetMode === 'OPERATOR' || risk.resetMode === 'SIGNED_OPERATOR') &&
     Number.isFinite(risk.feeReserveBps) &&
     risk.feeReserveBps > 0 &&
     Number.isFinite(risk.stopStressBps) &&

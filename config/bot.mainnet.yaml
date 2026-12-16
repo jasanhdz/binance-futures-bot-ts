@@ -1,0 +1,105 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Mainnet configuration (values carried over from the former live config)
+# ═══════════════════════════════════════════════════════════════════════════
+# SAFETY: this file ships with `mode: shadow`. Real orders are sent only after
+# you deliberately change it to `mode: live` and restart. Review risk first.
+#
+#   npm run config:check -- --config config/bot.mainnet.yaml
+#   npm start -- --config config/bot.mainnet.yaml
+# ═══════════════════════════════════════════════════════════════════════════
+
+bot:
+  name: micro-burst
+  environment: mainnet
+  mode: shadow # change to `live` to trade real money
+
+universe:
+  symbols:
+    [
+      ETHUSDT,
+      BTCUSDT,
+      SOLUSDT,
+      BNBUSDT,
+      XRPUSDT,
+      DOGEUSDT,
+      ADAUSDT,
+      AVAXUSDT,
+      LINKUSDT,
+      SUIUSDT,
+      LTCUSDT,
+    ]
+
+risk:
+  max_trades_per_day: 20
+  min_cooldown_ms: 900000
+  daily_loss_stop_pct: 0.05 # was 0.90 in the old live file; 5% is the deliberate default
+  max_liquidity_stress: 0.70
+  require_brackets: true
+
+strategies:
+  micro_burst:
+    symbol_overrides: {}
+    contextual_risk:
+      sizing_mode: MARGIN_FRACTION
+      margin_fraction: 0.9
+      medium_leverage: 20
+      high_leverage: 30
+      max_consecutive_net_losses: 3
+      fee_reserve_bps: 14
+      stop_stress_bps: 10
+    exit_policy: {}
+    prospective_validation:
+      enabled: false
+      horizons_ms: [15000, 30000, 60000, 120000, 300000]
+      conservative_entry_slippage_bps: 5
+    market_archive:
+      enabled: false
+      root_dir: data/micro-burst/market-data
+      sqlite_path: data/micro-burst/micro_burst_research.sqlite
+      trade_retention_ms: 600000
+      book_checkpoint_interval_ms: 60000
+      raw_trade_archive: true
+      raw_depth_archive: true
+      compression: gzip
+
+# Applied only to positions NOT owned by micro-burst (manual/external or legacy).
+protection:
+  leverage: 20
+  hard_stop_roe: -0.40
+  tp_roe: 0.50
+  be_roe: 0.08
+  trailing_step: 0.015
+  trailing_activation_roe: 0.10
+  trailing_callback_roe: 0.08
+  max_hold_ms: 28800000
+
+execution:
+  fee_buffer_pct: 0.03
+  confirmation_attempts: 3
+  confirmation_delays_ms: [300, 500, 1000]
+  max_market_open_attempts: 6
+  recv_window_ms: 20000
+
+runtime:
+  tick_interval_ms: 2000
+  trade_history_label: MICRO_LIVE
+
+logging:
+  level: info
+  pretty: true
+  to_file: true
+  retain_days: 7
+
+telegram:
+  enabled: true
+  notifications:
+    startup: true
+    trades: true
+    system_errors: true
+  system_error_dedupe_ms: 900000
+  commands_enabled: false
+
+diagnostics:
+  enabled: true
+  host: 127.0.0.1
+  port: 8010

@@ -1,0 +1,250 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ConfigError,
+  DEFAULT_CONFIG_PATH,
+  checkSecretsForConfig,
+  configHash,
+  loadConfig,
+  parseBotConfig,
+  resolveConfigPath,
+} from './loadConfig';
+import { REPO_ROOT } from './secrets';
+import { microBurstRuntimeConfig, protectionConfig, riskConfig } from './views';
+import { testConfig, testSecrets } from '../testing/testConfig';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function writeYaml(text: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-config-'));
+  dirs.push(dir);
+  const file = path.join(dir, 'bot.yaml');
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+function problems(run: () => unknown): string[] {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ConfigError) return [...error.problems];
+    throw error;
+  }
+  throw new Error('expected ConfigError');
+}
+
+describe('bot config schema', () => {
+  it('fills safe defaults from a minimal file: testnet + shadow', () => {
+    const config = parseBotConfig({ universe: { symbols: ['btcusdt'] } });
+    expect(config.bot).toEqual({ name: 'micro-burst', environment: 'testnet', mode: 'shadow' });
+    expect(config.universe.symbols).toEqual(['BTCUSDT']);
+    expect(config.risk).toMatchObject({ max_trades_per_day: 20, daily_loss_stop_pct: 0.05 });
+    expect(config.strategies.micro_burst.contextual_risk.max_consecutive_net_losses).toBe(3);
+    expect(config.telegram.commands_enabled).toBe(false);
+    expect(Object.isFrozen(config.risk)).toBe(true);
+  });
+
+  it('rejects unknown keys with the exact path', () => {
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          risk: { max_trades_per_dya: 3 },
+          strategies: { micro_burst: { contextual_risk: { leverage: 50 } } },
+          TRADING: {},
+        }),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        '(root): unknown key(s) "TRADING"',
+        'risk: unknown key(s) "max_trades_per_dya"',
+        'strategies.micro_burst.contextual_risk: unknown key(s) "leverage"',
+      ]),
+    );
+  });
+
+  it('requires a non-empty universe and rejects out-of-range values', () => {
+    expect(problems(() => parseBotConfig({}))).toEqual(['universe: is required']);
+    const found = problems(() =>
+      parseBotConfig({
+        bot: { mode: 'paper' },
+        universe: { symbols: ['BTCUSDT', 'BTCUSDT'] },
+        risk: { daily_loss_stop_pct: 1.5, max_liquidity_stress: -1 },
+        protection: { hard_stop_roe: 0.1, leverage: 500 },
+        strategies: { micro_burst: { contextual_risk: { margin_fraction: 0.95 } } },
+        diagnostics: { port: 70000 },
+      }),
+    );
+    expect(found.join('\n')).toMatch(/bot\.mode/);
+    expect(found.join('\n')).toMatch(/risk\.daily_loss_stop_pct/);
+    expect(found.join('\n')).toMatch(/risk\.max_liquidity_stress/);
+    expect(found.join('\n')).toMatch(/protection\.hard_stop_roe/);
+    expect(found.join('\n')).toMatch(/protection\.leverage/);
+    expect(found.join('\n')).toMatch(/margin_fraction/);
+    expect(found.join('\n')).toMatch(/diagnostics\.port/);
+  });
+
+  it('applies cross-field checks', () => {
+    expect(
+      problems(() => parseBotConfig({ universe: { symbols: ['BTCUSDT', 'BTCUSDT'] } })),
+    ).toEqual(['universe.symbols: universe.symbols contains duplicates']);
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          strategies: { micro_burst: { symbol_overrides: { ETHUSDT: { enabled: false } } } },
+        }),
+      ),
+    ).toEqual([
+      'strategies.micro_burst.symbol_overrides.ETHUSDT: ETHUSDT is not listed in universe.symbols',
+    ]);
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          strategies: {
+            micro_burst: {
+              contextual_risk: { fee_reserve_bps: 10 },
+              exit_policy: { exit_estimated_round_trip_cost_bps: 14 },
+            },
+          },
+        }),
+      )[0],
+    ).toMatch(/fee_reserve_bps \(10\) must be >= /);
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          execution: { confirmation_attempts: 4, confirmation_delays_ms: [100] },
+        }),
+      )[0],
+    ).toMatch(/confirmation_delays_ms/);
+  });
+
+  it('surfaces strategy-level validation as a config error', () => {
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          strategies: { micro_burst: { exit_policy: { exit_structural_lock_progress: 1.5 } } },
+        }),
+      )[0],
+    ).toMatch(/strategies\.micro_burst: rejected by strategy validation/);
+  });
+
+  it('rejects live mode without API keys for the selected environment', () => {
+    const live = testConfig({ bot: { mode: 'live', environment: 'mainnet' } });
+    expect(checkSecretsForConfig(live, testSecrets())).toHaveLength(1);
+    expect(
+      checkSecretsForConfig(
+        live,
+        testSecrets({ BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkSecretsForConfig(live, testSecrets({ BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' })),
+    ).toEqual([]);
+    const file = writeYaml('bot:\n  mode: live\nuniverse:\n  symbols: [BTCUSDT]\n');
+    expect(() => loadConfig({ path: file, secrets: testSecrets() })).toThrow(
+      /bot\.mode is "live" but no Binance testnet API key/,
+    );
+    expect(
+      loadConfig({
+        path: file,
+        secrets: testSecrets({ BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' }),
+      }).config.bot.mode,
+    ).toBe('live');
+  });
+
+  it('shadow and off modes need no credentials', () => {
+    for (const mode of ['shadow', 'off'] as const)
+      expect(checkSecretsForConfig(testConfig({ bot: { mode } }), testSecrets())).toEqual([]);
+  });
+
+  it('reports YAML syntax errors and missing files readably', () => {
+    expect(() => loadConfig({ path: writeYaml('bot: [unclosed\n') })).toThrow(/YAML syntax error/);
+    expect(() => loadConfig({ path: '/nonexistent/bot.yaml' })).toThrow(/cannot read file/);
+  });
+
+  it('hashes the effective config deterministically', () => {
+    const a = testConfig();
+    expect(configHash(a)).toBe(configHash(testConfig()));
+    expect(configHash(a)).not.toBe(configHash(testConfig({ risk: { max_trades_per_day: 3 } })));
+    expect(configHash(a)).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('resolves --config, then BOT_CONFIG, then config/bot.yaml', () => {
+    expect(resolveConfigPath(['--config', 'x.yaml'], 'y.yaml')).toBe(path.resolve('x.yaml'));
+    expect(resolveConfigPath(['--config=z.yaml'], undefined)).toBe(path.resolve('z.yaml'));
+    expect(resolveConfigPath([], 'y.yaml')).toBe(path.resolve('y.yaml'));
+    expect(resolveConfigPath([], undefined)).toBe(DEFAULT_CONFIG_PATH);
+  });
+});
+
+describe('committed config files', () => {
+  it('config/bot.yaml is valid and safe by default (testnet, shadow)', () => {
+    const { config } = loadConfig({
+      path: path.join(REPO_ROOT, 'config/bot.yaml'),
+      secrets: testSecrets(),
+    });
+    expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'shadow' });
+  });
+
+  it('config/bot.mainnet.yaml preserves the former live values but ships in shadow mode', () => {
+    const { config } = loadConfig({
+      path: path.join(REPO_ROOT, 'config/bot.mainnet.yaml'),
+      secrets: testSecrets(),
+    });
+    expect(config.bot).toMatchObject({ environment: 'mainnet', mode: 'shadow' });
+    expect(config.risk.daily_loss_stop_pct).toBe(0.05);
+    expect(config.universe.symbols).toHaveLength(11);
+    expect(protectionConfig(config)).toMatchObject({ leverage: 20, hardStopRoe: -0.4, tpRoe: 0.5 });
+    expect(config.runtime.tick_interval_ms).toBe(2000);
+  });
+});
+
+describe('config views', () => {
+  it('maps bot.mode and symbol overrides to the micro-burst runtime config', () => {
+    const micro = microBurstRuntimeConfig(
+      testConfig({
+        bot: { mode: 'live' },
+        strategies: {
+          micro_burst: {
+            symbol_overrides: { BTCUSDT: { enabled: false, btc_conflict_threshold_bps: 25 } },
+            exit_policy: { exit_max_hold_ms: 120_000 },
+          },
+        },
+      }),
+    );
+    expect(micro).toMatchObject({
+      enabled: true,
+      mode: 'LIVE',
+      symbols: {
+        ETHUSDT: { enabled: true },
+        BTCUSDT: { enabled: false, btcConflictThresholdBps: 25 },
+      },
+      exitPolicy: { contextualPolicyVersion: 'MICRO', exitMaxHoldMs: 120_000 },
+      contextualRisk: { marginFraction: 0.9, maxConsecutiveNetLosses: 3, resetMode: 'OPERATOR' },
+    });
+    expect(microBurstRuntimeConfig(testConfig({ bot: { mode: 'off' } }))).toMatchObject({
+      enabled: false,
+      mode: 'OFF',
+    });
+    expect(microBurstRuntimeConfig(testConfig()).mode).toBe('SHADOW');
+  });
+
+  it('maps risk limits to camelCase', () => {
+    expect(riskConfig(testConfig({ risk: { max_trades_per_day: 7 } }))).toEqual({
+      maxTradesPerDay: 7,
+      minCooldownMs: 900_000,
+      dailyLossStopPct: 0.05,
+      maxLiquidityStress: 0.7,
+      requireBrackets: true,
+    });
+  });
+});

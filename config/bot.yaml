@@ -1,0 +1,114 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Bot configuration (canonical default)
+# ═══════════════════════════════════════════════════════════════════════════
+# Every trading and operational decision lives here. `.env` holds secrets only
+# (API keys, Telegram token). Unknown keys are rejected at startup.
+#
+#   npm run config:check                                 # validate + print this file
+#   npm run config:check -- --config config/bot.mainnet.yaml
+#   npm start -- --config config/bot.mainnet.yaml        # or BOT_CONFIG=... npm start
+#
+# The file is read once at startup: restart the bot to apply changes.
+# The schema with every default and range is in src/config/schema.ts.
+# ═══════════════════════════════════════════════════════════════════════════
+
+bot:
+  name: micro-burst
+  environment: testnet # testnet | mainnet
+  mode: shadow # off | shadow | live  (shadow = evaluate & record, never send orders)
+
+universe:
+  # Symbols the runtime manages. Micro-burst trades all of them unless disabled in
+  # strategies.micro_burst.symbol_overrides.
+  symbols:
+    [
+      ETHUSDT,
+      BTCUSDT,
+      SOLUSDT,
+      BNBUSDT,
+      XRPUSDT,
+      DOGEUSDT,
+      ADAUSDT,
+      AVAXUSDT,
+      LINKUSDT,
+      SUIUSDT,
+      LTCUSDT,
+    ]
+
+risk:
+  max_trades_per_day: 20 # micro-burst entries per UTC day
+  min_cooldown_ms: 900000 # wait after an exit before the next entry (15 min)
+  daily_loss_stop_pct: 0.05 # block entries once daily PnL <= -5% of start balance
+  max_liquidity_stress: 0.70 # block entries above this liquidity-stress score (0..1)
+  require_brackets: true # recovered/adopted positions must carry SL/TP brackets
+
+strategies:
+  micro_burst:
+    # Per-symbol tweaks (optional). Example:
+    #   SOLUSDT: { btc_conflict_threshold_bps: 25 }
+    #   LTCUSDT: { enabled: false }
+    symbol_overrides: {}
+    contextual_risk:
+      sizing_mode: MARGIN_FRACTION
+      margin_fraction: 0.9 # fraction of available margin per entry (max 0.9)
+      medium_leverage: 20 # fixed by strategy code
+      high_leverage: 30 # fixed by strategy code
+      max_consecutive_net_losses: 3 # net losses in a UTC day that latch the halt (reset: npm run risk:reset)
+      fee_reserve_bps: 14
+      stop_stress_bps: 10
+    exit_policy: {} # optional numeric overrides of the exit-policy defaults
+    prospective_validation:
+      enabled: false
+      horizons_ms: [15000, 30000, 60000, 120000, 300000]
+      conservative_entry_slippage_bps: 5
+    market_archive:
+      enabled: false
+      root_dir: data/micro-burst/market-data
+      sqlite_path: data/micro-burst/micro_burst_research.sqlite
+      trade_retention_ms: 600000
+      book_checkpoint_interval_ms: 60000
+      raw_trade_archive: true
+      raw_depth_archive: true
+      compression: gzip
+
+# Applied only to positions NOT owned by micro-burst (manual/external or legacy).
+protection:
+  leverage: 15
+  hard_stop_roe: -0.15
+  tp_roe: 0.25
+  be_roe: 0.10
+  trailing_step: 0.015
+  trailing_activation_roe: 0.15
+  trailing_callback_roe: 0.08
+  max_hold_ms: 28800000 # 8 h
+
+execution:
+  fee_buffer_pct: 0.03 # keep 3% of available wallet aside for fees when sizing
+  confirmation_attempts: 3
+  confirmation_delays_ms: [300, 500, 1000]
+  max_market_open_attempts: 6
+  recv_window_ms: 20000
+
+runtime:
+  tick_interval_ms: 2000
+  trade_history_label: MICRO_LIVE # consecutive-loss history is read back by this label
+
+logging:
+  level: info # debug | info | warn | error
+  pretty: true
+  to_file: true
+  retain_days: 7
+
+telegram:
+  enabled: true # needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
+  notifications:
+    startup: true
+    trades: true
+    system_errors: true
+  system_error_dedupe_ms: 900000
+  commands_enabled: false # /status, /risk, ... ; /reset_risk also needs TELEGRAM_ALLOWED_USER_IDS
+
+diagnostics:
+  enabled: true
+  host: 127.0.0.1
+  port: 8010
