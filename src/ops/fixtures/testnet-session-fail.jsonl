@@ -1,0 +1,11 @@
+{"ts":"2026-12-16T11:00:00.000Z","level":"warn","msg":"server_clock_sync_failed","ctx":{"error":"timeout","keptOffsetMs":0}}
+{"ts":"2026-12-16T11:00:01.000Z","level":"error","msg":"binance_prewarm_step_failed","ctx":{"step":"position_mode","error":"Error: -4059"}}
+{"ts":"2026-12-16T11:00:02.000Z","level":"warn","msg":"user_data_keepalive_failed","ctx":{"error":"Error: -1125","code":-1125}}
+{"ts":"2026-12-16T11:01:00.000Z","level":"info","msg":"order_params_formatted","ctx":{"kind":"MARKET_OPEN","symbol":"DOGEUSDT","quantity":"1e-7"}}
+{"ts":"2026-12-16T11:01:00.300Z","level":"info","msg":"entry_filled","ctx":{"symbol":"DOGEUSDT","status":"EXPIRED","executedQty":0}}
+{"ts":"2026-12-16T11:01:01.000Z","level":"warn","msg":"micro_burst_live_entry_opened","ctx":{"symbol":"DOGEUSDT"}}
+{"ts":"2026-12-16T11:05:00.000Z","level":"error","msg":"micro_burst_unprotected_position_closing","ctx":{"symbol":"ETHUSDT","reasonDetail":"STOP_REJECTED_-2021","blockedUntil":1797422700000}}
+{"ts":"2026-12-16T11:05:00.500Z","level":"error","msg":"micro_burst_unprotected_close_pending","ctx":{"symbol":"ETHUSDT"}}
+{"ts":"2026-12-16T11:10:06.000Z","level":"error","msg":"initial_stop_unconfirmed_timeout","ctx":{"symbol":"SOLUSDT","unprotectedMs":6000}}
+{"ts":"2026-12-16T11:20:00.000Z","level":"info","msg":"user_data_ws_reconnect_scheduled","ctx":{"attempt":1,"delayMs":250}}
+{"ts":"2026-12-16T11:30:00.000Z","level":"warn","msg":"position_bot_position_ownership_unresolved_after_restart","ctx":{"symbol":"BTCUSDT"}}
