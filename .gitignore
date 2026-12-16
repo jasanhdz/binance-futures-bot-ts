@@ -7,7 +7,6 @@ coverage/
 .env
 .env.*
 !.env.example
-!.env.testnet.example
 
 # Local Python environments and caches
 .venv/
@@ -42,11 +41,8 @@ temp/
 *.tmp
 *.bak
 
-# Local/private regime configs
-regime_config.yaml
-regime_config.grid_temp.yaml
-!regime_config.example.yaml
-!regime_config.live.yaml
+# Local/private bot configs (committed: config/bot.yaml, config/bot.mainnet.yaml)
+config/*.local.yaml
 
 # OS/editor artifacts and archives
 .DS_Store

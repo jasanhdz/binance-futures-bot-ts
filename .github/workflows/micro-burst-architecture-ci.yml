@@ -17,9 +17,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare test configuration
-        run: cp config/regime_config.example.yaml regime_config.yaml
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -32,7 +29,10 @@ jobs:
       - name: TypeScript build
         run: npm run build
 
+      - name: Validate committed configs
+        run: |
+          npm run --silent config:check -- --config config/bot.yaml --env-file /dev/null > /dev/null
+          npm run --silent config:check -- --config config/bot.mainnet.yaml --env-file /dev/null > /dev/null
+
       - name: Unit and integration tests
-        env:
-          DOTENV_CONFIG_PATH: /dev/null
         run: npm test -- --config src/testing/OfflineVitest.config.ts --exclude 'data/**' --maxWorkers=1 --no-file-parallelism

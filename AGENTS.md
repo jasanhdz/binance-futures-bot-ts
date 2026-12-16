@@ -6,7 +6,9 @@ The trading runtime starts in `src/main.ts`, which wires configuration and kicks
 
 ## Build, Test, and Development Commands
 
-Use `npm run dev:testnet` to exercise the bot against the Binance testnet with `.env.testnet`. Run `npm run dev:prod` for live trading using `.env`. Compile TypeScript with `npm run build`, then launch compiled builds through `npm run start:testnet` or `npm run start:prod`. Execute unit suites via `npm run test`; Aegis tooling commands are defined in `package.json` and run entry points from `scripts/aegis/`.
+Configuration: trading and operational decisions live in `config/bot.yaml` (testnet, shadow by default); `config/bot.mainnet.yaml` holds the mainnet values (also shadow until you set `bot.mode: live`). `.env` holds secrets only (see `.env.example`). Validate with `npm run config:check [-- --config <file>]`.
+
+Run `npm run dev` (watch mode, `config/bot.yaml`) or `BOT_CONFIG=config/bot.mainnet.yaml npm run dev`. Compile with `npm run build`, then `npm start -- --config <file>` (or `npm run start:mainnet`). Clear a latched consecutive-loss halt with `npm run risk:reset -- --reason "<why>"` (`--status` to inspect). Execute unit suites via `npm run test`.
 
 ## Coding Style & Naming Conventions
 
@@ -22,4 +24,4 @@ Commit messages stay short and imperative, e.g., `add momentum scanner`. Pull re
 
 ## Security & Configuration Tips
 
-Never commit real API keys. Provide sanitized `.env.example` snippets for new settings, confirm testnet credentials with `npm run dev:testnet`, and rotate secrets if accidental exposure occurs.
+Never commit real API keys. `.env` contains only Binance/Telegram credentials and Telegram identities; every other setting belongs in the YAML config, which is validated strictly at startup (unknown keys are errors). Rotate secrets if accidental exposure occurs.
