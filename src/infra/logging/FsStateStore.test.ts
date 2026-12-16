@@ -21,7 +21,7 @@ describe('FsStateStore', () => {
       dailyRisk: {
         dayKey: 20600,
         tradesToday: 2,
-        strategyTradesToday: { AEGIS_TURBO: 1, MOMENTUM_RIDE: 1 },
+        strategyTradesToday: { MICRO_BURST: 2 },
         dailyStartBalance: 20,
       },
     });
@@ -30,7 +30,7 @@ describe('FsStateStore', () => {
     expect(new FsStateStore('default', 'test', directory).get().dailyRisk).toEqual({
       dayKey: 20600,
       tradesToday: 2,
-      strategyTradesToday: { AEGIS_TURBO: 1, MOMENTUM_RIDE: 1 },
+      strategyTradesToday: { MICRO_BURST: 2 },
       dailyStartBalance: 20,
     });
   });

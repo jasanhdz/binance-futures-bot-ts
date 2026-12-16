@@ -7,7 +7,7 @@ vi.mock('../../infra/config/environment', async (original) => {
   const module = await original<typeof import('../../infra/config/environment')>();
   return {
     ...module,
-    CONFIG: { ...module.CONFIG, AEGIS_ENABLED: false, AEGIS_LIVE_ENABLED: true },
+    CONFIG: { ...module.CONFIG },
   };
 });
 import { TradingService } from './TradingService';
@@ -34,7 +34,6 @@ import { MicroBurstProspectiveExitEventBus } from '../../strategies/micro-burst/
 import { createMicroBurstProspectiveExitRuntime } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
 import { StrategyRouter } from '../../core/strategy/StrategyRouter';
-import { createUnfrozenStrategyIdentity } from '../../core/strategy/StrategyIdentity';
 import type { MicroBurstStrategyContext } from '../../strategies/micro-burst/domain/MicroBurstStrategy';
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
@@ -204,22 +203,26 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     ),
     futuresIncome: vi.fn(async () => []),
   };
-  const sendOpen = vi.fn(async (_symbol: string, side: string, q: number, clientOrderId?: string) => {
-    expect(fs.readFileSync(path.join(dir, 'entry.jsonl'), 'utf8')).toContain('PREPARED');
-    expect(fs.readFileSync(path.join(dir, 'entry.jsonl'), 'utf8')).toContain(
-      'contextualSizingEvidence',
-    );
-    expect(quantity).toBe(0);
-    quantity = q;
-    const id = String(++sequence);
-    fill(side === 'SHORT' ? 'SELL' : 'BUY', q, id, 100);
-    orders.get(id)!.clientOrderId = clientOrderId;
-    return { avgPrice: 100, orderId: id };
-  });
+  const sendOpen = vi.fn(
+    async (_symbol: string, side: string, q: number, clientOrderId?: string) => {
+      expect(fs.readFileSync(path.join(dir, 'entry.jsonl'), 'utf8')).toContain('PREPARED');
+      expect(fs.readFileSync(path.join(dir, 'entry.jsonl'), 'utf8')).toContain(
+        'contextualSizingEvidence',
+      );
+      expect(quantity).toBe(0);
+      quantity = q;
+      const id = String(++sequence);
+      fill(side === 'SHORT' ? 'SELL' : 'BUY', q, id, 100);
+      orders.get(id)!.clientOrderId = clientOrderId;
+      return { avgPrice: 100, orderId: id };
+    },
+  );
   Object.assign(exchange, {
     cli: client,
     readRecoverableEntryPosition: async (_symbol: string, clientOrderId: string) => {
-      const order = [...orders.values()].find((candidate) => candidate.clientOrderId === clientOrderId);
+      const order = [...orders.values()].find(
+        (candidate) => candidate.clientOrderId === clientOrderId,
+      );
       if (!order) return null;
       const entryTrade = trades.find((trade) => String(trade.orderId) === String(order.orderId));
       return entryTrade
@@ -394,7 +397,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       closeCoordinator: close,
       logger,
       wait: async () => {},
-      getRegimeConfig: () => undefined,
+      getProtectionConfig: () => undefined,
       getImmediateTriggerBufferPct: () => 0.001,
       logTradeEvent: async () => {},
     });
@@ -419,7 +422,6 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     lastErrorTime: {},
     activeRuntimeTasks: new Set(),
     microBurstEntryInFlightSymbols: new Set(),
-    entryInFlightSymbols: new Set(),
     microBurstIdentity: identity,
     config: { symbols: ['ETHUSDT'] },
     symbolStateStores: new Map([['ETHUSDT', store]]),
@@ -438,23 +440,20 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     positionProtection: protection,
     microAdmissionDiagnostics: { record: vi.fn() },
     historyLogger: { logTradeOpen: vi.fn() },
-    getTradingMode: () => 'AEGIS_TURBO_MICRO_LIVE',
-    getSymbolMode: () => 'LIVE',
-    getLiveAegisSymbols: () => ['ETHUSDT'],
+    getTradingMode: () => 'MICRO_LIVE',
     runtimeConfig: {
       getMicroBurstConfig: () => config,
       getMicroBurstProvenance: () => ({
         configHash: 'a'.repeat(64),
         codeCommitSha: 'b'.repeat(40),
       }),
-      getAegisTurboGateConfig: () => ({
+      getRiskConfig: () => ({
         maxTradesPerDay: 100,
-        maxConsecutiveLosses: 3,
         minCooldownMs: 0,
         maxLiquidityStress: 0.7,
         dailyLossStopPct: -0.1,
+        requireBrackets: true,
       }),
-      getAegisPortfolioRiskConfig: () => ({ enabled: false }),
     },
     riskSession: {
       initializeDailyStartBalance: vi.fn(),
@@ -565,7 +564,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     sendOpen,
     prospectiveBus,
     prospectiveRuntime,
-     prospectiveJournalPath: options.prospectiveJournalPath ?? path.join(dir, 'prospective.jsonl'),
+    prospectiveJournalPath: options.prospectiveJournalPath ?? path.join(dir, 'prospective.jsonl'),
     request,
     ledger: () => ledger,
     setPrice: (p: number) => {
@@ -662,8 +661,6 @@ function prospectiveCoordinatorFixture(
       exchange,
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
       clock: { now: () => nowOverride ?? Date.now() },
-      aegisIdentity: createUnfrozenStrategyIdentity('AEGIS_TURBO', 'test', 'test-sha'),
-      momentumStrategyRouter: new StrategyRouter(),
       microBurstStrategyRouter: new StrategyRouter<MicroBurstStrategyContext>(),
       decisionSink: { append: vi.fn(async () => undefined) },
       marketSnapshotSink: {
@@ -1007,9 +1004,10 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
     await f.service.reconcileMicroNetSettlements();
     await vi.waitFor(() => expect(f.prospectiveBus.closedEntriesSnapshot()).toContain(entryId));
     expect(f.prospectiveRuntime.getEntry(entryId)?.realPositionClosedAtMs).not.toBeNull();
-    const lastObservation = f.prospectiveRuntime.getEntry(entryId)?.observations[
-      (f.prospectiveRuntime.getEntry(entryId)?.observations.length ?? 1) - 1
-    ];
+    const lastObservation =
+      f.prospectiveRuntime.getEntry(entryId)?.observations[
+        (f.prospectiveRuntime.getEntry(entryId)?.observations.length ?? 1) - 1
+      ];
     expect(lastObservation?.executionAssumptions).toMatchObject({
       roundTripCostBps: 14,
       feeBps: null,
@@ -1072,8 +1070,6 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       firstCoordinator.setSnapshot(makeSnapshot(Date.now(), 1));
       await firstCoordinator.coordinator.start({
         symbols: ['ETHUSDT'],
-        aegisEnabled: false,
-        momentumEnabled: false,
         microBurstConfig: config,
         prospectiveExitJournalPath: journalPath,
         loadMicroBurstProvenance: () => ({
@@ -1091,22 +1087,29 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       firstCoordinator.setSnapshot(makeSnapshot(Date.now(), 1));
       await first.service.managePositionByOwner('ETHUSDT', first.store.get(), first.store);
       await vi.waitFor(() =>
-        expect(firstCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations.length).toBeGreaterThan(0),
+        expect(
+          firstCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations
+            .length,
+        ).toBeGreaterThan(0),
       );
 
       first.triggerStop();
       await first.protection.reconcileMissingMicroPosition('ETHUSDT', first.store);
       await first.stop.reconcileClosed(() => first.store);
       await first.service.reconcileMicroNetSettlements();
-      await vi.waitFor(() => expect(first.prospectiveBus.closedEntriesSnapshot()).toContain(entryId));
+      await vi.waitFor(() =>
+        expect(first.prospectiveBus.closedEntriesSnapshot()).toContain(entryId),
+      );
 
       first.setPrice(100);
       firstCoordinator.setSnapshot(makeSnapshot(Date.now(), undefined));
       await vi.waitFor(() =>
         expect(
-          firstCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations.some(
-            (observation) => observation.gap?.reason === 'EXECUTABLE_ECONOMICS_UNAVAILABLE',
-          ),
+          firstCoordinator.coordinator
+            .getMicroBurstProspectiveExitEntries()[0]
+            ?.observations.some(
+              (observation) => observation.gap?.reason === 'EXECUTABLE_ECONOMICS_UNAVAILABLE',
+            ),
         ).toBe(true),
       );
       const firstPersisted = structuredClone(
@@ -1147,8 +1150,6 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       secondCoordinator.setNow(recoveryAt);
       await secondCoordinator.coordinator.start({
         symbols: ['ETHUSDT'],
-        aegisEnabled: false,
-        momentumEnabled: false,
         microBurstConfig: config,
         prospectiveExitJournalPath: journalPath,
         loadMicroBurstProvenance: () => ({
@@ -1185,7 +1186,8 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
 
       await vi.waitFor(() =>
         expect(
-          secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations.length,
+          secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations
+            .length,
         ).toBeGreaterThan(firstObservationCount),
       );
       const recovered = secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0];
@@ -1206,11 +1208,13 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       secondCoordinator.setNow(expiryAt);
       await vi.waitFor(() =>
         expect(
-          secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.observations.some(
-            (observation) =>
-              observation.eventAtMs === expiryAt &&
-              observation.context.executableEconomics === undefined,
-          ),
+          secondCoordinator.coordinator
+            .getMicroBurstProspectiveExitEntries()[0]
+            ?.observations.some(
+              (observation) =>
+                observation.eventAtMs === expiryAt &&
+                observation.context.executableEconomics === undefined,
+            ),
         ).toBe(true),
       );
 
@@ -1218,14 +1222,15 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       secondCoordinator.setSnapshot(null);
       secondCoordinator.setNow(horizonAt + 1);
       await vi.waitFor(() =>
-        expect(secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.completed).toBe(
-          true,
-        ),
+        expect(
+          secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0]?.completed,
+        ).toBe(true),
       );
       const completed = secondCoordinator.coordinator.getMicroBurstProspectiveExitEntries()[0];
-      expect(completed.simulations.CURRENT.status, JSON.stringify(completed.simulations.CURRENT)).toBe(
-        'NO_EVALUABLE',
-      );
+      expect(
+        completed.simulations.CURRENT.status,
+        JSON.stringify(completed.simulations.CURRENT),
+      ).toBe('NO_EVALUABLE');
       expect(
         completed.simulations.CANDIDATE.status,
         JSON.stringify(completed.simulations.CANDIDATE),

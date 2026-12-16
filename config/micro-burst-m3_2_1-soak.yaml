@@ -19,7 +19,7 @@ IMMUNE_SYSTEM:
 REGIMES:
   BUNKER: { leverage: 0, entry_threshold: 999.0, hard_stop_roe: 0.0, tp_roe: 0.0 }
 
-# Do not enable the ordinary Aegis strategy plane for this Micro Burst soak.
+# Legacy keys below are ignored by the micro-only runtime.
 SYMBOLS: {}
 symbols:
   defaults:

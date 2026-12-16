@@ -50,7 +50,7 @@ const DEFAULT_CONFIG: SharedStrategyExecutionConfig = {
 
 /**
  * Strategy-neutral exchange mutation boundary.
- * No Aegis/Momentum policy is evaluated here; this service only executes an
+ * No strategy entry policy is evaluated here; this service only executes an
  * already-approved intent and fails closed when mandatory protection fails.
  */
 export class SharedStrategyExecutionService implements StrategyExecutionPort {

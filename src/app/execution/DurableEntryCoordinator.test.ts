@@ -750,7 +750,7 @@ describe('durable entry aperture', () => {
       }
     },
   );
-  it.each(['AEGIS_TURBO', 'MOMENTUM_RIDE', 'MICRO_BURST'] as const)(
+  it.each(['MICRO_BURST'] as const)(
     'routes %s intents through the same Shared mutation boundary',
     async (strategyId) => {
       const { coordinator, journal } = harness();

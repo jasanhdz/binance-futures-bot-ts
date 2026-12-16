@@ -23,7 +23,7 @@ describe('JsonlDecisionEvidenceSink', () => {
         strategyTimestampMs: 1,
         recordedAtMs: 2,
         strategy: {
-          strategyId: 'AEGIS_TURBO',
+          strategyId: 'TEST_PROBE',
           strategyVersion: '1',
           freezeState: 'DRAFT',
           codeCommitSha: 'sha',

@@ -3,7 +3,7 @@ import { analyzeShadow } from './ShadowTradeAnalyzer';
 import { shadowPositionKey } from './ShadowPositionKey';
 import { ShadowPosition, ShadowTradeEvent } from './ShadowTradingTypes';
 
-const position = (strategyId: 'AEGIS_TURBO' | 'MOMENTUM_RIDE'): ShadowPosition => ({
+const position = (strategyId: 'TEST_PROBE' | 'MICRO_BURST'): ShadowPosition => ({
   schemaVersion: 2,
   key: shadowPositionKey(strategyId, 'BTCUSDT'),
   strategyId,
@@ -36,7 +36,7 @@ const position = (strategyId: 'AEGIS_TURBO' | 'MOMENTUM_RIDE'): ShadowPosition =
 
 describe('analyzeShadow', () => {
   it('keeps legitimate SHADOW metrics and exposes exclusions without claiming LIVE economics', () => {
-    const market = position('MOMENTUM_RIDE');
+    const market = position('MICRO_BURST');
     const report = analyzeShadow(
       [
         market,
@@ -68,14 +68,14 @@ describe('analyzeShadow', () => {
         schemaVersion: 1,
         event: 'ENTRY_SUPPRESSED',
         eventAtMs: 3,
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'BTCUSDT',
         state: 'OPEN_SHADOW',
-        tradeId: 'AEGIS_TURBO-1',
+        tradeId: 'TEST_PROBE-1',
       },
     ];
-    const report = analyzeShadow([position('AEGIS_TURBO'), position('MOMENTUM_RIDE')], events, {
-      strategyId: 'AEGIS_TURBO',
+    const report = analyzeShadow([position('TEST_PROBE'), position('MICRO_BURST')], events, {
+      strategyId: 'TEST_PROBE',
     });
     expect(report.completedTrades).toBe(1);
     expect(report.grossBps).toEqual([99]);
@@ -85,7 +85,7 @@ describe('analyzeShadow', () => {
 
   it('deduplicates snapshots and separates uncertainty categories', () => {
     const uncertain = {
-      ...position('AEGIS_TURBO'),
+      ...position('TEST_PROBE'),
       tradeId: 'uncertain',
       state: 'DATA_UNCERTAIN' as const,
     };
@@ -94,7 +94,7 @@ describe('analyzeShadow', () => {
         schemaVersion: 1,
         event: 'UNFILLED_DATA_UNCERTAIN',
         eventAtMs: 3,
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'BTCUSDT',
         state: 'DATA_UNCERTAIN',
         parentDecisionId: 'candidate-1',
@@ -103,7 +103,7 @@ describe('analyzeShadow', () => {
         schemaVersion: 1,
         event: 'UNFILLED_DATA_UNCERTAIN',
         eventAtMs: 4,
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'BTCUSDT',
         state: 'DATA_UNCERTAIN',
         parentDecisionId: 'candidate-1',
@@ -112,7 +112,7 @@ describe('analyzeShadow', () => {
         schemaVersion: 1,
         event: 'RECOVERY_BLOCKED',
         eventAtMs: 5,
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'BTCUSDT',
         state: 'RECOVERY_BLOCKED',
       },
@@ -120,12 +120,12 @@ describe('analyzeShadow', () => {
         schemaVersion: 1,
         event: 'RECOVERY_BLOCKED',
         eventAtMs: 6,
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'BTCUSDT',
         state: 'RECOVERY_BLOCKED',
       },
     ];
-    const report = analyzeShadow([uncertain, uncertain], events, { strategyId: 'AEGIS_TURBO' });
+    const report = analyzeShadow([uncertain, uncertain], events, { strategyId: 'TEST_PROBE' });
     expect(report.completedTrades).toBe(0);
     expect(report.dataUncertainTrades).toBe(1);
     expect(report.unfilledDataUncertainCandidates).toBe(1);

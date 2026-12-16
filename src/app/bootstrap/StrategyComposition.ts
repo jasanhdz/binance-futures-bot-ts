@@ -1,7 +1,5 @@
-import path from 'path';
 import { CONFIG } from '../../infra/config/environment';
 import { StrategyLossStateRegistry } from '../../infra/state/StrategyLossStateRegistry';
-import { AegisMLService } from '../../strategies/aegis/application/AegisMLService';
 import { TradingService, type TradingServiceConfig } from '../services/TradingService';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
 import { composeDurableEntryCoordinator } from './DurableEntryComposition';
@@ -14,40 +12,27 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   const { exchange, logger, stateStore, notifier, configManager } = infrastructure;
   const microBurstProspectiveExit = new MicroBurstProspectiveExitEventBus();
 
-  const mlService = new AegisMLService();
-  const lossStates = new StrategyLossStateRegistry({
-    legacyAegisFilePath: path.join(
-      process.cwd(),
-      'data',
-      'runtime',
-      'aegis_consecutive_loss_state.json',
-    ),
-  });
+  const lossStates = new StrategyLossStateRegistry();
 
-  configManager.validateSingleLiveAegisSymbol();
-  const primarySymbols = configManager.getActiveAegisSymbols();
-  const legacySymbols = configManager.getActiveSymbols();
-  const symbols = primarySymbols.length > 0 ? primarySymbols : legacySymbols;
+  const symbols = configManager.getUniverseSymbols();
   if (symbols.length === 0) {
-    throw new Error('STARTUP_NO_ACTIVE_SYMBOLS: configure at least one enabled strategy symbol');
+    throw new Error('STARTUP_NO_ACTIVE_SYMBOLS: configure universe.symbols in the YAML config');
   }
 
   const config: TradingServiceConfig = {
     symbols,
     tickIntervalMs: configManager.system.tick_interval_ms ?? 10_000,
-    maxTradesPerDay: configManager.system.max_trades_per_day ?? 100,
+    maxTradesPerDay: configManager.getRiskConfig().maxTradesPerDay,
     tradingMode: CONFIG.TRADING_MODE,
   };
 
   const service = new TradingService(
     {
       exchange,
-      mlService,
       logger,
       state: stateStore,
       notifier,
       configManager,
-      consecutiveLossStateStore: lossStates.storeFor('AEGIS_TURBO'),
       strategyLossStateRegistry: lossStates,
       entryCoordinator: composeDurableEntryCoordinator(exchange, CONFIG.IS_TESTNET, stateStore),
       stopCoordinator: composeDurableStopCoordinator(exchange, CONFIG.IS_TESTNET),
@@ -63,5 +48,5 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     config,
   );
 
-  return { service, config, mlService, lossStates, microBurstProspectiveExit };
+  return { service, config, lossStates, microBurstProspectiveExit };
 }

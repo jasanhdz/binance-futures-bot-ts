@@ -9,8 +9,6 @@ const dotenv = require('dotenv');
 dotenv.config = () => ({ parsed: {} });
 dotenv.configDotenv = () => ({ parsed: {} });
 process.env.DOTENV_CONFIG_PATH = '/dev/null';
-process.env.AEGIS_ENABLED = 'false';
-process.env.AEGIS_LIVE_ENABLED = '0';
 delete process.env.BINANCE_API_KEY;
 delete process.env.BINANCE_API_SECRET;
 const check = (file) => {

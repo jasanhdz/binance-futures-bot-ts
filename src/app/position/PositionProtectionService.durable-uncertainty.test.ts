@@ -99,7 +99,7 @@ function fixture() {
       logger,
       now: () => now,
       wait: async () => {},
-      getRegimeConfig: () => undefined,
+      getProtectionConfig: () => undefined,
       getImmediateTriggerBufferPct: () => 0.001,
       logTradeEvent: async () => {},
     });

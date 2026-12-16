@@ -3,15 +3,9 @@ import type {
   MarketSnapshotEvidenceSink,
 } from '../../core/blackbox/StrategyDecisionBlackBox';
 import type { MarketSnapshotV1 } from '../../core/market-data/MarketSnapshotProvider';
-import type { StrategyIdentity } from '../../core/strategy/StrategyIdentity';
 import type { StrategyExecutionIntent } from '../../core/strategy/StrategyExecution';
 import type { StrategyRouter } from '../../core/strategy/StrategyRouter';
 import { createReadOnlyAuditedExchange } from '../../infra/adapters/ReadOnlyAuditedExchange';
-import { AegisBlackBoxObservation } from '../../strategies/aegis/application/AegisBlackBoxObservation';
-import {
-  AegisRealtimeMarketState,
-  type AegisRealtimeMarketSnapshot,
-} from '../../strategies/aegis/application/AegisRealtimeMarketState';
 import {
   MicroBurstRuntime,
   type MicroBurstRuntimeDeps,
@@ -27,16 +21,6 @@ import type { MicroBurstStrategyContext } from '../../strategies/micro-burst/dom
 import { MicroBurstOutcomeJournal } from '../../strategies/micro-burst/research/MicroBurstOutcomeJournal';
 import { MicroBurstOutcomeTracker } from '../../strategies/micro-burst/research/MicroBurstOutcomeTracker';
 import { MicroBurstStorage } from '../../strategies/micro-burst/research/MicroBurstStorage';
-import { MomentumRideBlackBoxObservation } from '../../strategies/momentum/application/MomentumRideBlackBoxObservation';
-import {
-  MomentumCandleState,
-  type MomentumCandleSnapshot,
-} from '../../strategies/momentum/application/MomentumCandleState';
-import {
-  MomentumRealtimeMarketState,
-  type MomentumRealtimeMarketSnapshot,
-} from '../../strategies/momentum/application/MomentumRealtimeMarketState';
-import type { MomentumRideStrategyContext } from '../../strategies/momentum/domain/MomentumRideStrategy';
 import type { Exchange } from '../ports/Exchange';
 import type { Logger } from '../ports/Logger';
 import type {
@@ -46,7 +30,6 @@ import type {
 import { SharedMarketDataRuntime } from '../services/SharedMarketDataRuntime';
 import { SharedLiquidityState } from '../services/SharedLiquidityState';
 import { buildMarketDataDiagnostics } from '../diagnostics/MarketDataDiagnostics';
-import { AEGIS_CURRENT_BRAIN_CANONICAL_SYMBOLS } from '../../strategies/aegis/application/AegisMarketContext';
 import { getRateLimitMetrics } from '../../infra/adapters/rate-limit';
 import type { MicroBurstProspectiveExitEventSource } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
 import { createMicroBurstProspectiveExitRuntime } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
@@ -65,8 +48,6 @@ export interface StrategyRuntimeCoordinatorDeps {
   exchange: Exchange;
   logger: Logger;
   clock: { now(): number };
-  aegisIdentity: StrategyIdentity;
-  momentumStrategyRouter: StrategyRouter<MomentumRideStrategyContext>;
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   decisionSink: DecisionEvidenceSink;
   marketSnapshotSink: MarketSnapshotEvidenceSink;
@@ -80,8 +61,6 @@ export interface StrategyRuntimeCoordinatorDeps {
 }
 
 export interface StrategyRuntimeStartInput {
-  aegisEnabled?: boolean;
-  momentumEnabled?: boolean;
   symbols: readonly string[];
   microBurstConfig: MicroBurstRuntimeConfig;
   loadMicroBurstProvenance?: () => MicroBurstRuntimeProvenance;
@@ -99,30 +78,12 @@ export interface StrategyRuntimeCoordinatorFactories {
   createSharedMarketDataRuntime(
     deps: ConstructorParameters<typeof SharedMarketDataRuntime>[0],
   ): SharedMarketDataRuntime;
-  createAegisRealtimeMarketState(
-    deps: ConstructorParameters<typeof AegisRealtimeMarketState>[0],
-  ): AegisRealtimeMarketState;
-  createMomentumRealtimeMarketState(
-    deps: ConstructorParameters<typeof MomentumRealtimeMarketState>[0],
-  ): MomentumRealtimeMarketState;
-  createMomentumCandleState(sharedMarketData: SharedMarketDataRuntime): MomentumCandleState;
-  createAegisBlackBoxObservation(
-    deps: ConstructorParameters<typeof AegisBlackBoxObservation>[0],
-  ): AegisBlackBoxObservation;
-  createMomentumBlackBoxObservation(
-    deps: ConstructorParameters<typeof MomentumRideBlackBoxObservation>[0],
-  ): MomentumRideBlackBoxObservation;
 }
 
 const DEFAULT_FACTORIES: StrategyRuntimeCoordinatorFactories = {
   createMicroBurstRuntime: (deps, config) => new MicroBurstRuntime(deps, config),
   createSharedLiquidityState: (deps) => new SharedLiquidityState(deps),
   createSharedMarketDataRuntime: (deps) => new SharedMarketDataRuntime(deps),
-  createAegisRealtimeMarketState: (deps) => new AegisRealtimeMarketState(deps),
-  createMomentumRealtimeMarketState: (deps) => new MomentumRealtimeMarketState(deps),
-  createMomentumCandleState: (sharedMarketData) => new MomentumCandleState(sharedMarketData),
-  createAegisBlackBoxObservation: (deps) => new AegisBlackBoxObservation(deps),
-  createMomentumBlackBoxObservation: (deps) => new MomentumRideBlackBoxObservation(deps),
 };
 
 /**
@@ -136,12 +97,8 @@ export class StrategyRuntimeCoordinator {
   private readonly factories: StrategyRuntimeCoordinatorFactories;
   private sharedMarketDataRuntime: SharedMarketDataRuntime | null = null;
   private sharedLiquidityState: SharedLiquidityState | null = null;
-  private aegisBlackBoxObservation: AegisBlackBoxObservation | null = null;
-  private aegisRealtimeMarketState: AegisRealtimeMarketState | null = null;
-  private momentumBlackBoxObservation: MomentumRideBlackBoxObservation | null = null;
-  private momentumRealtimeMarketState: MomentumRealtimeMarketState | null = null;
-  private momentumCandleState: MomentumCandleState | null = null;
   private microBurstRuntime: MicroBurstRuntime | null = null;
+  private universeSymbols: readonly string[] = [];
   private microBurstReadiness: MicroBurstRuntimeReadiness | null = null;
   private prospectiveExitRuntime: ReturnType<typeof createMicroBurstProspectiveExitRuntime> | null =
     null;
@@ -155,53 +112,12 @@ export class StrategyRuntimeCoordinator {
     this.factories = { ...DEFAULT_FACTORIES, ...factories };
   }
 
-  hasAegisRealtimeMarketState(): boolean {
-    return this.aegisRealtimeMarketState !== null;
-  }
-
   readLiquidityStatus(
     symbol: string,
     now: number,
     freshnessMs: number,
   ): LiquidityStressStatus | undefined {
     return this.sharedLiquidityState?.read(symbol, now, freshnessMs);
-  }
-
-  aegisDetectorFor(symbol: string): LiquidityVoidDetector | undefined {
-    return this.aegisRealtimeMarketState?.detectorFor(symbol);
-  }
-
-  readAegisRealtimeMarket(symbol: string): AegisRealtimeMarketSnapshot | undefined {
-    return this.aegisRealtimeMarketState?.read(symbol);
-  }
-
-  getAegisCandles(
-    symbol: string,
-    limit: number,
-  ): ReturnType<AegisRealtimeMarketState['getCandles']> {
-    return this.aegisRealtimeMarketState?.getCandles(symbol, limit) ?? [];
-  }
-
-  readMomentumRealtimeMarket(symbol: string): MomentumRealtimeMarketSnapshot | undefined {
-    return this.momentumRealtimeMarketState?.read(symbol);
-  }
-
-  async readMomentumCandles(
-    symbol: string,
-    limit: number,
-  ): Promise<MomentumCandleSnapshot | undefined> {
-    return this.momentumCandleState?.read(symbol, limit);
-  }
-
-  async captureAegisDecision(symbol: string): Promise<MarketSnapshotV1 | null | undefined> {
-    return this.aegisBlackBoxObservation?.capture(symbol);
-  }
-
-  async observeAegisDecision(
-    snapshot: MarketSnapshotV1 | null,
-    input: Parameters<AegisBlackBoxObservation['observe']>[1],
-  ): Promise<void> {
-    await this.aegisBlackBoxObservation?.observe(snapshot, input);
   }
 
   getMicroBurstReadiness(): MicroBurstRuntimeReadiness | null {
@@ -262,7 +178,7 @@ export class StrategyRuntimeCoordinator {
       };
     }
     const diagnostics = buildMarketDataDiagnostics(this.sharedMarketDataRuntime, {
-      symbols: AEGIS_CURRENT_BRAIN_CANONICAL_SYMBOLS,
+      symbols: this.universeSymbols,
       streams: exchangeRuntime.wsManager?.getMarketDataHealth(),
       rateLimit: getRateLimitMetrics(),
     });
@@ -282,7 +198,8 @@ export class StrategyRuntimeCoordinator {
       logger,
       clock,
     });
-    const liquiditySymbols = new Set(input.momentumEnabled !== false ? startupSymbols : []);
+    this.universeSymbols = startupSymbols;
+    const liquiditySymbols = new Set<string>();
     if (input.microBurstConfig.enabled && input.microBurstConfig.mode !== 'OFF') {
       for (const [symbol, config] of Object.entries(input.microBurstConfig.symbols)) {
         if (config.enabled) liquiditySymbols.add(symbol);
@@ -296,52 +213,6 @@ export class StrategyRuntimeCoordinator {
       });
       this.sharedLiquidityState.start([...liquiditySymbols]);
     }
-    if (input.aegisEnabled !== false) {
-      this.aegisRealtimeMarketState ??= this.factories.createAegisRealtimeMarketState({
-        sharedMarketData: this.sharedMarketDataRuntime,
-        logger,
-        clock,
-      });
-      this.aegisRealtimeMarketState.start(startupSymbols);
-    }
-
-    if (input.momentumEnabled !== false) {
-      this.momentumRealtimeMarketState ??= this.factories.createMomentumRealtimeMarketState({
-        sharedMarketData: this.sharedMarketDataRuntime,
-        clock,
-      });
-      this.momentumRealtimeMarketState.start(startupSymbols);
-
-      this.momentumCandleState ??= this.factories.createMomentumCandleState(
-        this.sharedMarketDataRuntime,
-      );
-      this.momentumCandleState.start(startupSymbols);
-    }
-
-    if (input.aegisEnabled !== false) {
-      this.aegisBlackBoxObservation ??= this.factories.createAegisBlackBoxObservation({
-        exchange,
-        sharedMarketData: this.sharedMarketDataRuntime,
-        identity: this.deps.aegisIdentity,
-        clock,
-        decisionSink: this.deps.decisionSink,
-        marketSnapshotSink: this.deps.marketSnapshotSink,
-      });
-      this.aegisBlackBoxObservation.start(startupSymbols);
-    }
-
-    if (input.momentumEnabled !== false) {
-      this.momentumBlackBoxObservation ??= this.factories.createMomentumBlackBoxObservation({
-        exchange,
-        sharedMarketData: this.sharedMarketDataRuntime,
-        clock,
-        decisionSink: this.deps.decisionSink,
-        marketSnapshotSink: this.deps.marketSnapshotSink,
-      });
-      this.momentumBlackBoxObservation.start(startupSymbols);
-      this.deps.momentumStrategyRouter.setObservationHook(this.momentumBlackBoxObservation);
-    }
-
     if (input.microBurstConfig.enabled && input.microBurstConfig.mode !== 'OFF') {
       await this.startMicroBurst(
         input.microBurstConfig,
@@ -360,17 +231,6 @@ export class StrategyRuntimeCoordinator {
     this.prospectiveObservationTimer = null;
     this.prospectiveExitConfig = null;
 
-    this.aegisBlackBoxObservation?.close();
-    this.aegisBlackBoxObservation = null;
-    this.aegisRealtimeMarketState?.close();
-    this.aegisRealtimeMarketState = null;
-    this.deps.momentumStrategyRouter.setObservationHook(undefined);
-    this.momentumBlackBoxObservation?.close();
-    this.momentumBlackBoxObservation = null;
-    this.momentumRealtimeMarketState?.close();
-    this.momentumRealtimeMarketState = null;
-    this.momentumCandleState?.close();
-    this.momentumCandleState = null;
     await microBurstRuntime?.stop();
     await prospectiveExitRuntime?.stop();
     this.sharedLiquidityState?.close();
@@ -483,8 +343,7 @@ export class StrategyRuntimeCoordinator {
         this.prospectiveExitRuntime = createMicroBurstProspectiveExitRuntime(
           {
             enabled: prospectiveEnabled,
-            journalPath:
-              prospectiveExitJournalPath ?? 'logs/micro-burst/prospective-exits.jsonl',
+            journalPath: prospectiveExitJournalPath ?? 'logs/micro-burst/prospective-exits.jsonl',
           },
           this.deps.microBurstProspectiveExit.source,
           {

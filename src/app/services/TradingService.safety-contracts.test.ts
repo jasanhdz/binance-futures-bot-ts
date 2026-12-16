@@ -143,14 +143,14 @@ describe('TradingService shared safety contracts', () => {
     await expect(coordinator.close()).rejects.toThrow('ENTRY_JOURNAL_UNAVAILABLE');
   });
 
-  it('blocks other strategies while any cached Micro position needs reconciliation', async () => {
+  it('reports pending micro safety while any cached Micro position needs reconciliation', () => {
     const service = Object.create(TradingService.prototype) as any;
     service.symbolStateStores = new Map([
       ['ETHUSDT', { get: () => ({ microProtectionBlocked: true }) }],
     ]);
-    service.lookForEntry = vi.fn();
-    await service.lookForEntryWithLock('BTCUSDT');
-    expect(service.lookForEntry).not.toHaveBeenCalled();
+    expect(service.hasPendingMicroSafety()).toBe(true);
+    service.symbolStateStores = new Map([['ETHUSDT', { get: () => ({ mode: 'IDLE' }) }]]);
+    expect(service.hasPendingMicroSafety()).toBe(false);
   });
 
   it('reconciles MISSING before and without asking for a technical exit context', async () => {
@@ -170,7 +170,7 @@ describe('TradingService shared safety contracts', () => {
     );
     expect(service.strategyRuntimeCoordinator.readMicroBurstExitMarket).not.toHaveBeenCalled();
   });
-  it.each(['processSymbol', 'openMicroBurstLivePosition', 'lookForEntryWithLock'])(
+  it.each(['processSymbol', 'openMicroBurstLivePosition'])(
     'drains %s before flushing state and rejects new work during shutdown',
     async (method) => {
       const service = Object.create(TradingService.prototype) as any;
@@ -238,126 +238,30 @@ describe('TradingService shared safety contracts', () => {
     expect(service.activeRuntimeTasks.size).toBe(0);
   });
 
-  it('propagates unknown portfolio exposure instead of returning zero', async () => {
+  it('supervises open positions and only adopts manual positions once flat (no entry evaluation)', async () => {
     const service = Object.create(TradingService.prototype) as any;
-    service.getLiveAegisSymbols = () => ['ETHUSDT'];
-    service.deps = {
-      exchange: { readActivePosition: vi.fn().mockRejectedValue(new Error('timeout')) },
-    };
-    await expect(service.readAegisPortfolioExposure()).rejects.toThrow('timeout');
-  });
-
-  it('does not downgrade an invalid mark price to entry price', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.getLiveAegisSymbols = () => ['ETHUSDT'];
-    service.deps = {
-      exchange: {
-        readActivePosition: vi.fn().mockResolvedValue({
-          sideMode: 'BOTH',
-          qtyAbs: 1,
-          entryPrice: 100,
-          leverage: 10,
-        }),
-        getMarkPrice: vi.fn().mockResolvedValue(Number.NaN),
-      },
-    };
-
-    await expect(service.readAegisPortfolioExposure()).rejects.toThrow(
-      'EXPOSURE_INVALID_MARK_PRICE:ETHUSDT',
-    );
-  });
-
-  it('rejects non-finite position quantities before counting exposure', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.getLiveAegisSymbols = () => ['ETHUSDT'];
-    service.deps = {
-      exchange: {
-        readActivePosition: vi.fn().mockResolvedValue({
-          sideMode: 'BOTH',
-          qtyAbs: Number.NaN,
-          entryPrice: 100,
-          leverage: 10,
-        }),
-      },
-    };
-
-    await expect(service.readAegisPortfolioExposure()).rejects.toThrow(
-      'EXPOSURE_INVALID_POSITION:ETHUSDT:LONG',
-    );
-  });
-
-  it('counts a BOTH position once when both side probes return it', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.getLiveAegisSymbols = () => ['ETHUSDT'];
-    service.deps = {
-      exchange: {
-        readActivePosition: vi.fn().mockResolvedValue({
-          sideMode: 'BOTH',
-          qtyAbs: 2,
-          entryPrice: 100,
-          leverage: 10,
-        }),
-        getMarkPrice: vi.fn().mockResolvedValue(105),
-      },
-    };
-
-    await expect(service.readAegisPortfolioExposure()).resolves.toEqual({
-      openPositions: 1,
-      longPositions: 1,
-      shortPositions: 0,
-      marginUsed: 20,
-      notional: 210,
+    let state: { mode: string } = { mode: 'LONG_RIDE' };
+    const store = { get: () => state };
+    service.stateForSymbol = () => store;
+    service.deps = { logger: { warn: vi.fn() } };
+    service.managePositionByOwner = vi.fn(async () => {
+      state = { mode: 'IDLE' };
     });
-  });
+    service.positionRecovery = { tryAdoptManualPositionRuntime: vi.fn(async () => false) };
 
-  it('distinguishes absent margin from invalid isolated margin', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.getLiveAegisSymbols = () => ['ETHUSDT'];
-    service.deps = {
-      exchange: {
-        readActivePosition: vi.fn().mockResolvedValue({
-          sideMode: 'BOTH',
-          qtyAbs: 2,
-          entryPrice: 100,
-          leverage: 10,
-          isolatedMargin: Number.NaN,
-        }),
-        getMarkPrice: vi.fn().mockResolvedValue(100),
-      },
-    };
+    await service.processSymbolTask('ETHUSDT');
 
-    await expect(service.readAegisPortfolioExposure()).rejects.toThrow(
-      'EXPOSURE_INVALID_ISOLATED_MARGIN:ETHUSDT:LONG',
-    );
-  });
+    expect(service.managePositionByOwner).toHaveBeenCalledTimes(1);
+    expect(service.positionRecovery.tryAdoptManualPositionRuntime).toHaveBeenCalledWith('ETHUSDT');
+    expect(service.lookForEntryWithLock).toBeUndefined();
 
-  it('does not admit Aegis/Momentum while the shared entry reservation is held', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.entryInFlight = true;
-    service.entryInFlightSymbols = new Set();
-    service.lookForEntry = vi.fn();
-    await service.lookForEntryWithLock('ETHUSDT');
-    expect(service.lookForEntry).not.toHaveBeenCalled();
-  });
-
-  it('does not admit new entries after shutdown begins', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.acceptingEntries = false;
-    service.lookForEntry = vi.fn();
-
-    await service.lookForEntryWithLock('ETHUSDT');
-
-    expect(service.lookForEntry).not.toHaveBeenCalled();
-  });
-
-  it('releases the shared reservation after a failed strategy evaluation', async () => {
-    const service = Object.create(TradingService.prototype) as any;
-    service.entryInFlight = false;
-    service.entryInFlightSymbols = new Set();
-    service.lookForEntry = vi.fn().mockRejectedValue(new Error('evaluation failed'));
-    await expect(service.lookForEntryWithLock('ETHUSDT')).rejects.toThrow('evaluation failed');
-    expect(service.entryInFlight).toBe(false);
-    expect(service.entryInFlightSymbols.size).toBe(0);
+    service.managePositionByOwner.mockClear();
+    service.positionRecovery.tryAdoptManualPositionRuntime.mockClear();
+    state = { mode: 'LONG_RIDE' };
+    service.managePositionByOwner.mockImplementation(async () => undefined);
+    await service.processSymbolTask('ETHUSDT');
+    expect(service.managePositionByOwner).toHaveBeenCalledTimes(1);
+    expect(service.positionRecovery.tryAdoptManualPositionRuntime).not.toHaveBeenCalled();
   });
 
   it.each([false, true])(

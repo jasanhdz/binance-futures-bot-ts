@@ -79,7 +79,7 @@ function fixture() {
       exchange: exchange as unknown as TradingExchangePort,
       stopCoordinator: coordinator,
       logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
-      getRegimeConfig: () => undefined,
+      getProtectionConfig: () => undefined,
       getImmediateTriggerBufferPct: () => 0.001,
       logTradeEvent: vi.fn(async () => undefined),
       wait: async () => undefined,

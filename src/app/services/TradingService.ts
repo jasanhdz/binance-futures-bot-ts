@@ -1,85 +1,42 @@
 import { performance } from 'node:perf_hooks';
-import { prepareClosedCandles } from '../../core/market-data/CandleIntegrity';
 import { isMicroBurstPolicy, isMicroBurstStrategy } from '../../core/strategy/MicroBurstLegacy';
 import { EntryGateDiagnostics } from '../diagnostics/EntryGateDiagnostics';
-import { Exchange, PositionInfo, SymbolFilters, USDTAccountSnapshot } from '../ports/Exchange';
-import { MLService } from '../ports/MLService';
+import { Exchange, PositionInfo, USDTAccountSnapshot } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
 import { StateStore } from '../ports/StateStore';
 import { Notifier } from '../ports/Notifier';
-import { BotState, Candle, Side } from '../../core/types';
-import { DEFAULT_GUARDIAN_CONFIG } from '../../domain/services/ProfitGuardian';
-import { calculateATR } from '../../domain/services/TechnicalIndicators';
-import { AegisTradingSignal } from '../../strategies/aegis/domain/AegisStrategy';
+import { BotState, Side } from '../../core/types';
 import { readStartupIdentity } from '../runtime/StartupIdentity';
-import {
-  AegisMicroLiveGateDecision,
-  buildAegisMicroLiveGateConfigFromEnv,
-  shouldEnterAegisTurboMicroLive,
-} from '../../strategies/aegis/domain/services/AegisMicroLiveGate';
-import { AegisSymbolMode, NinjaConfigManager } from '../../infra/config/ConfigLoader';
-import { buildAegisOperationalDispositionShadow } from '../../strategies/aegis/domain/services/AegisOperationalDispositionShadow';
-import { LiquidityVoidDetector, LIQUIDITY_STRESS_INPUT_VERSION } from './LiquidityVoidDetector';
+import { NinjaConfigManager } from '../../infra/config/ConfigLoader';
+import { LIQUIDITY_STRESS_INPUT_VERSION } from './LiquidityVoidDetector';
 import { CONFIG } from '../../infra/config/environment';
 import {
-  AegisResearchStrategy,
-  AegisTurboHistoryLogger,
-  generateSignalId,
+  HistoryStrategy,
+  TradeHistoryLogger,
   generateStrategyTradeId,
-  generateTradeId,
   getPortfolioSessionId,
-} from '../../infra/logging/AegisTurboHistoryLogger';
-import { formatAegisTurboEntryMessage } from '../telegram/presentation/AegisTurboEntryMessageFormatter';
+} from '../../infra/logging/TradeHistoryLogger';
 import {
-  describeAegisExit,
+  describeExit,
   formatRoe,
-  formatScore,
   formatSignedUsd,
-} from '../telegram/presentation/AegisExitMessageFormatter';
-import {
-  AegisPositionMessageInput,
-  formatAegisStartupMessage,
-} from '../messages/AegisMessageFormatter';
-import { AegisEntryQualityGateDecision } from '../../strategies/aegis/domain/services/AegisEntryQualityGate';
-import { AegisEventRiskOverlayDecision } from '../../strategies/aegis/domain/services/AegisEventRiskOverlay';
-import { AegisPortfolioRiskGuard } from '../../strategies/aegis/domain/services/AegisPortfolioRiskGuard';
-import { AegisDecisionEnforcementDecision } from '../../strategies/aegis/domain/services/AegisDecisionEnforcement';
-import { AegisTelegramBlockNotifier } from './AegisTelegramBlockNotifier';
-import { AegisEntryNotificationService } from './AegisEntryNotificationService';
-import {
-  DEFAULT_AEGIS_CLEAN_ENTRY_GUARD_CONFIG,
-  AegisCleanEntryGuardOutput,
-} from '../../strategies/aegis/domain/services/AegisCleanEntryGuard';
-import {
-  AegisProbeModeDecision,
-  AegisProbeModeRuntimeConfig,
-} from '../../strategies/aegis/domain/services/AegisProbeMode';
-import {
-  AegisRegimeGuardConfig,
-  DEFAULT_AEGIS_REGIME_GUARD_CONFIG,
-} from '../../strategies/aegis/domain/services/AegisRegimeGuard';
-import { AegisEntryPolicyRuntimeConfig } from '../../strategies/aegis/domain/entry/AegisEntryDecisionTypes';
-import { AegisClosedTradeOutcome } from '../../strategies/aegis/domain/services/AegisConsecutiveLossTracker';
-import {
-  readAegisClosedTradeOutcomes,
-  readStrategyClosedTradeOutcomes,
-} from '../../infra/logging/AegisClosedTradeHistoryReader';
-import { VERIFIED_AEGIS_TRADE_OWNERSHIP } from '../../infra/logging/AegisTradeOwnership';
-import type { StrategyLossStateStorePort } from '../../infra/state/StrategyLossStateStore';
+} from '../telegram/presentation/ExitMessageFormatter';
+import { PositionMessageInput, formatStartupMessage } from '../messages/StatusMessageFormatter';
+import type { ClosedTradeOutcome } from '../../domain/services/ConsecutiveLossTracker';
+import { readStrategyClosedTradeOutcomes } from '../../infra/logging/ClosedTradeHistoryReader';
+import { VERIFIED_BOT_TRADE_OWNERSHIP } from '../../infra/logging/TradeOwnership';
 import type { StrategyLossStateRegistry } from '../../infra/state/StrategyLossStateRegistry';
 import { PositionManagerRouter } from '../../core/strategy/PositionManagerRouter';
-import {
-  AegisPositionManager,
-  MomentumRidePositionManager,
-} from '../strategy/OwnedPositionManagers';
 import { MicroBurstPositionManager } from '../../strategies/micro-burst/application/MicroBurstPositionManager';
 import { MicroBurstExitObservation } from '../../strategies/micro-burst/application/MicroBurstExitObservation';
 import { priceDistanceToBps } from '../../strategies/micro-burst/domain/MicroBurstUnits';
 import { StrategyIdentity } from '../../core/strategy/StrategyIdentity';
 import { evaluateSharedEntrySafety } from '../../core/risk/SharedEntrySafetyGate';
-import { resolveStrategyOwnership } from '../../core/strategy/StrategyPositionOwnership';
-import { createAegisMigrationIdentity } from '../../strategies/aegis/domain/AegisIdentity';
-import { createMomentumRideLegacyIdentity } from '../../strategies/momentum/domain/MomentumRideIdentity';
+import {
+  isRetiredPositionOwner,
+  isRetiredStrategyTradeId,
+  resolveStrategyOwnership,
+} from '../../core/strategy/StrategyPositionOwnership';
 import { SharedStrategyExecutionService } from '../execution/SharedStrategyExecutionService';
 import type { DurableEntryCoordinator } from '../execution/DurableEntryCoordinator';
 import type { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
@@ -87,11 +44,6 @@ import { RuntimeShutdown, RuntimeShutdownError } from '../runtime/RuntimeShutdow
 import { MicroEntryRecoveryService } from '../position/MicroEntryRecoveryService';
 import { MicroHistoricalCloseService } from '../position/MicroHistoricalCloseService';
 import { StrategyRouter } from '../../core/strategy/StrategyRouter';
-import { MomentumEntryCoordinator } from '../../strategies/momentum/application/MomentumEntryCoordinator';
-import {
-  MomentumRideStrategy,
-  MomentumRideStrategyContext,
-} from '../../strategies/momentum/domain/MomentumRideStrategy';
 import {
   MicroBurstStrategy,
   MicroBurstStrategyContext,
@@ -102,26 +54,21 @@ import {
   hasMicroBurstLiveAuthority,
 } from '../../strategies/micro-burst/domain/MicroBurstIdentity';
 import type { MicroBurstRuntimeReadiness } from '../../strategies/micro-burst/application/MicroBurstRuntime';
-import type {
-  MicroBurstLiveEntryRequest,
-  MicroBurstRuntimeConfig,
-} from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
+import type { MicroBurstLiveEntryRequest } from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 import { createMicroBurstExecutionIntent } from '../../strategies/micro-burst/domain/MicroBurstExecutionIntentFactory';
-import {
-  parseMicroBurstConfig,
-  isMicroBurstShadowMode,
-} from '../../strategies/micro-burst/application/MicroBurstConfigLoader';
-import {
-  externalLifecyclePolicy,
-  strategyLifecyclePolicy,
-} from '../../core/strategy/StrategyLifecyclePolicy';
+import { isMicroBurstShadowMode } from '../../strategies/micro-burst/application/MicroBurstConfigLoader';
+import { externalLifecyclePolicy } from '../../core/strategy/StrategyLifecyclePolicy';
 import { StrategyPositionLifecycleCore } from '../position/StrategyPositionLifecycleCore';
 import { PositionRecoveryService } from '../position/PositionRecoveryService';
 import { PositionProtectionService } from '../position/PositionProtectionService';
-import { TradingRuntimeConfigService } from '../config/TradingRuntimeConfigService';
+import {
+  DEFAULT_IMMEDIATE_TRIGGER_BUFFER_PCT,
+  TradingRuntimeConfigService,
+} from '../config/TradingRuntimeConfigService';
 import {
   StrategyHistoryService,
   type HistoryAccountSnapshotInput,
+  type HistoryProvenance,
   type HistoryTradeEventInput,
 } from '../logging/StrategyHistoryService';
 import { JsonlDecisionEvidenceSink } from '../../infra/logging/JsonlDecisionEvidenceSink';
@@ -131,17 +78,7 @@ import { StrategyTelemetryBus } from '../../core/telemetry/StrategyTelemetryBus'
 import { DecisionEvidenceTelemetrySink } from '../../core/telemetry/DecisionEvidenceTelemetrySink';
 import { TelemetryStrategyExecutionPort } from '../../core/telemetry/TelemetryStrategyExecutionPort';
 import type { StrategyExecutionPort } from '../../core/strategy/StrategyExecution';
-import {
-  extractAegisPhaseOMetadata,
-  type AegisPhaseOMetadata,
-} from '../../strategies/aegis/application/AegisPhaseOMetadataParser';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
-import { AegisEntryCoordinator } from '../../strategies/aegis/application/AegisEntryCoordinator';
-import { AegisEntryContextBuilder } from '../../strategies/aegis/application/AegisEntryContextBuilder';
-import { AegisEntryWorkflow } from '../../strategies/aegis/application/AegisEntryWorkflow';
-import { AegisExecutionCoordinator } from '../../strategies/aegis/application/AegisExecutionCoordinator';
-import { AegisExitManagementService } from '../../strategies/aegis/application/AegisExitManagementService';
-import { AegisProfitProtectionService } from '../../strategies/aegis/application/AegisProfitProtectionService';
 import { StrategyRiskSessionService } from '../risk/StrategyRiskSessionService';
 import {
   SharedEntryReservation,
@@ -165,20 +102,16 @@ import type { StrategyExecutionResult } from '../../core/strategy/StrategyExecut
 import type { MicroBurstExitContext } from '../../strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstExitMarketSnapshot } from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 
-const INITIAL_BALANCE = 20;
 const LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS = 30_000;
-const DEFAULT_AEGIS_MAX_HOLD_MS = 8 * 60 * 60 * 1000;
 
 export interface TradingServiceDeps {
   exchange: Exchange;
-  mlService: MLService;
   logger: Logger;
   state: StateStore;
   notifier: Notifier;
   configManager: NinjaConfigManager;
-  historyLogger?: AegisTurboHistoryLogger;
-  closedTradeOutcomeReader?: () => Promise<AegisClosedTradeOutcome[]>;
-  consecutiveLossStateStore?: StrategyLossStateStorePort;
+  historyLogger?: TradeHistoryLogger;
+  closedTradeOutcomeReader?: () => Promise<ClosedTradeOutcome[]>;
   strategyLossStateRegistry?: StrategyLossStateRegistry;
   /** Production supplies this via StrategyComposition; direct unit fixtures may omit it. */
   entryCoordinator?: DurableEntryCoordinator;
@@ -195,7 +128,7 @@ export interface TradingServiceConfig {
   tradingMode?: string;
 }
 
-export interface AegisRuntimeSnapshot {
+export interface RuntimeSnapshot {
   tradingMode: string;
   isRunning: boolean;
   tradesToday: number;
@@ -208,6 +141,7 @@ export interface AegisRuntimeSnapshot {
   liquidityStressAgeMsBySymbol: Record<string, number | undefined>;
   liquidityStressInputVersionBySymbol: Record<string, typeof LIQUIDITY_STRESS_INPUT_VERSION>;
   microBurstReadiness: MicroBurstRuntimeReadiness | null;
+  microBurst: { enabled: boolean; mode: string };
   entryMutationBlockedReason?: string;
   entryPreparationTiming?: ReturnType<DurableEntryCoordinator['getTimingHealth']>;
   stopMutationBlockedReason?: string;
@@ -232,10 +166,7 @@ export class TradingService {
   private acceptingEntries = true;
   private runtimeStopping = false;
   private activeRuntimeTasks = new Set<Promise<unknown>>();
-  private lastEntryBalance = INITIAL_BALANCE;
-  private peakBalance = INITIAL_BALANCE;
   private lastErrorTime: Record<string, number> = {};
-  private lastLogTime: Record<string, number> = {};
   private lastAlivePulseMs = Date.now();
   private deadlockShutdownStarted = false;
   private hardWatchdogTimer: NodeJS.Timeout | null = null;
@@ -247,11 +178,8 @@ export class TradingService {
     startupPhaseAtMs: Date.now(),
     loopTicks: 0,
   };
-  private detector: Record<string, LiquidityVoidDetector> = {};
-  private readonly historyLogger: AegisTurboHistoryLogger;
+  private readonly historyLogger: TradeHistoryLogger;
   private readonly symbolStateStores = new Map<string, StateStore>();
-  private readonly aegisTelegramBlockNotifier = new AegisTelegramBlockNotifier();
-  private readonly aegisEntryNotificationService: AegisEntryNotificationService;
   private microEntryNotificationKeys = new Set<string>();
   private readonly positionManagerRouter = new PositionManagerRouter<{
     symbol: string;
@@ -264,8 +192,6 @@ export class TradingService {
   private readonly runtimeConfig: TradingRuntimeConfigService;
   private readonly strategyHistory: StrategyHistoryService;
   private readonly riskSession: StrategyRiskSessionService;
-  private readonly aegisStrategyIdentity: StrategyIdentity;
-  private readonly momentumStrategyIdentity: StrategyIdentity;
   private readonly telemetryJsonlSink = new JsonlStrategyTelemetrySink(
     'data/strategy-telemetry/events-v2.jsonl',
   );
@@ -281,22 +207,12 @@ export class TradingService {
     'data/strategy-blackbox/market-snapshots/snapshots-v2.jsonl',
   );
   private readonly sharedStrategyExecution: StrategyExecutionPort;
-  private readonly momentumStrategyRouter = new StrategyRouter<MomentumRideStrategyContext>();
   private readonly microBurstStrategyRouter = new StrategyRouter<MicroBurstStrategyContext>();
   private readonly microBurstIdentity: StrategyIdentity;
   private readonly strategyRuntimeCoordinator: StrategyRuntimeCoordinator;
-  private readonly aegisEntryCoordinator = new AegisEntryCoordinator();
-  private readonly aegisEntryContextBuilder: AegisEntryContextBuilder;
-  private readonly aegisEntryWorkflow: AegisEntryWorkflow;
-  private readonly aegisExecutionCoordinator: AegisExecutionCoordinator;
-  private readonly aegisExitManagementService: AegisExitManagementService;
-  private readonly aegisProfitProtectionService: AegisProfitProtectionService;
-  private readonly momentumEntryCoordinator: MomentumEntryCoordinator;
   private readonly microAdmissionDiagnostics: EntryGateDiagnostics;
   private readonly microExitObservation: MicroBurstExitObservation;
   private readonly shutdown = new RuntimeShutdown();
-  private readonly entryInFlightSymbols = new Set<string>();
-  private entryInFlight = false;
   private readonly microBurstEntryInFlightSymbols = new Set<string>();
   private microSettlementTask?: Promise<void>;
   private microBurstEntryInFlight = false;
@@ -332,45 +248,29 @@ export class TradingService {
       Date.now(),
     );
     if (deps.entryCoordinator || deps.closeCoordinator) this.acceptingEntries = false;
-    this.historyLogger = deps.historyLogger ?? new AegisTurboHistoryLogger({ logger: deps.logger });
+    this.historyLogger = deps.historyLogger ?? new TradeHistoryLogger({ logger: deps.logger });
     this.runtimeConfig = new TradingRuntimeConfigService(deps.configManager);
     this.deps.microBurstProspectiveExit?.setEnabled(
       this.runtimeConfig.getMicroBurstConfig().prospectiveValidation?.enabled === true,
     );
-    this.aegisEntryNotificationService = new AegisEntryNotificationService({
-      notifier: deps.notifier,
-      logger: deps.logger,
-      blockNotifier: this.aegisTelegramBlockNotifier,
-      getConfig: () => this.runtimeConfig.getAegisTelegramNotificationsConfig(),
-      logTradeEvent: (symbol, event, input) => this.logAegisTradeEvent(symbol, event, input),
-    });
     this.riskSession = new StrategyRiskSessionService({
       state: deps.state,
       logger: deps.logger,
       getTradingMode: () => this.getTradingMode(),
-      readClosedOutcomes: async () => {
-        const aegisOutcomes = await (deps.closedTradeOutcomeReader?.() ??
-          readAegisClosedTradeOutcomes(undefined, this.getTradingMode()));
-        const strategyOutcomes = deps.closedTradeOutcomeReader
-          ? aegisOutcomes
-          : await readStrategyClosedTradeOutcomes(undefined, this.getTradingMode());
-        return { aegisOutcomes, strategyOutcomes };
-      },
-      consecutiveLossStateStore: deps.consecutiveLossStateStore,
+      readClosedOutcomes: async () =>
+        deps.closedTradeOutcomeReader?.() ??
+        readStrategyClosedTradeOutcomes(undefined, this.getTradingMode()),
       now: () => Date.now(),
     });
-    this.aegisStrategyIdentity = createAegisMigrationIdentity();
-    this.momentumStrategyIdentity = createMomentumRideLegacyIdentity();
     this.microBurstIdentity = createMicroBurstIdentity();
     this.positionProtection = new PositionProtectionService({
       stopCoordinator: deps.stopCoordinator,
       closeCoordinator: deps.closeCoordinator,
       exchange: deps.exchange,
       logger: deps.logger,
-      getRegimeConfig: (symbol) => this.runtimeConfig.getAegisTurboRegimeConfig(symbol),
-      getImmediateTriggerBufferPct: () =>
-        this.runtimeConfig.getAegisProfitProtectionConfig().immediate_trigger_buffer_pct,
-      logTradeEvent: (symbol, event, input) => this.logAegisTradeEvent(symbol, event, input),
+      getProtectionConfig: () => this.runtimeConfig.getProtectionConfig(),
+      getImmediateTriggerBufferPct: () => DEFAULT_IMMEDIATE_TRIGGER_BUFFER_PCT,
+      logTradeEvent: (symbol, event, input) => this.logTradeEvent(symbol, event, input),
     });
     const entryRecovery = new MicroEntryRecoveryService({
       exchange: deps.exchange,
@@ -388,12 +288,7 @@ export class TradingService {
         : undefined;
     deps.entryCoordinator?.registerPositionRecovery(async (request, order) => {
       // Startup runs before producers; periodic recovery must not overlap entry or management tasks.
-      if (
-        this.runtimeStopping ||
-        this.activeRuntimeTasks.size ||
-        this.entryInFlight ||
-        this.microBurstEntryInFlight
-      )
+      if (this.runtimeStopping || this.activeRuntimeTasks.size || this.microBurstEntryInFlight)
         return;
       return this.trackRuntimeTask(async () => {
         const reservation = this.acquireSharedEntryReservation(request.intent.symbol);
@@ -429,45 +324,24 @@ export class TradingService {
         }
       });
     });
-    this.aegisEntryContextBuilder = new AegisEntryContextBuilder({
-      logger: deps.logger,
-      now: () => Date.now(),
-      getEntryQualityConfig: (symbol) => this.runtimeConfig.getEntryQualityGateConfig(symbol),
-      getEventRiskConfig: () => this.runtimeConfig.getAegisEventRiskConfig(),
-      getGlobalState: () => this.deps.state.get(),
-      countStateOpenPositions: () => this.countStateOpenPositions(),
-      mostRecentStopLossAt: () => this.mostRecentStopLossAt(),
-      readAegisRisk: (now) => this.riskSession.strategySnapshot('AEGIS_TURBO', now),
-      stateForSymbol: (symbol) => this.stateForSymbol(symbol),
-      hasOpenPosition: (symbol) => this.deps.exchange.hasOpenPosition(symbol, 'ANY'),
-      buildEntryQualityMarketContext: (symbol) => this.buildEntryQualityMarketContext(symbol),
-      getRegimeGuardConfig: () => this.runtimeConfig.getAegisRegimeGuardConfig(),
-      getRegimeContextConfig: () => this.runtimeConfig.getAegisRegimeContextConfig(),
-      getCleanEntryConfig: () => this.runtimeConfig.getAegisCleanEntryGuardConfig(),
-      getProbeModeConfig: () => this.runtimeConfig.getAegisProbeModeConfig(),
-      getShortGateConfig: () => this.runtimeConfig.getAegisShortGateConfig(),
-      getDecisionEnforcementConfig: () => this.runtimeConfig.getAegisDecisionEnforcementConfig(),
-    });
     this.positionRecovery = new PositionRecoveryService({
       exchange: deps.exchange,
       logger: deps.logger,
       notifier: deps.notifier,
       globalState: deps.state,
       configSymbols: this.config.symbols,
-      getLiveSymbols: () => this.getLiveAegisSymbols(),
+      getLiveSymbols: () => this.getUniverseSymbols(),
       stateForSymbol: (symbol) => this.stateForSymbol(symbol),
       isEntryRecoveryPending: (symbol) =>
-        this.entryInFlight ||
         this.microBurstEntryInFlightSymbols.has(symbol) ||
         Boolean(deps.entryCoordinator?.blockedReason()),
       // Metrics exclusion does not revoke verified position ownership.
       isVerifiedBotOwnedState: (state) =>
-        (state.positionOwner === 'BOT' || state.positionOwner === 'AEGIS') &&
+        (state.positionOwner === 'BOT' || isRetiredPositionOwner(state.positionOwner)) &&
         state.tradeOrigin === 'BOT' &&
         state.ownershipStatus === 'VERIFIED',
       isLegacyBotOwnedState: (state) => this.isLegacyBotOwnedState(state),
-      requireBrackets: () =>
-        this.runtimeConfig.getAegisTurboYamlConfig()?.require_brackets !== false,
+      requireBrackets: () => this.runtimeConfig.getRiskConfig().requireBrackets,
       ensureBrackets: (symbol, side, entryPrice, leverage, position, state, overrides) =>
         this.positionProtection.ensureBrackets(
           symbol,
@@ -519,8 +393,8 @@ export class TradingService {
             !deps.stopCoordinator?.blockedReason() &&
             !deps.closeCoordinator?.blockedReason() &&
             !this.runtimeStopping &&
-            (isMicro || this.getSymbolMode(intent.symbol) === 'LIVE');
-          if (!admitted || !isMicro) return admitted;
+            isMicro;
+          if (!admitted) return false;
           if (intent.identity.strategyVersion === 'MICRO' && this.microNetLossBlockedReason())
             return false;
           if (intent.identity.strategyVersion === 'MICRO') {
@@ -631,112 +505,6 @@ export class TradingService {
       }),
       this.strategyTelemetry,
     );
-    this.aegisExecutionCoordinator = new AegisExecutionCoordinator(this.sharedStrategyExecution);
-    this.aegisProfitProtectionService = new AegisProfitProtectionService({
-      logger: deps.logger,
-      notifier: deps.notifier,
-      now: () => Date.now(),
-      getConfig: () => this.runtimeConfig.getAegisProfitProtectionConfig(),
-      getFallbackLeverage: (symbol) =>
-        this.runtimeConfig.getAegisTurboGateConfig(symbol).leverageCap,
-      getSymbolFilters: (symbol, leverage) => this.deps.exchange.getSymbolFilters(symbol, leverage),
-      roundPrice: (price, filters) => this.positionProtection.roundPrice(price, filters),
-      useClosePosition: (state) =>
-        !this.isVerifiedBotOwnedState(state) && !this.isLegacyBotOwnedState(state),
-      moveCloseStop: (input) => this.positionProtection.moveCloseStop(input),
-      logTradeEvent: (symbol, event, payload) =>
-        this.logAegisTradeEvent(symbol, event, payload as HistoryTradeEventInput),
-      formatRoe,
-    });
-    this.aegisExitManagementService = new AegisExitManagementService({
-      logger: deps.logger,
-      notifier: deps.notifier,
-      now: () => Date.now(),
-      getSignal: (symbol) => this.deps.mlService.getSignal(symbol),
-      isPredictionEnabled: () => this.isAegisEnabled(),
-      getExitEyeConfig: () => this.runtimeConfig.getAegisExitEyeConfig(),
-      getEntryThreshold: (symbol) => this.runtimeConfig.getAegisTurboGateConfig(symbol).minScore,
-      logTradeEvent: (symbol, event, payload) =>
-        this.logAegisTradeEvent(symbol, event, payload as HistoryTradeEventInput),
-      protectProfit: (input) => this.aegisProfitProtectionService.execute(input),
-      executePositionClose: (input) =>
-        this.deps.exchange.closeSideMarketSafe(
-          input.symbol,
-          input.side,
-          input.qtyAbs,
-          input.sideMode,
-          input.reason,
-        ),
-      notifyExit: (symbol, side, reason, state, exit) =>
-        this.notifyExit(symbol, side, reason, state, exit),
-      formatRoe,
-    });
-    this.momentumEntryCoordinator = new MomentumEntryCoordinator({
-      logger: deps.logger,
-      notifier: deps.notifier,
-      identity: this.momentumStrategyIdentity,
-      strategyRouter: this.momentumStrategyRouter,
-      execution: this.sharedStrategyExecution,
-      historyLogger: this.historyLogger,
-      now: () => Date.now(),
-      getConfig: () => this.runtimeConfig.getAegisMomentumRideConfig(),
-      readRuntimeCandles: (symbol, limit) =>
-        this.strategyRuntimeCoordinator.readMomentumCandles(symbol, limit),
-      readRealtimeMarket: (symbol) =>
-        this.strategyRuntimeCoordinator.readMomentumRealtimeMarket(symbol),
-      getCachedCandles: (symbol) =>
-        prepareClosedCandles(
-          this.getCachedEntryQualityCandles(symbol),
-          300_000,
-          Date.now(),
-          300_000,
-        ).candles,
-      getRestCandles: (symbol, interval, limit) =>
-        this.deps.exchange.getCandles(symbol, interval, limit),
-      isValidCandle: (candle) => this.isValidCandle(candle),
-      isFiniteNumber: (value): value is number => this.finiteNumber(value),
-      getUSDTBalance: () => this.deps.exchange.getUSDTBalance(),
-      readEntryAccountSnapshot: (walletFallback) => this.readEntryAccountSnapshot(walletFallback),
-      initializeDailyStartBalance: (balance, now) =>
-        this.riskSession.initializeDailyStartBalance(balance, now),
-      getDailyStartBalance: () => this.riskSession.snapshot().dailyStartBalance,
-      setLastDailyPnlPct: (value) => this.riskSession.setDailyPnlPct(value),
-      readClosedOutcomes: () =>
-        this.deps.closedTradeOutcomeReader?.() ??
-        readStrategyClosedTradeOutcomes(undefined, this.getTradingMode()),
-      getTradingMode: () => this.getTradingMode(),
-      getSymbolMode: (symbol) => this.getSymbolMode(symbol),
-      isLiveEnabled: () => CONFIG.AEGIS_LIVE_ENABLED === true,
-      readStrategyRisk: (now) => this.riskSession.strategySnapshot('MOMENTUM_RIDE', now),
-      timeSinceLastLossMs: (now) => this.riskSession.timeSinceLastLossMs('MOMENTUM_RIDE', now),
-      readPortfolioExposure: () => this.readAegisPortfolioExposure(),
-      getLiveSymbols: () => this.getLiveAegisSymbols(),
-      stateForSymbol: (symbol) => this.stateForSymbol(symbol),
-      hasOpenPosition: (symbol) => this.deps.exchange.hasOpenPosition(symbol, 'ANY'),
-      readLiquidityStatus: (symbol, now) =>
-        this.strategyRuntimeCoordinator.readLiquidityStatus(
-          symbol,
-          now,
-          LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
-        ) ??
-        this.detector[symbol]?.getLiquidityStressStatus(now, LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS),
-      liquidityInputVersion: LIQUIDITY_STRESS_INPUT_VERSION,
-      logTradeEvent: (symbol, event, payload) =>
-        this.logAegisTradeEvent(symbol, event, payload as HistoryTradeEventInput),
-      recordConfirmedOpen: (openedAt) => {
-        this.riskSession.recordConfirmedOpen({ strategyId: 'MOMENTUM_RIDE', openedAt });
-      },
-    });
-    const momentumRuntimeConfig = this.runtimeConfig.getAegisMomentumRideConfig();
-    const momentumRuntimeMode =
-      momentumRuntimeConfig.enabled !== true || momentumRuntimeConfig.mode === 'OFF'
-        ? 'OFF'
-        : momentumRuntimeConfig.mode === 'ENFORCE'
-          ? 'LIVE'
-          : 'SHADOW';
-    this.momentumStrategyRouter.register(
-      new MomentumRideStrategy(this.momentumStrategyIdentity, momentumRuntimeMode),
-    );
     const mbConfig = this.runtimeConfig.getMicroBurstConfig();
     this.microBurstStrategyRouter.register(
       new MicroBurstStrategy(
@@ -762,8 +530,6 @@ export class TradingService {
       exchange: deps.exchange,
       logger: deps.logger,
       clock: { now: () => Date.now() },
-      aegisIdentity: this.aegisStrategyIdentity,
-      momentumStrategyRouter: this.momentumStrategyRouter,
       microBurstStrategyRouter: this.microBurstStrategyRouter,
       decisionSink: this.decisionEvidenceSink,
       marketSnapshotSink: this.marketSnapshotEvidenceSink,
@@ -777,93 +543,16 @@ export class TradingService {
           }
         : undefined,
     });
-    const thisService = this;
-    this.aegisEntryWorkflow = new AegisEntryWorkflow({
-      exchange: deps.exchange,
-      logger: deps.logger,
-      notifier: deps.notifier,
-      configManager: deps.configManager,
-      canExecuteLive: (symbol) => this.canExecuteLive(symbol),
-      getSymbolMode: (symbol) => this.getSymbolMode(symbol),
-      getTradingMode: () => this.getTradingMode(),
-      getAegisTurboYamlConfig: () => this.runtimeConfig.getAegisTurboYamlConfig(),
-      stateForSymbol: (symbol) => this.stateForSymbol(symbol),
-      getAegisPositionFractionOverride: (symbol, side) =>
-        this.runtimeConfig.getAegisPositionFractionOverride(symbol, side),
-      logAegisTradeEvent: (symbol, event, input) => this.logAegisTradeEvent(symbol, event, input),
-      buildAegisEntryContext: (input) => this.aegisEntryContextBuilder.build(input),
-      getAegisEntryPolicyConfig: () => this.runtimeConfig.getAegisEntryPolicyConfig(),
-      extractPhaseOTurboMetadata: (signal, side) => this.extractPhaseOTurboMetadata(signal, side),
-      isPhaseOShortLiveSignal: (signal, side) => this.isPhaseOShortLiveSignal(signal, side),
-      withPhaseOShortGuardModes: (policy) => this.withPhaseOShortGuardModes(policy),
-      getAegisPhaseOShortLiveConfig: () => this.runtimeConfig.getAegisPhaseOShortLiveConfig(),
-      getPhaseOShortTradesToday: () => this.riskSession.snapshot().phaseOShortTradesToday,
-      logAegisTurboSignal: (symbol, signal, extras) =>
-        this.logAegisTurboSignal(symbol, signal, extras),
-      shouldLogError: (symbol, key, intervalMs) => this.shouldLogError(symbol, key, intervalMs),
-      aegisEntryCoordinator: this.aegisEntryCoordinator,
-      strategyRuntimeCoordinator: this.strategyRuntimeCoordinator,
-      finiteNumber: (value): value is number => this.finiteNumber(value),
-      logEntryIntelligenceDispositionShadow: (...args) =>
-        (this.logEntryIntelligenceDispositionShadow as any)(...args),
-      logEntryQualityGateDecision: (...args) => (this.logEntryQualityGateDecision as any)(...args),
-      logAegisEventRiskDecision: (...args) => (this.logAegisEventRiskDecision as any)(...args),
-      logAegisDecisionEnforcementDenied: (...args) =>
-        (this.logAegisDecisionEnforcementDenied as any)(...args),
-      notifyDecisionEnforcementDenied: (symbol, decision) =>
-        this.aegisEntryNotificationService.notifyDecisionEnforcementDenied(symbol, decision),
-      logAegisProbeModeDecision: (...args) => (this.logAegisProbeModeDecision as any)(...args),
-      logAegisCleanEntryGuardDecision: (...args) =>
-        (this.logAegisCleanEntryGuardDecision as any)(...args),
-      notifyProbeModeAllowed: (symbol, side, decision) =>
-        this.aegisEntryNotificationService.notifyProbeModeAllowed(symbol, side, decision),
-      getEntryQualityGateConfig: (symbol) => this.runtimeConfig.getEntryQualityGateConfig(symbol),
-      readEntryAccountSnapshot: (walletFallback) => this.readEntryAccountSnapshot(walletFallback),
-      roundQuantity: (quantity, filters) =>
-        this.positionProtection.roundQuantity(quantity, filters),
-      getAegisPortfolioRiskConfig: () => this.runtimeConfig.getAegisPortfolioRiskConfig(),
-      readAegisPortfolioExposure: () => this.readAegisPortfolioExposure(),
-      notifyError: (symbol, title, error) => this.notifyError(symbol, title, error),
-      strategyIdentity: (strategy) => this.strategyIdentity(strategy),
-      aegisExecutionCoordinator: this.aegisExecutionCoordinator,
-      getAegisTurboRegimeConfig: (symbol) => this.runtimeConfig.getAegisTurboRegimeConfig(symbol),
-      getAegisGuardianConfig: (symbol, regimeConfig) =>
-        this.runtimeConfig.getAegisGuardianConfig(symbol, regimeConfig),
-      recordProbeModeEntry: (openedAtMs, tradeId) => this.recordProbeModeEntry(openedAtMs, tradeId),
-      historyLogger: this.historyLogger,
-      logAegisAccountSnapshot: (input) => this.logAegisAccountSnapshot(input),
-      recordConfirmedOpen: (strategyId, openedAt, phaseOShortLive) =>
-        this.riskSession.recordConfirmedOpen({ strategyId, openedAt, phaseOShortLive }),
-      buildAegisEntryMessage: (input) => this.buildAegisEntryMessage(input),
-      formatScore,
-      get lastEntryBalance() {
-        return thisService.lastEntryBalance;
-      },
-      set lastEntryBalance(value) {
-        thisService.lastEntryBalance = value;
-      },
-      get peakBalance() {
-        return thisService.peakBalance;
-      },
-      set peakBalance(value) {
-        thisService.peakBalance = value;
-      },
-    });
-
     this.positionLifecycleCore = new StrategyPositionLifecycleCore({
       exchange: deps.exchange,
       logger: deps.logger,
       notifier: deps.notifier,
-      defaultLeverage: (symbol) => this.runtimeConfig.getAegisTurboGateConfig(symbol).leverageCap,
-      requireBrackets: (policy) =>
-        policy.strategyId === 'AEGIS_TURBO'
-          ? this.runtimeConfig.getAegisTurboYamlConfig()?.require_brackets !== false
-          : policy.strategyId === 'MOMENTUM_RIDE'
-            ? this.runtimeConfig.getAegisMomentumRideConfig().safetyCaps.requireBrackets
-            : true,
-      getRegimeConfig: (symbol) => this.runtimeConfig.getAegisTurboRegimeConfig(symbol),
-      getGuardianConfig: (symbol, regimeConfig) =>
-        this.runtimeConfig.getAegisGuardianConfig(symbol, regimeConfig),
+      defaultLeverage: () => this.runtimeConfig.getProtectionConfig().leverage,
+      // External and legacy positions always keep brackets; micro owns its own stop policy.
+      requireBrackets: () => true,
+      getProtectionConfig: () => this.runtimeConfig.getProtectionConfig(),
+      getGuardianConfig: (_symbol, protectionConfig) =>
+        this.runtimeConfig.getGuardianConfig(protectionConfig),
       isVerifiedBotOwnedState: (state) => this.isVerifiedBotOwnedState(state),
       isLegacyBotOwnedState: (state) => this.isLegacyBotOwnedState(state),
       consecutiveLosses: () => this.riskSession.snapshot().consecutiveLosses,
@@ -878,7 +567,7 @@ export class TradingService {
       notifyExit: (symbol, side, reason, state, exit) =>
         this.notifyExit(symbol, side, reason, state, exit),
       logTradeEvent: async (strategyId, symbol, event, input) => {
-        await this.logAegisTradeEvent(symbol, event, input);
+        await this.logTradeEvent(symbol, event, input);
         const state = this.stateForSymbol(symbol).get();
         const upper = event.toUpperCase();
         const eventType =
@@ -927,14 +616,6 @@ export class TradingService {
         ),
       reconcilePositionSize: (input) => this.positionProtection.reconcilePositionSize(input),
     });
-    const aegisLifecycle = this.positionLifecycleCore.createAegisLifecycle(
-      strategyLifecyclePolicy('AEGIS_TURBO'),
-      (input) => this.aegisExitManagementService.evaluate(input),
-    );
-    this.positionManagerRouter.register(new AegisPositionManager(aegisLifecycle));
-    this.positionManagerRouter.register(
-      new MomentumRidePositionManager(this.positionLifecycleCore),
-    );
     this.positionManagerRouter.register(
       new MicroBurstPositionManager(
         this.positionLifecycleCore,
@@ -1174,66 +855,8 @@ export class TradingService {
     return this.config.tradingMode || CONFIG.TRADING_MODE;
   }
 
-  private extractPhaseOTurboMetadata(
-    signalOrPrediction: unknown,
-    fallbackSide?: Side,
-  ): AegisPhaseOMetadata | null {
-    return extractAegisPhaseOMetadata(signalOrPrediction, fallbackSide);
-  }
-
-  private isPhaseOShortLiveSignal(signal: AegisTradingSignal, side: Side): boolean {
-    const phaseOConfig = this.runtimeConfig.getAegisPhaseOShortLiveConfig() as any;
-    const metadata = this.extractPhaseOTurboMetadata(signal, side);
-    const symbol = this.normalizeSymbol(signal.symbol);
-    if (symbol === 'LINKUSDT' || metadata?.avoidOnly === true) {
-      this.deps.logger.info('phase_o_link_avoid_only_no_entry', {
-        symbol,
-        side,
-        phase_o_short_detected: metadata?.isPhaseO === true,
-        phase_o_metadata_source_path: metadata?.sourcePath,
-        link_avoid_only: true,
-      });
-      return false;
-    }
-    return (
-      phaseOConfig?.enabled === true &&
-      phaseOConfig?.allow_orders !== false &&
-      side === 'SHORT' &&
-      metadata?.isPhaseO === true &&
-      metadata.side === 'SHORT' &&
-      metadata.entryEnabled !== false
-    );
-  }
-
-  private withPhaseOShortGuardModes(
-    policy: AegisEntryPolicyRuntimeConfig,
-  ): AegisEntryPolicyRuntimeConfig {
-    return {
-      ...policy,
-      guards: {
-        ...policy.guards,
-        clean_entry: { ...policy.guards.clean_entry, enabled: true, mode: 'SHADOW' },
-        event_risk: { ...policy.guards.event_risk, enabled: true, mode: 'SHADOW' },
-        entry_quality: { ...policy.guards.entry_quality, enabled: true, mode: 'SHADOW' },
-        decision_brain: { ...policy.guards.decision_brain, enabled: true, mode: 'SHADOW' },
-        regime: { ...policy.guards.regime, enabled: true, mode: 'SHADOW' },
-        probe_mode: { ...policy.guards.probe_mode, enabled: true, mode: 'SHADOW' },
-        short_gate: { ...policy.guards.short_gate, enabled: true, mode: 'SHADOW' },
-        long_risk_shadow: { ...policy.guards.long_risk_shadow, enabled: true, mode: 'SHADOW' },
-      },
-    };
-  }
-
-  private getSymbolMode(symbol: string): AegisSymbolMode {
-    return this.runtimeConfig.getSymbolMode(symbol);
-  }
-
-  private getLiveAegisSymbols(): string[] {
-    return this.runtimeConfig.getLiveAegisSymbols(this.config.symbols);
-  }
-
-  private canExecuteLive(symbol: string): boolean {
-    return this.runtimeConfig.canExecuteLive(symbol, this.getTradingMode());
+  private getUniverseSymbols(): string[] {
+    return this.runtimeConfig.getUniverseSymbols(this.config.symbols);
   }
 
   private normalizeSymbol(symbol: string): string {
@@ -1248,7 +871,7 @@ export class TradingService {
 
   private isVerifiedBotOwnedState(state: BotState): boolean {
     return (
-      (state.positionOwner === 'BOT' || state.positionOwner === 'AEGIS') &&
+      (state.positionOwner === 'BOT' || isRetiredPositionOwner(state.positionOwner)) &&
       state.tradeOrigin === 'BOT' &&
       state.ownershipStatus === 'VERIFIED' &&
       state.eligibleForBotMetrics === true
@@ -1259,8 +882,7 @@ export class TradingService {
     return (
       !this.isVerifiedBotOwnedState(state) &&
       state.mode !== 'IDLE' &&
-      typeof state.lastTradeId === 'string' &&
-      state.lastTradeId.startsWith('AEGIS-TURBO-')
+      isRetiredStrategyTradeId(state.lastTradeId)
     );
   }
 
@@ -1275,7 +897,7 @@ export class TradingService {
     return scoped;
   }
 
-  getAegisRuntimeSnapshot(): AegisRuntimeSnapshot {
+  getRuntimeSnapshot(): RuntimeSnapshot {
     const riskSession = this.riskSession.snapshot();
     const liquidityStressBySymbol: Record<string, number> = {};
     const liquidityStressStatusBySymbol: Record<string, 'NO_DATA' | 'FRESH' | 'STALE'> = {};
@@ -1284,17 +906,21 @@ export class TradingService {
       string,
       typeof LIQUIDITY_STRESS_INPUT_VERSION
     > = {};
-    for (const symbol of Object.keys(this.detector)) {
-      const status = this.detector[symbol]?.getLiquidityStressStatus(
-        Date.now(),
+    const now = Date.now();
+    for (const symbol of this.config.symbols) {
+      const status = this.strategyRuntimeCoordinator.readLiquidityStatus(
+        symbol,
+        now,
         LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
       );
-      liquidityStressBySymbol[symbol] = status?.stress ?? 0;
-      liquidityStressStatusBySymbol[symbol] = status?.status ?? 'NO_DATA';
-      liquidityStressAgeMsBySymbol[symbol] = status?.receiveAgeMs;
+      if (!status) continue;
+      liquidityStressBySymbol[symbol] = status.stress;
+      liquidityStressStatusBySymbol[symbol] = status.status;
+      liquidityStressAgeMsBySymbol[symbol] = status.receiveAgeMs;
       liquidityStressInputVersionBySymbol[symbol] =
-        status?.inputVersion ?? LIQUIDITY_STRESS_INPUT_VERSION;
+        status.inputVersion ?? LIQUIDITY_STRESS_INPUT_VERSION;
     }
+    const micro = this.runtimeConfig.getMicroBurstConfig();
     return {
       tradingMode: this.getTradingMode(),
       isRunning: this.isRunning,
@@ -1312,6 +938,7 @@ export class TradingService {
       liquidityStressAgeMsBySymbol,
       liquidityStressInputVersionBySymbol,
       microBurstReadiness: this.strategyRuntimeCoordinator.getMicroBurstReadiness(),
+      microBurst: { enabled: micro.enabled, mode: micro.mode },
     };
   }
 
@@ -1386,15 +1013,10 @@ export class TradingService {
     await this.deps.stopCoordinator?.reconcileClosed((symbol) => this.stateForSymbol(symbol));
     if (this.runtimeStopping) return;
     this.markRuntimeProgress('STARTING', 'EXCHANGE_BOOTSTRAP');
-    const { logger, notifier, mlService, configManager, exchange } = this.deps;
+    const { logger, notifier, exchange } = this.deps;
     const identity = readStartupIdentity();
     logger.info('runtime_boot', { ...identity });
-    const manager = configManager as any;
-    if (typeof manager.validateSingleLiveAegisSymbol === 'function') {
-      manager.validateSingleLiveAegisSymbol();
-    }
     const tradingMode = this.getTradingMode();
-    const isTurbo = tradingMode === 'AEGIS_TURBO_MICRO_LIVE';
     let startupWalletBalance: number | null = null;
     try {
       startupWalletBalance = await exchange.getUSDTBalance();
@@ -1404,51 +1026,21 @@ export class TradingService {
     const startupAccount = await this.readEntryAccountSnapshot(startupWalletBalance ?? undefined);
     await this.riskSession.restore();
 
-    if (this.isAegisEnabled())
-      logger.info(isTurbo ? '⚡ AEGIS TURBO MICRO-LIVE MODE' : '🛡️ AEGIS SHADOW MODE', {
-        initial: INITIAL_BALANCE,
-        walletBalance: startupWalletBalance,
-        mode: tradingMode,
-        liveEnabled: CONFIG.AEGIS_LIVE_ENABLED,
-        yamlLiveEnabled: this.runtimeConfig.getAegisTurboYamlConfig()?.live_enabled === true,
-      });
-
-    const liveSymbols = this.getLiveAegisSymbols();
-    const startupSymbols = liveSymbols.length > 0 ? liveSymbols : this.config.symbols;
+    const startupSymbols = this.getUniverseSymbols();
     const firstSymbol = startupSymbols[0] ?? this.config.symbols[0];
-    const gateConfig = this.runtimeConfig.getAegisTurboGateConfig(firstSymbol);
-    const regimeConfig = this.runtimeConfig.getAegisTurboRegimeConfig(firstSymbol);
-    const momentumRideConfig = this.runtimeConfig.getAegisMomentumRideConfig();
-    const probeModeConfig = this.runtimeConfig.getAegisProbeModeConfig();
-    const entryThreshold = gateConfig.minScore;
-    const maxHoldMs =
-      (gateConfig as any).maxHoldMs ?? regimeConfig?.maxHoldMs ?? DEFAULT_AEGIS_MAX_HOLD_MS;
-    const trailingActivation =
-      (gateConfig as any).trailingActivationRoe ?? regimeConfig?.trailingActivationRoe ?? 0.15;
-    const trailingCallback =
-      (gateConfig as any).trailingCallbackRoe ?? regimeConfig?.trailingCallbackRoe ?? 0.08;
-
-    for (let i = 0; this.isAegisEnabled() && i < 5; i++) {
-      try {
-        await mlService.getSignal(firstSymbol);
-        break;
-      } catch (e) {
-        logger.info(`Waiting for Aegis API (${i + 1}/5)`);
-        await this.sleep(3000);
-      }
-    }
+    const protection = this.runtimeConfig.getProtectionConfig();
+    const risk = this.runtimeConfig.getRiskConfig();
+    const guardian = this.runtimeConfig.getGuardianConfig(protection);
 
     await this.positionRecovery.migrateLegacyGlobalStateToFirstLiveSymbol();
     await this.positionRecovery.attachOpenExchangePositionsToSymbolState();
 
-    const startupPositions: AegisPositionMessageInput[] = [];
-    for (const symbol of liveSymbols) {
+    const startupPositions: PositionMessageInput[] = [];
+    for (const symbol of startupSymbols) {
       const symbolState = this.stateForSymbol(symbol).get();
       if (symbolState.mode === 'IDLE') continue;
 
       const side = symbolState.lastSide as Side;
-      const symbolGateConfig = this.runtimeConfig.getAegisTurboGateConfig(symbol);
-      const symbolRegimeConfig = this.runtimeConfig.getAegisTurboRegimeConfig(symbol);
       const markPrice = await exchange.getMarkPrice(symbol);
       const position = await exchange.readActivePosition(symbol, side);
       const entryPrice = symbolState.lastEntryPrice || position?.entryPrice || markPrice;
@@ -1456,7 +1048,7 @@ export class TradingService {
         position?.leverage ||
         symbolState.lastActualLeverage ||
         symbolState.lastLeverage ||
-        symbolGateConfig.leverageCap;
+        protection.leverage;
       const qtyAbs = position?.qtyAbs || symbolState.lastEntryQty || 0;
       const marginUsed =
         position?.isolatedMargin ||
@@ -1477,13 +1069,13 @@ export class TradingService {
       const ownedOpenOrders = openOrders.filter((order) => order.owner === 'BOT');
       const tpOrder = ownedOpenOrders.find((order) => order.type.includes('TAKE_PROFIT'));
       const slOrder = ownedOpenOrders.find((order) => order.type.includes('STOP'));
-      const stopRoe = symbolState.lastStopRoe ?? symbolRegimeConfig?.hardStopRoe ?? -0.15;
-      const takeProfitRoe = symbolState.lastTakeProfitRoe ?? symbolRegimeConfig?.tpRoe ?? 0.25;
+      const stopRoe = symbolState.lastStopRoe ?? protection.hardStopRoe ?? -0.15;
+      const takeProfitRoe = symbolState.lastTakeProfitRoe ?? protection.tpRoe ?? 0.25;
 
       startupPositions.push({
         symbol,
         side,
-        strategy: (symbolState as any).lastStrategy,
+        strategy: symbolState.lastStrategy,
         size: qtyAbs,
         margin: marginUsed,
         leverage,
@@ -1495,7 +1087,7 @@ export class TradingService {
         tpRoe: takeProfitRoe,
         slRoe: stopRoe,
       });
-      await this.logAegisAccountSnapshot({
+      await this.logAccountSnapshot({
         symbol,
         walletBalance: startupAccount.walletBalance ?? startupWalletBalance ?? undefined,
         availableBalance: startupAccount.availableBalance,
@@ -1516,7 +1108,7 @@ export class TradingService {
     }
 
     if (startupPositions.length === 0) {
-      await this.logAegisAccountSnapshot({
+      await this.logAccountSnapshot({
         symbol: firstSymbol,
         walletBalance: startupAccount.walletBalance ?? startupWalletBalance ?? undefined,
         availableBalance: startupAccount.availableBalance,
@@ -1525,30 +1117,14 @@ export class TradingService {
       });
     }
 
-    const momentumExamples = Object.entries(momentumRideConfig.symbols ?? {}).flatMap(
-      ([symbol, symbolConfig]) => {
-        const config = symbolConfig as any;
-        const examples: Array<{ symbol: string; side: Side; positionFraction?: number }> = [];
-        if (config.long?.enabled) {
-          examples.push({ symbol, side: 'LONG', positionFraction: config.long.positionFraction });
-        }
-        if (config.short?.enabled) {
-          examples.push({ symbol, side: 'SHORT', positionFraction: config.short.positionFraction });
-        }
-        return examples;
-      },
-    );
-
-    const startupMsg = formatAegisStartupMessage({
+    const startupMsg = formatStartupMessage({
       identity,
       microBurst: this.runtimeConfig.getMicroBurstConfig(),
       mode: {
         tradingMode,
-        liveEnabled:
-          CONFIG.AEGIS_LIVE_ENABLED === true &&
-          this.runtimeConfig.getAegisTurboYamlConfig()?.live_enabled === true,
-        strategy: 'AEGIS_TURBO+MOMENTUM_RIDE',
-        shortsEnabled: gateConfig.allowShort === true,
+        liveEnabled: this.runtimeConfig.getMicroBurstConfig().mode === 'LIVE',
+        strategy: 'MICRO_BURST',
+        shortsEnabled: true,
         activeSymbols: startupSymbols,
       },
       account: {
@@ -1557,58 +1133,16 @@ export class TradingService {
         availableBalance: startupAccount.availableBalance,
       },
       config: {
-        leverage: gateConfig.leverageCap,
-        entryThreshold: Number(entryThreshold),
-        maxHoldHours: Number(maxHoldMs) / 3600000,
-        trailingEnabled: trailingActivation > 0,
-        trailingActivationRoe: trailingActivation,
-        trailingCallbackRoe: trailingCallback,
-        stopRoe: gateConfig.stopRoe,
-        takeProfitRoe: gateConfig.takeProfitRoe,
-        maxTradesPerDay: gateConfig.maxTradesPerDay,
-        dailyLossStopPct: gateConfig.dailyLossStopPct,
-        maxConsecutiveLosses: gateConfig.maxConsecutiveLosses,
-        requireBrackets: gateConfig.requireBrackets,
-      },
-      aegisTurbo: {
-        enabled: this.isAegisEnabled(),
-        mode:
-          CONFIG.AEGIS_LIVE_ENABLED === true &&
-          this.runtimeConfig.getAegisTurboYamlConfig()?.live_enabled === true
-            ? 'LIVE'
-            : 'SHADOW',
-        fallbackEnabled: true,
-        leverage: gateConfig.leverageCap,
-        entryThreshold: Number(entryThreshold),
-        trailingActivationRoe: trailingActivation,
-        trailingCallbackRoe: trailingCallback,
-        stopRoe: gateConfig.stopRoe,
-        takeProfitRoe: gateConfig.takeProfitRoe,
-        requireBrackets: gateConfig.requireBrackets,
-      },
-      momentumRide: {
-        enabled: momentumRideConfig.enabled,
-        mode: momentumRideConfig.enabled ? momentumRideConfig.mode : 'OFF',
-        researchMode: momentumRideConfig.researchMode,
-        maxPositionFraction: momentumRideConfig.safetyCaps.maxPositionFraction,
-        maxOpenMomentumPositions: momentumRideConfig.safetyCaps.maxOpenMomentumPositions,
-        maxMomentumTradesPerDay: momentumRideConfig.safetyCaps.maxMomentumTradesPerDay,
-        maxConsecutiveMomentumLosses: momentumRideConfig.safetyCaps.maxConsecutiveMomentumLosses,
-        cooldownAfterLossMinutes: momentumRideConfig.safetyCaps.cooldownAfterLossMinutes,
-        requireAegisDirectionConfirmation: momentumRideConfig.requireAegisDirectionConfirmation,
-        requireBtcEthNotContradicting: momentumRideConfig.requireBtcEthNotContradicting,
-        examples: momentumExamples,
-      },
-      regimeEngineV2: {
-        metadataEnabled: momentumRideConfig.regimeFilter.recordMetadata,
-        useAsGate: momentumRideConfig.regimeFilter.useAsGate,
-        ignoreForEntry: momentumRideConfig.regimeFilter.ignoreForEntry,
-      },
-      probeMode: {
-        enabled: probeModeConfig.enabled,
-        mode: probeModeConfig.enabled ? probeModeConfig.mode : 'OFF',
-        maxOpenProbePositions: probeModeConfig.max_open_probe_positions,
-        maxProbeEntriesPerHour: probeModeConfig.max_probe_entries_per_hour,
+        leverage: protection.leverage,
+        maxHoldHours: Number(protection.maxHoldMs ?? 0) / 3600000,
+        trailingEnabled: (guardian.trailingActivationRoe ?? 0) > 0,
+        trailingActivationRoe: guardian.trailingActivationRoe,
+        trailingCallbackRoe: guardian.trailingCallbackRoe,
+        stopRoe: protection.hardStopRoe,
+        takeProfitRoe: protection.tpRoe,
+        maxTradesPerDay: risk.maxTradesPerDay,
+        dailyLossStopPct: risk.dailyLossStopPct,
+        requireBrackets: risk.requireBrackets,
       },
       activePositions: startupPositions,
     });
@@ -1619,32 +1153,8 @@ export class TradingService {
         logger.error('startup_telegram_notification_failed', { error: String(error) });
       });
     for (const symbol of this.config.symbols) {
-      // Existing-position protection needs candles even when entry producers are disabled.
-      if (!this.strategyRuntimeCoordinator.hasAegisRealtimeMarketState()) {
-        this.deps.exchange.subscribeToCandles(symbol);
-      }
-      if (!this.isAegisEnabled()) continue;
-      this.detector[symbol] =
-        this.strategyRuntimeCoordinator.aegisDetectorFor(symbol) ??
-        new LiquidityVoidDetector(this.deps.logger);
-      if (
-        !this.strategyRuntimeCoordinator.hasAegisRealtimeMarketState() &&
-        this.deps.exchange.subscribeToPartialDepth
-      ) {
-        this.deps.exchange.subscribeToPartialDepth(symbol, 20, '100ms', (depth: any) => {
-          if (!depth?.bids || !depth?.asks) return;
-          const mapper = (arr: any[]) =>
-            arr.map((row) =>
-              Array.isArray(row)
-                ? { price: Number(row[0]), qty: Number(row[1]) }
-                : { price: Number(row.price), qty: Number(row.quantity) },
-            );
-          this.detector[symbol].processDepthUpdate({
-            bidDepth: mapper(depth.bids),
-            askDepth: mapper(depth.asks),
-          });
-        });
-      }
+      // Existing-position protection needs candles even without entry producers.
+      this.deps.exchange.subscribeToCandles(symbol);
     }
 
     if (this.runtimeStopping) return;
@@ -1676,11 +1186,8 @@ export class TradingService {
       ),
       ledgerBlockedReason: this.microNetLossBlockedReason() ?? null,
       pendingSafety: this.hasPendingMicroSafety(),
-      aegisEnabled: this.isAegisEnabled(),
     });
     await this.strategyRuntimeCoordinator.start({
-      aegisEnabled: this.isAegisEnabled(),
-      momentumEnabled: momentumRideConfig.enabled && momentumRideConfig.mode !== 'OFF',
       symbols: startupSymbols,
       microBurstConfig: mbConfig,
       loadMicroBurstProvenance:
@@ -1695,7 +1202,6 @@ export class TradingService {
 
     this.hardWatchdogTimer = setInterval(() => {
       this.microAdmissionDiagnostics.heartbeat();
-      this.momentumEntryCoordinator.heartbeat();
       void this.deps.entryCoordinator?.reconcile();
       void this.deps.closeCoordinator?.reconcile(
         (symbol) => this.stateForSymbol(symbol),
@@ -1728,7 +1234,7 @@ export class TradingService {
         this.acceptingEntries = false;
         this.runtimeStopping = true;
         if (this.hardWatchdogTimer) clearInterval(this.hardWatchdogTimer);
-        this.deps.logger.info('Aegis bot stopped');
+        this.deps.logger.info('trading_runtime_stopped');
       },
       stopProducers: async () => {
         // Initialization may still be adopting/protecting positions or starting a producer.
@@ -1847,41 +1353,15 @@ export class TradingService {
     this.lastAlivePulseMs = Date.now();
     const symbolState = this.stateForSymbol(symbol);
     const botState = symbolState.get();
-    const symbolMode = this.getSymbolMode(symbol);
 
     try {
-      // Entry mode never disables protection of an already managed position.
-      if (
-        botState.mode !== 'IDLE' &&
-        symbolMode !== 'LIVE' &&
-        (typeof this.deps.state.forSymbol === 'function' || this.config.symbols.length === 1)
-      ) {
-        await this.managePositionByOwner(symbol, botState, symbolState);
-        return;
-      }
-      if (symbolMode === 'OFF') {
-        return;
-      }
-
-      if (symbolMode !== 'LIVE') {
-        await this.scanShadowOnly(symbol);
-        return;
-      }
-
+      // Micro-burst entries are produced by its own runtime; the loop only
+      // supervises open positions and adopts manual/external exchange positions.
       if (botState.mode !== 'IDLE') {
         await this.managePositionByOwner(symbol, botState, symbolState);
-        if (symbolState.get().mode === 'IDLE') {
-          const adopted = await this.positionRecovery.tryAdoptManualPositionRuntime(symbol);
-          if (!adopted) {
-            await this.lookForEntryWithLock(symbol);
-          }
-        }
-      } else {
-        const adopted = await this.positionRecovery.tryAdoptManualPositionRuntime(symbol);
-        if (!adopted) {
-          await this.lookForEntryWithLock(symbol);
-        }
+        if (symbolState.get().mode !== 'IDLE') return;
       }
+      await this.positionRecovery.tryAdoptManualPositionRuntime(symbol);
     } catch (error) {
       this.deps.logger.warn('Process error', { symbol, error: String(error) });
     }
@@ -2026,11 +1506,7 @@ export class TradingService {
       return false;
     }
 
-    if (
-      this.entryInFlight ||
-      this.microBurstEntryInFlight ||
-      this.microBurstEntryInFlightSymbols.has(request.symbol)
-    ) {
+    if (this.microBurstEntryInFlight || this.microBurstEntryInFlightSymbols.has(request.symbol)) {
       this.recordMicroAdmissionDenied({
         symbol: request.symbol,
         side: request.side,
@@ -2052,7 +1528,6 @@ export class TradingService {
       return false;
     }
     this.microBurstEntryInFlight = true;
-    this.entryInFlight = true;
     this.microBurstEntryInFlightSymbols.add(request.symbol);
     try {
       const symbolState = this.stateForSymbol(request.symbol);
@@ -2106,33 +1581,27 @@ export class TradingService {
           : undefined;
       this.riskSession.setDailyPnlPct(dailyPnlPct);
       const risk = this.riskSession.strategySnapshot('MICRO_BURST', request.requestedAt);
-      const gateConfig = this.runtimeConfig.getAegisTurboGateConfig(request.symbol);
-      const liquidityNow = Date.now();
-      const liquidity =
-        this.strategyRuntimeCoordinator.readLiquidityStatus(
-          request.symbol,
-          liquidityNow,
-          LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
-        ) ??
-        this.detector[request.symbol]?.getLiquidityStressStatus(
-          liquidityNow,
-          LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
-        );
+      const riskConfig = this.runtimeConfig.getRiskConfig();
+      const liquidity = this.strategyRuntimeCoordinator.readLiquidityStatus(
+        request.symbol,
+        Date.now(),
+        LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
+      );
       const safety = evaluateSharedEntrySafety({
         hasOpenPosition: symbolState.get().mode !== 'IDLE' || hasOpenPosition,
         tradesToday: risk.tradesToday,
-        maxTradesPerDay: gateConfig.maxTradesPerDay,
+        maxTradesPerDay: riskConfig.maxTradesPerDay,
         consecutiveLosses: this.deps.microNetLossLedger!.snapshot().consecutiveLosses,
         maxConsecutiveLosses: contextualPolicy.risk.maxConsecutiveNetLosses,
         timeSinceLastExitMs: this.riskSession.timeSinceLastExitMs(
           'MICRO_BURST',
           request.requestedAt,
         ),
-        minCooldownMs: gateConfig.minCooldownMs,
+        minCooldownMs: riskConfig.minCooldownMs,
         liquidityStress: liquidity?.stress ?? Number.POSITIVE_INFINITY,
-        maxLiquidityStress: gateConfig.maxLiquidityStress,
+        maxLiquidityStress: riskConfig.maxLiquidityStress,
         dailyPnlPct,
-        dailyLossStopPct: gateConfig.dailyLossStopPct,
+        dailyLossStopPct: riskConfig.dailyLossStopPct,
       });
       if (liquidity?.status !== 'FRESH' || !safety.allowed) {
         this.recordMicroAdmissionDenied({
@@ -2141,39 +1610,6 @@ export class TradingService {
           reason: liquidity?.status !== 'FRESH' ? 'LIQUIDITY_DATA_NOT_FRESH' : safety.reason,
           decisionId: this.microDecisionId(request),
           admissionElapsedMs: Date.now() - request.requestedAt,
-        });
-        return false;
-      }
-
-      const availableBalance = Math.max(
-        0,
-        Math.min(walletBalance, account.availableBalance ?? walletBalance),
-      );
-      const estimatedMargin = availableBalance * request.positionFraction;
-      const exposure = await this.readAegisPortfolioExposure();
-      const portfolio = AegisPortfolioRiskGuard.evaluate({
-        symbol: request.symbol,
-        side: request.side,
-        currentOpenPositions: exposure.openPositions,
-        currentLongPositions: exposure.longPositions,
-        currentShortPositions: exposure.shortPositions,
-        walletBalance: account.walletBalance,
-        equityTotal: account.equityTotal,
-        currentMarginUsed: exposure.marginUsed,
-        currentNotional: exposure.notional,
-        newTradeEstimatedMargin: estimatedMargin,
-        newTradeEstimatedNotional:
-          estimatedMargin * Math.min(request.leverage, contextualPolicy.config.maxLeverageHardCap),
-        config: this.runtimeConfig.getAegisPortfolioRiskConfig(),
-      });
-      if (!portfolio.allowed) {
-        this.recordMicroAdmissionDenied({
-          symbol: request.symbol,
-          side: request.side,
-          reason: portfolio.reason,
-          decisionId: this.microDecisionId(request),
-          admissionElapsedMs: Date.now() - request.requestedAt,
-          ...portfolio.metadata,
         });
         return false;
       }
@@ -2412,7 +1848,7 @@ export class TradingService {
         openedAt: execution.openedAt,
       });
       await this.historyLogger.logTradeOpen({
-        ...VERIFIED_AEGIS_TRADE_OWNERSHIP,
+        ...VERIFIED_BOT_TRADE_OWNERSHIP,
         trade_id: tradeId,
         portfolio_session_id: getPortfolioSessionId(),
         symbol: request.symbol,
@@ -2458,7 +1894,6 @@ export class TradingService {
       reservation.release();
       this.microBurstEntryInFlightSymbols.delete(request.symbol);
       this.microBurstEntryInFlight = false;
-      this.entryInFlight = false;
     }
   }
 
@@ -2815,28 +2250,6 @@ export class TradingService {
     });
   }
 
-  private async lookForEntryWithLock(symbol: string): Promise<void> {
-    if (this.acceptingEntries === false) return;
-    return this.trackRuntimeTask(() => this.lookForEntryWithLockTask(symbol));
-  }
-
-  private async lookForEntryWithLockTask(symbol: string): Promise<void> {
-    if (this.acceptingEntries === false) return;
-    if (this.hasPendingMicroSafety()) return;
-    if (this.entryInFlight || this.entryInFlightSymbols.has(symbol)) return;
-    const reservation = this.acquireSharedEntryReservation(symbol);
-    if (!reservation.acquired) return;
-    this.entryInFlight = true;
-    this.entryInFlightSymbols.add(symbol);
-    try {
-      await this.lookForEntry(symbol);
-    } finally {
-      reservation.release();
-      this.entryInFlightSymbols.delete(symbol);
-      this.entryInFlight = false;
-    }
-  }
-
   private acquireSharedEntryReservation(symbol: string): SharedEntryReservationResult {
     if (!this.sharedEntryReservation) return { acquired: true, symbol, release: () => undefined };
     return this.sharedEntryReservation.tryAcquire(symbol);
@@ -2863,10 +2276,9 @@ export class TradingService {
 
   private strategyIdentityForState(botState: BotState): StrategyIdentity | null {
     const ownership = resolveStrategyOwnership(botState);
-    if (ownership.status !== 'OWNED' && ownership.status !== 'LEGACY_MIGRATABLE') return null;
-    if (ownership.strategyId === 'AEGIS_TURBO') return this.aegisStrategyIdentity;
-    if (ownership.strategyId === 'MOMENTUM_RIDE') return this.momentumStrategyIdentity;
-    if (ownership.strategyId === 'MICRO_BURST') return this.microBurstIdentity;
+    if (ownership.status === 'OWNED' && ownership.strategyId === 'MICRO_BURST') {
+      return this.microBurstIdentity;
+    }
     return null;
   }
 
@@ -2876,9 +2288,9 @@ export class TradingService {
     symbolState: StateStore,
   ): Promise<void> {
     const ownership = resolveStrategyOwnership(botState);
-    if (ownership.status === 'EXTERNAL') {
-      // Manual/external positions retain protective mechanics without
-      // receiving Aegis strategy authority such as ExitEye.
+    if (ownership.status === 'EXTERNAL' || ownership.status === 'LEGACY_RETIRED') {
+      // Manual/external positions and positions left by retired strategies keep
+      // generic protective mechanics only (brackets, break-even, trailing).
       await this.positionLifecycleCore.manage(externalLifecyclePolicy(), {
         symbol,
         botState,
@@ -3231,70 +2643,21 @@ export class TradingService {
     }
   }
 
-  private strategyFromTradeId(tradeId?: string): AegisResearchStrategy | undefined {
-    if (!tradeId) return undefined;
-    if (tradeId.startsWith('MOMENTUM-RIDE-')) return 'MOMENTUM_RIDE';
-    if (tradeId.startsWith('AEGIS-TURBO-')) return 'AEGIS_TURBO';
-    if (tradeId.startsWith('MICRO-BURST-')) return 'MICRO_BURST';
-    return undefined;
-  }
-
-  private strategyIdentity(strategy: AegisResearchStrategy): StrategyIdentity {
+  private strategyIdentity(strategy: HistoryStrategy): HistoryProvenance {
     if (strategy === 'MICRO_BURST') return this.microBurstIdentity;
-    return strategy === 'MOMENTUM_RIDE'
-      ? this.momentumStrategyIdentity
-      : this.aegisStrategyIdentity;
+    // Retired strategies have no live identity; history keeps their persisted provenance.
+    return { strategyVersion: 'LEGACY', codeCommitSha: '' };
   }
 
-  private strategyForSymbol(symbol: string, tradeId?: string): AegisResearchStrategy {
-    const fromTrade = this.strategyFromTradeId(tradeId);
-    if (fromTrade) return fromTrade;
+  private strategyForSymbol(symbol: string, tradeId?: string): HistoryStrategy {
     const stateStrategy = this.stateForSymbol(symbol).get().lastStrategy;
-    if (isMicroBurstStrategy(stateStrategy)) return 'MICRO_BURST';
-    return stateStrategy === 'MOMENTUM_RIDE' ? 'MOMENTUM_RIDE' : 'AEGIS_TURBO';
+    if (tradeId?.startsWith('MICRO-BURST-') || isMicroBurstStrategy(stateStrategy)) {
+      return 'MICRO_BURST';
+    }
+    return stateStrategy ?? 'MICRO_BURST';
   }
 
-  private async scanShadowOnly(symbol: string): Promise<void> {
-    if (!this.isAegisEnabled()) return;
-    const signal = await this.deps.mlService.getSignal(symbol);
-    const signalId = generateSignalId(symbol);
-    this.logAegisScan(symbol, signal);
-    await this.logAegisTradeEvent(symbol, 'SIGNAL_RECEIVED', {
-      metadata: { signalId, symbolMode: this.getSymbolMode(symbol), shadowOnly: true },
-    });
-    await this.logAegisTurboSignal(symbol, signal, {
-      signalId,
-      executed: false,
-      metadata: {
-        symbol_mode: this.getSymbolMode(symbol),
-        shadow_only: true,
-        ignored_reason: 'symbol_not_live',
-      },
-    });
-  }
-
-  private logAegisScan(symbol: string, signal: AegisTradingSignal): void {
-    this.strategyHistory.logScan(symbol, signal);
-  }
-
-  private async logAegisTurboSignal(
-    symbol: string,
-    signal: AegisTradingSignal,
-    extras: {
-      signalId?: string;
-      tradeId?: string;
-      price?: number;
-      gate?: AegisMicroLiveGateDecision;
-      executed?: boolean;
-      strategy?: AegisResearchStrategy;
-      identity?: StrategyIdentity;
-      metadata?: Record<string, unknown>;
-    } = {},
-  ): Promise<void> {
-    await this.strategyHistory.logTurboSignal(symbol, signal, extras);
-  }
-
-  private async logAegisTradeEvent(
+  private async logTradeEvent(
     symbol: string,
     event: string,
     input: HistoryTradeEventInput = {},
@@ -3302,734 +2665,8 @@ export class TradingService {
     await this.strategyHistory.logTradeEvent(symbol, event, input);
   }
 
-  private async logEntryIntelligenceDispositionShadow(
-    symbol: string,
-    signal: AegisTradingSignal,
-    stage: 'MICRO_GATE' | 'ENTRY_POLICY',
-    operationalAllowed: boolean,
-    operationalReason: string,
-    deniedBy?: string,
-    signalId?: string,
-    tradeId?: string,
-  ): Promise<void> {
-    const aegis = this.getAegisSignalBlock(signal);
-    const record = buildAegisOperationalDispositionShadow({
-      symbol,
-      stage,
-      intelligence: aegis?.entry_intelligence_shadow,
-      operationalAllowed,
-      operationalReason,
-      deniedBy,
-    });
-    if (!record) return;
-    try {
-      await this.logAegisTradeEvent(symbol, 'ENTRY_INTELLIGENCE_OPERATIONAL_DISPOSITION_SHADOW', {
-        tradeId,
-        reason: operationalReason,
-        metadata: { ...record, signalId },
-      });
-    } catch (error) {
-      this.deps.logger.warn('entry_intelligence_shadow_log_failed', {
-        symbol,
-        stage,
-        error: String(error),
-      });
-    }
-  }
-
-  private async logAegisAccountSnapshot(input: HistoryAccountSnapshotInput = {}): Promise<void> {
+  private async logAccountSnapshot(input: HistoryAccountSnapshotInput = {}): Promise<void> {
     await this.strategyHistory.logAccountSnapshot(input);
-  }
-
-  private evaluateAegisTurboGate(
-    symbol: string,
-    signal: AegisTradingSignal,
-    dailyPnlPct?: number,
-  ): AegisMicroLiveGateDecision {
-    const botState = this.stateForSymbol(symbol).get();
-    const now = Date.now();
-    const aegisRisk = this.riskSession.strategySnapshot('AEGIS_TURBO', now);
-    const timeSinceLastExitMs = this.riskSession.timeSinceLastExitMs('AEGIS_TURBO', now);
-    const liquidity = this.detector[symbol]?.getLiquidityStressStatus(
-      now,
-      LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS,
-    ) ?? {
-      stress: 0,
-      status: 'NO_DATA' as const,
-      inputVersion: LIQUIDITY_STRESS_INPUT_VERSION,
-    };
-
-    return shouldEnterAegisTurboMicroLive(
-      {
-        symbol,
-        signal: { aegis: signal.metadata?.aegis ?? signal.aegis },
-        hasOpenPosition: botState.mode !== 'IDLE',
-        tradesToday: aegisRisk.tradesToday,
-        consecutiveLosses: aegisRisk.consecutiveLosses,
-        timeSinceLastExitMs,
-        liquidityStress: liquidity.stress,
-        liquidityStressStatus: liquidity.status,
-        liquidityStressAgeMs: liquidity.receiveAgeMs,
-        liquidityStressInputVersion: liquidity.inputVersion,
-        dailyPnlPct,
-      },
-      this.runtimeConfig.getAegisTurboGateConfig(symbol),
-    );
-  }
-
-  private async lookForEntry(symbol: string): Promise<void> {
-    let standaloneMomentumHandled = false;
-    try {
-      standaloneMomentumHandled = await this.momentumEntryCoordinator.evaluate(symbol);
-    } catch (error) {
-      if (this.shouldLogError(symbol, 'MOMENTUM_ENTRY_EVALUATION', 60000)) {
-        this.deps.logger.error('Momentum entry evaluation error', { error: String(error) });
-      }
-      await this.notifyError(symbol, 'MOMENTUM ENTRY EVALUATION', error);
-    }
-    if (standaloneMomentumHandled) return;
-
-    // Momentum and Aegis are independent strategy participants. Aegis is
-    // evaluated whenever Momentum did not open a position; a Momentum veto,
-    // abstention or failure cannot suppress Aegis evaluation. The execution
-    // boundary stays serial so only one strategy may open this symbol.
-    await this.evaluateAegisEntry(symbol);
-  }
-
-  private isAegisEnabled(): boolean {
-    return (
-      CONFIG.AEGIS_ENABLED !== false &&
-      this.runtimeConfig.getAegisTurboYamlConfig()?.enabled !== false
-    );
-  }
-
-  private async evaluateAegisEntry(symbol: string): Promise<void> {
-    if (!this.isAegisEnabled()) return;
-    const { mlService, exchange, logger } = this.deps;
-    const symbolState = this.stateForSymbol(symbol);
-    const tradingMode = this.getTradingMode();
-
-    try {
-      const realtimeMarket = this.strategyRuntimeCoordinator.readAegisRealtimeMarket(symbol);
-      if (realtimeMarket && realtimeMarket.status !== 'FRESH') {
-        this.deps.logger.warn('aegis_realtime_market_not_fresh', {
-          symbol,
-          status: realtimeMarket.status,
-          orderBookHealth: realtimeMarket.orderBookHealth,
-          orderBookAgeMs: realtimeMarket.ageMs,
-          aggTradeAgeMs: realtimeMarket.aggTradeAgeMs,
-          aggTradeGapFree: realtimeMarket.aggTradeGapFree,
-        });
-        return;
-      }
-
-      const signal = await mlService.getSignal(symbol);
-      const selectedStrategy: AegisResearchStrategy = 'AEGIS_TURBO';
-      const signalId = generateSignalId(symbol);
-      this.logAegisScan(symbol, signal);
-      await this.logAegisTradeEvent(symbol, 'SIGNAL_RECEIVED', {
-        strategy: selectedStrategy,
-        identity: this.strategyIdentity(selectedStrategy),
-        metadata: { signalId },
-      });
-
-      if (tradingMode === 'AEGIS_SHADOW') {
-        await this.logAegisTurboSignal(symbol, signal, { signalId, executed: false });
-        return;
-      }
-      if (tradingMode !== 'AEGIS_TURBO_MICRO_LIVE') {
-        logger.warn('aegis_unknown_trading_mode', { symbol, tradingMode });
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          executed: false,
-          metadata: { ignored_reason: 'unknown_trading_mode' },
-        });
-        return;
-      }
-
-      if (this.getSymbolMode(symbol) !== 'LIVE') {
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          executed: false,
-          metadata: { ignored_reason: 'symbol_not_live', symbol_mode: this.getSymbolMode(symbol) },
-        });
-        return;
-      }
-
-      const balance = await exchange.getUSDTBalance();
-      const accountSnapshot = await this.readEntryAccountSnapshot(balance);
-      const dailyEquity = accountSnapshot.equityTotal ?? accountSnapshot.walletBalance ?? balance;
-      this.riskSession.initializeDailyStartBalance(dailyEquity);
-      const dailyStartBalance = this.riskSession.snapshot().dailyStartBalance;
-      const accountWideDailyPnlPct =
-        dailyStartBalance && dailyStartBalance > 0
-          ? (dailyEquity - dailyStartBalance) / dailyStartBalance
-          : undefined;
-      const dayStart = Math.floor(Date.now() / 86400000) * 86400000;
-      const verifiedOutcomes = await (this.deps.closedTradeOutcomeReader?.() ??
-        readStrategyClosedTradeOutcomes(undefined, this.getTradingMode()));
-      const botDailyPnlUsdt = verifiedOutcomes.reduce((total, outcome) => {
-        const closedAt = Date.parse(outcome.closedAt);
-        return Number.isFinite(closedAt) && closedAt >= dayStart ? total + outcome.pnlUsdt : total;
-      }, 0);
-      const dailyPnlPct =
-        dailyStartBalance && dailyStartBalance > 0
-          ? botDailyPnlUsdt / dailyStartBalance
-          : undefined;
-      this.riskSession.setDailyPnlPct(dailyPnlPct);
-      const gateConfig = this.runtimeConfig.getAegisTurboGateConfig(symbol);
-      const gateDecision = this.evaluateAegisTurboGate(symbol, signal, dailyPnlPct);
-      await this.logEntryIntelligenceDispositionShadow(
-        symbol,
-        signal,
-        'MICRO_GATE',
-        gateDecision.allowed,
-        gateDecision.reason,
-        gateDecision.allowed ? undefined : 'micro_gate',
-        signalId,
-      );
-      if (!gateDecision.allowed) {
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          gate: gateDecision,
-          executed: false,
-        });
-        await this.logAegisTradeEvent(symbol, 'GATE_DENIED', {
-          reason: gateDecision.reason,
-          metadata: {
-            turboScore: gateDecision.turboScore,
-            votes: gateDecision.votes,
-            gatedReason: gateDecision.gatedReason,
-            gatedBlockedBy: gateDecision.gatedBlockedBy,
-          },
-        });
-        await this.logAegisAccountSnapshot({
-          symbol,
-          walletBalance: balance,
-          availableBalance: balance,
-          dailyPnlPct,
-          positionOpen: false,
-          metadata: {
-            reason: gateDecision.reason,
-            dailyPnlScope: 'VERIFIED_BOT_CLOSED_OUTCOMES',
-            botDailyPnlUsdt,
-            accountWideDailyPnlPct,
-          },
-        });
-        logger.info('aegis_micro_live_gate_denied', {
-          symbol,
-          reason: gateDecision.reason,
-          turboScore: gateDecision.turboScore,
-          votes: gateDecision.votes,
-          rawReason: gateDecision.rawReason,
-          gatedReason: gateDecision.gatedReason,
-          gatedBlockedBy: gateDecision.gatedBlockedBy,
-          liveEnabled: CONFIG.AEGIS_LIVE_ENABLED,
-          yamlLiveEnabled: this.runtimeConfig.getAegisTurboYamlConfig()?.live_enabled === true,
-          balance,
-          dailyStartBalance: this.riskSession.snapshot().dailyStartBalance,
-          dailyPnlPct,
-          dailyPnlScope: 'VERIFIED_BOT_CLOSED_OUTCOMES',
-          botDailyPnlUsdt,
-          accountWideDailyPnlPct,
-          dailyEquity,
-          availableBalance: balance,
-          dailyLossStopPct: gateConfig.dailyLossStopPct,
-          tradingMode,
-        });
-        return;
-      }
-
-      if (CONFIG.AEGIS_LIVE_ENABLED !== true) {
-        this.logAllowedDryRun(symbol, gateDecision);
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          gate: gateDecision,
-          executed: false,
-        });
-        await this.logAegisTradeEvent(symbol, 'GATE_ALLOWED', {
-          reason: gateDecision.reason,
-          metadata: {
-            dryRun: true,
-            side: gateDecision.side,
-            leverage: gateDecision.leverage,
-            positionFraction: gateDecision.positionFraction,
-            stopRoe: gateDecision.stopRoe,
-            takeProfitRoe: gateDecision.takeProfitRoe,
-            trailingActivationRoe: gateDecision.trailingActivationRoe,
-            trailingCallbackRoe: gateDecision.trailingCallbackRoe,
-          },
-        });
-        return;
-      }
-
-      const turboYaml = this.runtimeConfig.getAegisTurboYamlConfig();
-      if (turboYaml && turboYaml.enabled !== true) {
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          gate: { ...gateDecision, allowed: false, reason: 'aegis_turbo_yaml_disabled' },
-          executed: false,
-          metadata: { ignored_reason: 'aegis_turbo_yaml_disabled' },
-        });
-        await this.logAegisTradeEvent(symbol, 'GATE_DENIED', {
-          reason: 'aegis_turbo_yaml_disabled',
-        });
-        return;
-      }
-
-      if (this.runtimeConfig.getAegisTurboYamlConfig()?.live_enabled !== true) {
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          gate: { ...gateDecision, allowed: false, reason: 'aegis_turbo_yaml_live_disabled' },
-          executed: false,
-        });
-        await this.logAegisTradeEvent(symbol, 'GATE_DENIED', {
-          reason: 'aegis_turbo_yaml_live_disabled',
-          metadata: {
-            turboScore: gateDecision.turboScore,
-            votes: gateDecision.votes,
-            gatedReason: gateDecision.gatedReason,
-            gatedBlockedBy: gateDecision.gatedBlockedBy,
-          },
-        });
-        logger.info('aegis_micro_live_gate_denied', {
-          symbol,
-          reason: 'aegis_turbo_yaml_live_disabled',
-          turboScore: gateDecision.turboScore,
-          votes: gateDecision.votes,
-          rawReason: gateDecision.rawReason,
-          gatedReason: gateDecision.gatedReason,
-          gatedBlockedBy: gateDecision.gatedBlockedBy,
-          liveEnabled: CONFIG.AEGIS_LIVE_ENABLED,
-          yamlLiveEnabled: false,
-          balance,
-          dailyStartBalance: this.riskSession.snapshot().dailyStartBalance,
-          dailyPnlPct,
-          dailyEquity,
-          availableBalance: balance,
-          dailyLossStopPct: gateConfig.dailyLossStopPct,
-          tradingMode,
-        });
-        return;
-      }
-
-      if (!this.canExecuteLive(symbol)) {
-        await this.logAegisTurboSignal(symbol, signal, {
-          signalId,
-          gate: { ...gateDecision, allowed: false, reason: 'symbol_live_execution_disabled' },
-          executed: false,
-          metadata: { symbol_mode: this.getSymbolMode(symbol) },
-        });
-        return;
-      }
-
-      if (!gateDecision.side || symbolState.get().mode !== 'IDLE') return;
-      if (this.riskSession.snapshot().tradesToday >= gateConfig.maxTradesPerDay) return;
-      if (await exchange.hasOpenPosition(symbol, 'ANY')) {
-        logger.warn('aegis_real_position_already_open', { symbol });
-        return;
-      }
-
-      const tradeId = generateStrategyTradeId(selectedStrategy, symbol);
-      await this.aegisEntryWorkflow.execute(symbol, signal, gateDecision, tradeId, signalId);
-    } catch (error) {
-      if (this.shouldLogError(symbol, 'AEGIS_LOOK_FOR_ENTRY', 60000)) {
-        logger.error('Aegis lookForEntry error', { error: String(error) });
-      }
-      await this.notifyError(symbol, 'AEGIS LOOK FOR ENTRY', error);
-    }
-  }
-
-  private logAllowedDryRun(symbol: string, gateDecision: AegisMicroLiveGateDecision): void {
-    this.deps.logger.warn('aegis_micro_live_gate_allowed_dry_run', {
-      symbol,
-      side: gateDecision.side,
-      leverage: gateDecision.leverage,
-      positionFraction: gateDecision.positionFraction,
-      stopRoe: gateDecision.stopRoe,
-      takeProfitRoe: gateDecision.takeProfitRoe,
-      trailingActivationRoe: gateDecision.trailingActivationRoe,
-      trailingCallbackRoe: gateDecision.trailingCallbackRoe,
-      turboScore: gateDecision.turboScore,
-      votes: gateDecision.votes,
-      rawReason: gateDecision.rawReason,
-      gatedReason: gateDecision.gatedReason,
-      gatedBlockedBy: gateDecision.gatedBlockedBy,
-      dryRun: true,
-      message: 'Gate allowed but live execution is disabled by env',
-    });
-  }
-
-  private async readAegisPortfolioExposure(): Promise<{
-    openPositions: number;
-    longPositions: number;
-    shortPositions: number;
-    marginUsed: number;
-    notional: number;
-  }> {
-    let openPositions = 0;
-    let longPositions = 0;
-    let shortPositions = 0;
-    let marginUsed = 0;
-    let notional = 0;
-
-    for (const symbol of this.getLiveAegisSymbols()) {
-      let countedBothPosition = false;
-      for (const side of ['LONG', 'SHORT'] as Side[]) {
-        // Unknown exposure must abort admission, never become a flat account.
-        const position = await this.deps.exchange.readActivePosition(symbol, side);
-        if (!position) continue;
-        // Defensive adapter validation: a LONG object returned for a SHORT lookup
-        // (or vice versa) must not be counted as a second position. Hedge-mode
-        // adapters may still return BOTH and remain authoritative for their lookup.
-        if (
-          (position.sideMode === 'LONG' || position.sideMode === 'SHORT') &&
-          position.sideMode !== side
-        ) {
-          continue;
-        }
-        if (position.sideMode === 'BOTH') {
-          if (countedBothPosition) continue;
-          countedBothPosition = true;
-        }
-        if (
-          !Number.isFinite(position.qtyAbs) ||
-          position.qtyAbs <= 0 ||
-          !Number.isFinite(position.entryPrice) ||
-          position.entryPrice <= 0 ||
-          !Number.isFinite(position.leverage) ||
-          position.leverage <= 0
-        ) {
-          throw new Error(`EXPOSURE_INVALID_POSITION:${symbol}:${side}`);
-        }
-        openPositions++;
-        if (side === 'LONG') longPositions++;
-        if (side === 'SHORT') shortPositions++;
-        const markPrice = await this.deps.exchange.getMarkPrice(symbol);
-        if (!Number.isFinite(markPrice) || markPrice <= 0) {
-          throw new Error(`EXPOSURE_INVALID_MARK_PRICE:${symbol}`);
-        }
-        const positionMargin =
-          position.isolatedMargin !== undefined
-            ? position.isolatedMargin
-            : (position.entryPrice * position.qtyAbs) / position.leverage;
-        if (!Number.isFinite(positionMargin) || positionMargin < 0) {
-          throw new Error(`EXPOSURE_INVALID_ISOLATED_MARGIN:${symbol}:${side}`);
-        }
-        marginUsed += positionMargin;
-        notional += markPrice * position.qtyAbs;
-        if (!Number.isFinite(marginUsed) || !Number.isFinite(notional)) {
-          throw new Error(`EXPOSURE_INVALID_TOTALS:${symbol}`);
-        }
-      }
-    }
-
-    return { openPositions, longPositions, shortPositions, marginUsed, notional };
-  }
-
-  private getCachedEntryQualityCandles(symbol: string): Candle[] {
-    // RegimeEngineV2 needs 120 observations for EMA99 and regime stability.
-    // Keep this cache-only so technical telemetry cannot add REST latency to entry.
-    const sharedCandles = this.strategyRuntimeCoordinator.getAegisCandles(symbol, 160);
-    const cachedCandles =
-      sharedCandles.length > 0
-        ? sharedCandles
-        : this.deps.exchange.getCachedCandles?.(symbol, '5m', 160);
-    if (!Array.isArray(cachedCandles)) return [];
-    return cachedCandles;
-  }
-
-  private buildEntryQualityMarketContext(symbol: string): {
-    recentCandles: Candle[];
-    candleDataQualityReasons: string[];
-    currentPrice?: number;
-    emaFast?: number;
-    atrPct?: number;
-    atrPercentile?: number;
-  } {
-    const prepared = prepareClosedCandles(
-      this.getCachedEntryQualityCandles(symbol),
-      300_000,
-      Date.now(),
-      300_000,
-    );
-    const recentCandles = prepared.candles;
-    const currentPrice =
-      recentCandles.length > 0 ? recentCandles[recentCandles.length - 1].close : undefined;
-    const emaFast = this.calculateEmaFast(recentCandles, 9);
-    const atr = calculateATR(recentCandles, 14);
-    const atrPct =
-      atr !== null && currentPrice && currentPrice > 0 ? atr / currentPrice : undefined;
-    const atrPercentile = this.calculateAtrPercentile(recentCandles);
-
-    return {
-      recentCandles,
-      candleDataQualityReasons: prepared.reasons,
-      currentPrice,
-      emaFast,
-      atrPct,
-      atrPercentile,
-    };
-  }
-
-  private isValidCandle(candle: Candle): boolean {
-    return (
-      Number.isFinite(candle.open) &&
-      Number.isFinite(candle.high) &&
-      Number.isFinite(candle.low) &&
-      Number.isFinite(candle.close) &&
-      candle.close > 0
-    );
-  }
-
-  private calculateEmaFast(candles: Candle[], period: number): number | undefined {
-    if (candles.length < period) return undefined;
-    const multiplier = 2 / (period + 1);
-    const closes = candles.map((candle) => candle.close);
-    let ema = closes.slice(0, period).reduce((sum, close) => sum + close, 0) / period;
-    for (const close of closes.slice(period)) {
-      ema = (close - ema) * multiplier + ema;
-    }
-    return ema;
-  }
-
-  private calculateAtrPercentile(candles: Candle[]): number | undefined {
-    if (candles.length < 15) return undefined;
-    const trPctValues: number[] = [];
-    for (let i = 1; i < candles.length; i++) {
-      const current = candles[i];
-      const previous = candles[i - 1];
-      if (!previous.close || previous.close <= 0) continue;
-      const trueRange = Math.max(
-        current.high - current.low,
-        Math.abs(current.high - previous.close),
-        Math.abs(current.low - previous.close),
-      );
-      trPctValues.push(trueRange / previous.close);
-    }
-    if (trPctValues.length < 2) return undefined;
-    const current = trPctValues[trPctValues.length - 1];
-    const belowOrEqual = trPctValues.filter((value) => value <= current).length;
-    return belowOrEqual / trPctValues.length;
-  }
-
-  private async logEntryQualityGateDecision(
-    symbol: string,
-    side: Side,
-    decision: AegisEntryQualityGateDecision,
-    mode: string,
-    tradeId?: string,
-  ): Promise<void> {
-    const event =
-      decision.action === 'SHADOW_BLOCK'
-        ? 'ENTRY_QUALITY_GATE_SHADOW_BLOCK'
-        : decision.action === 'SHADOW_ALLOW'
-          ? 'ENTRY_QUALITY_GATE_SHADOW_ALLOW'
-          : decision.action === 'BLOCK'
-            ? 'ENTRY_QUALITY_GATE_DENIED'
-            : 'ENTRY_QUALITY_GATE_ALLOW';
-    const metadata = {
-      ...decision.metadata,
-      symbol,
-      side,
-      action: decision.action,
-      reason: decision.reason,
-      mode,
-      shadowDidNotBlock: decision.action === 'SHADOW_BLOCK' ? true : undefined,
-    };
-
-    await this.logAegisTradeEvent(symbol, event, {
-      tradeId,
-      reason: decision.reason,
-      metadata,
-    });
-
-    if (decision.action === 'SHADOW_BLOCK') {
-      this.deps.logger.info('aegis_entry_quality_shadow_block', metadata);
-      return;
-    }
-    if (decision.action === 'SHADOW_ALLOW') {
-      this.deps.logger.debug('aegis_entry_quality_shadow_allow', metadata);
-      return;
-    }
-    if (decision.action === 'BLOCK') {
-      this.deps.logger.info('aegis_entry_quality_denied', metadata);
-    }
-  }
-
-  private getAegisSignalBlock(signal: AegisTradingSignal) {
-    return signal.metadata?.aegis ?? signal.aegis;
-  }
-
-  private async logAegisEventRiskDecision(
-    symbol: string,
-    decision: AegisEventRiskOverlayDecision,
-    tradeId?: string,
-  ): Promise<void> {
-    const event =
-      decision.action === 'BLOCK'
-        ? 'EVENT_RISK_DENIED'
-        : decision.action === 'SHADOW_CAUTION'
-          ? 'EVENT_RISK_SHADOW_CAUTION'
-          : decision.action === 'ALLOW'
-            ? 'EVENT_RISK_SHADOW_ALLOW'
-            : 'EVENT_RISK_SHADOW_BLOCK';
-    const metadata = {
-      ...decision.metadata,
-      action: decision.action,
-      reason: decision.reason,
-      wouldBlock: decision.wouldBlock,
-      allowed: decision.allowed,
-      shadowDidNotBlock: decision.wouldBlock && decision.allowed ? true : undefined,
-    };
-
-    await this.logAegisTradeEvent(symbol, event, {
-      tradeId,
-      reason: decision.reason,
-      metadata,
-    });
-
-    if (decision.action === 'BLOCK') {
-      this.deps.logger.warn('aegis_event_risk_denied', metadata);
-      return;
-    }
-    if (decision.wouldBlock) {
-      this.deps.logger.info('aegis_event_risk_shadow_block', metadata);
-      return;
-    }
-    this.deps.logger.debug('aegis_event_risk_shadow_allow', metadata);
-  }
-
-  private async logAegisDecisionEnforcementDenied(
-    symbol: string,
-    decision: AegisDecisionEnforcementDecision,
-    tradeId?: string,
-  ): Promise<void> {
-    const metadata = {
-      ...decision.metadata,
-      reason: decision.reason,
-      allowed: decision.allowed,
-    };
-    await this.logAegisTradeEvent(symbol, 'DECISION_ENFORCEMENT_DENIED', {
-      tradeId,
-      reason: decision.reason,
-      metadata,
-    });
-    this.deps.logger.warn('aegis_decision_enforcement_denied', metadata);
-  }
-
-  private async logAegisCleanEntryGuardDecision(
-    symbol: string,
-    decision: AegisCleanEntryGuardOutput,
-    tradeId: string,
-  ): Promise<void> {
-    const shouldLog =
-      decision.metadata.enabled &&
-      (decision.metadata.dirty ||
-        decision.metadata.mode === 'ENFORCE' ||
-        decision.metadata.decision === 'ALLOW_CLEAN');
-    if (!shouldLog) return;
-
-    const event =
-      decision.decision === 'ALLOW_CLEAN'
-        ? decision.mode === 'SHADOW'
-          ? 'CLEAN_ENTRY_GUARD_SHADOW_ALLOW'
-          : 'CLEAN_ENTRY_GUARD_ALLOW'
-        : decision.mode === 'SHADOW'
-          ? 'CLEAN_ENTRY_GUARD_SHADOW_WAIT'
-          : 'CLEAN_ENTRY_GUARD_WAIT_CONFIRMATION';
-    const reason =
-      decision.decision === 'WAIT_CONFIRMATION'
-        ? 'clean_entry_wait_confirmation'
-        : decision.decision === 'SHADOW_WAIT_CONFIRMATION'
-          ? 'clean_entry_shadow_wait'
-          : 'clean_entry_allow';
-
-    await this.logAegisTradeEvent(symbol, event, {
-      tradeId,
-      reason,
-      metadata: {
-        ...decision.metadata,
-        cleanEntryGuard: decision.metadata,
-      },
-    });
-  }
-
-  private countStateOpenPositions(): {
-    totalOpenPositions: number;
-    openMomentumPositions: number;
-    openProbePositions: number;
-  } {
-    let totalOpenPositions = 0;
-    let openMomentumPositions = 0;
-    let openProbePositions = 0;
-    const symbols = this.getLiveAegisSymbols();
-    const scanSymbols = symbols.length > 0 ? symbols : this.config.symbols;
-    const seen = new Set<string>();
-
-    for (const rawSymbol of scanSymbols) {
-      const symbol = this.normalizeSymbol(rawSymbol);
-      if (!symbol || seen.has(symbol)) continue;
-      seen.add(symbol);
-      const state = this.stateForSymbol(symbol).get();
-      if (state.mode === 'IDLE') continue;
-      totalOpenPositions++;
-      if (state.lastStrategy === 'MOMENTUM_RIDE') openMomentumPositions++;
-      if (state.probeModeActive === true) openProbePositions++;
-    }
-
-    return { totalOpenPositions, openMomentumPositions, openProbePositions };
-  }
-
-  private mostRecentStopLossAt(): number | undefined {
-    const timestamps: number[] = [];
-    const symbols = this.getLiveAegisSymbols();
-    const scanSymbols = symbols.length > 0 ? symbols : this.config.symbols;
-    const seen = new Set<string>();
-
-    for (const rawSymbol of scanSymbols) {
-      const symbol = this.normalizeSymbol(rawSymbol);
-      if (!symbol || seen.has(symbol)) continue;
-      seen.add(symbol);
-      const state = this.stateForSymbol(symbol).get();
-      if (this.finiteNumber(state.lastStopLossAt)) timestamps.push(state.lastStopLossAt);
-    }
-
-    return timestamps.length > 0 ? Math.max(...timestamps) : undefined;
-  }
-
-  private async logAegisProbeModeDecision(
-    symbol: string,
-    decision: AegisProbeModeDecision,
-    tradeId: string,
-  ): Promise<void> {
-    const event = decision.allowed ? 'PROBE_MODE_ALLOWED' : 'PROBE_MODE_DENIED';
-    await this.logAegisTradeEvent(symbol, event, {
-      tradeId,
-      reason: decision.reason,
-      metadata: {
-        probeMode: decision.metadata,
-      },
-    });
-
-    if (decision.allowed) {
-      this.deps.logger.warn('aegis_probe_mode_allowed', decision.metadata);
-      return;
-    }
-    this.deps.logger.info('aegis_probe_mode_denied', decision.metadata);
-  }
-
-  private recordProbeModeEntry(openedAtMs: number, tradeId: string): void {
-    const globalState = this.deps.state.get();
-    const cutoff = openedAtMs - 60 * 60 * 1000;
-    const recent = (globalState.probeEntryTimestamps ?? []).filter(
-      (timestamp) => this.finiteNumber(timestamp) && timestamp >= cutoff && timestamp <= openedAtMs,
-    );
-    this.deps.state.set({
-      lastProbeAt: openedAtMs,
-      lastProbeTradeId: tradeId,
-      probeEntryTimestamps: [...recent, openedAtMs],
-    });
   }
 
   private async notifyExit(
@@ -4041,7 +2678,7 @@ export class TradingService {
   ): Promise<void> {
     const { exchange, notifier, logger } = this.deps;
     if (!this.isVerifiedBotOwnedState(botState)) {
-      logger.warn('aegis_excluded_position_close_not_recorded', {
+      logger.warn('excluded_position_close_not_recorded', {
         symbol,
         side,
         reason,
@@ -4056,14 +2693,14 @@ export class TradingService {
     const leverage =
       botState.lastLeverage ||
       botState.lastActualLeverage ||
-      this.runtimeConfig.getAegisTurboGateConfig(symbol).leverageCap;
+      this.runtimeConfig.getProtectionConfig().leverage;
     const exitPrice = exit?.exitPrice ?? (await exchange.getMarkPrice(symbol));
     const finalRoe =
       exit?.finalRoe ?? this.calculateRoe(side, entryPrice || exitPrice, exitPrice, leverage);
     const pnl = exit?.pnl;
     const durationMs = Date.now() - (botState.lastEntryAt || Date.now());
     const durationHrs = (durationMs / 3600000).toFixed(2);
-    const exitType = describeAegisExit({
+    const exitType = describeExit({
       reason,
       pnl,
       botState,
@@ -4074,11 +2711,9 @@ export class TradingService {
     });
     const margin = this.entryMargin(botState);
     const pnlStr = pnl === undefined ? 'UNKNOWN (exact close unavailable)' : formatSignedUsd(pnl);
-    const closeStrategy: AegisResearchStrategy = isMicroBurstStrategy(botState.lastStrategy)
+    const closeStrategy: HistoryStrategy = isMicroBurstStrategy(botState.lastStrategy)
       ? 'MICRO_BURST'
-      : botState.lastStrategy === 'MOMENTUM_RIDE'
-        ? 'MOMENTUM_RIDE'
-        : 'AEGIS_TURBO';
+      : this.strategyForSymbol(symbol, botState.lastTradeId);
     const closeIdentity = this.strategyIdentity(closeStrategy);
     const tradeId =
       botState.lastTradeId ??
@@ -4086,7 +2721,7 @@ export class TradingService {
     const durationMinutes = durationMs / 60000;
 
     await this.historyLogger.logTradeClose({
-      ...VERIFIED_AEGIS_TRADE_OWNERSHIP,
+      ...VERIFIED_BOT_TRADE_OWNERSHIP,
       trade_id: tradeId,
       portfolio_session_id: getPortfolioSessionId(),
       symbol,
@@ -4131,7 +2766,7 @@ export class TradingService {
       },
     });
     const closedAt = Date.now();
-    if (pnl !== undefined && exit?.pnlEstimated !== true) {
+    if (closeStrategy === 'MICRO_BURST' && pnl !== undefined && exit?.pnlEstimated !== true) {
       this.riskSession.recordStrategyClose({
         strategyId: closeStrategy,
         symbol,
@@ -4148,7 +2783,7 @@ export class TradingService {
         tradeId.startsWith('MANUAL-')
           ? 'MANUAL'
           : closeStrategy;
-      if (lossStrategyId !== 'AEGIS_TURBO') {
+      if (lossStrategyId === 'MANUAL' || lossStrategyId === 'MICRO_BURST') {
         await this.deps.strategyLossStateRegistry.record(lossStrategyId, this.getTradingMode(), {
           tradeId,
           closedAt: new Date().toISOString(),
@@ -4162,18 +2797,8 @@ export class TradingService {
         });
       }
     }
-    if (closeStrategy === 'AEGIS_TURBO' && pnl !== undefined && exit?.pnlEstimated !== true) {
-      await this.riskSession.recordAegisLossOutcome({
-        strategyId: closeStrategy,
-        symbol,
-        tradeId,
-        pnlUsdt: pnl,
-        closedAt,
-        reason,
-      });
-    }
     const currentBalance = await exchange.getUSDTBalance();
-    await this.logAegisTradeEvent(symbol, 'TRADE_CLOSED', {
+    await this.logTradeEvent(symbol, 'TRADE_CLOSED', {
       tradeId,
       price: exitPrice,
       roe: finalRoe,
@@ -4188,7 +2813,7 @@ export class TradingService {
         mismatchReason: exitType.mismatchReason,
       },
     });
-    await this.logAegisAccountSnapshot({
+    await this.logAccountSnapshot({
       symbol,
       walletBalance: currentBalance,
       availableBalance: currentBalance,
@@ -4217,61 +2842,8 @@ export class TradingService {
         `Balance: **$${currentBalance.toFixed(2)}**\n` +
         `Razón: ${exitType.reason}`,
     );
-    logger.info('📱 [TELEGRAM_REPORT] AEGIS EXIT SENT', {
+    logger.info('📱 [TELEGRAM_REPORT] EXIT SENT', {
       message: `${exitType.emoji} **${exitType.title}** PnL: ${pnlStr} ROE: ${formatRoe(finalRoe)}`,
-    });
-  }
-
-  private buildAegisEntryMessage(input: {
-    symbol: string;
-    side: Side;
-    entryPrice: number;
-    quantity: number;
-    marginUsed: number;
-    wallet: number;
-    account?: USDTAccountSnapshot;
-    leverage: number;
-    stopPrice: number;
-    tpPrice: number;
-    gate: AegisMicroLiveGateDecision;
-    filters?: SymbolFilters;
-  }): string {
-    const {
-      symbol,
-      side,
-      entryPrice,
-      quantity,
-      marginUsed,
-      wallet,
-      account,
-      leverage,
-      stopPrice,
-      tpPrice,
-      gate,
-      filters,
-    } = input;
-    const threshold = this.runtimeConfig.getAegisTurboGateConfig(symbol).minScore;
-    return formatAegisTurboEntryMessage({
-      symbol,
-      side,
-      entryPrice,
-      quantity,
-      marginUsed,
-      walletFallback: wallet,
-      account,
-      leverage,
-      stopPrice,
-      tpPrice,
-      turboScore: gate.turboScore,
-      threshold,
-      votes: gate.votes,
-      reason: gate.gatedReason ?? gate.rawReason ?? gate.reason,
-      stopRoe: gate.stopRoe,
-      takeProfitRoe: gate.takeProfitRoe,
-      trailingActivationRoe: gate.trailingActivationRoe,
-      trailingCallbackRoe: gate.trailingCallbackRoe,
-      pricePrecision: filters?.pricePrecision,
-      quantityPrecision: filters?.qtyPrecision,
     });
   }
 
@@ -4290,7 +2862,7 @@ export class TradingService {
         equityTotal: this.finiteOrUndefined(snapshot.equityTotal),
       };
     } catch (error) {
-      this.deps.logger.warn('aegis_entry_account_snapshot_unavailable', { error: String(error) });
+      this.deps.logger.warn('entry_account_snapshot_unavailable', { error: String(error) });
       return walletFallback !== undefined ? { walletBalance: walletFallback } : {};
     }
   }
@@ -4338,14 +2910,6 @@ export class TradingService {
     } catch (e) {
       this.deps.logger.error('Failed to notify error', { error: String(e) });
     }
-  }
-
-  private shouldLogError(symbol: string, type: string, intervalMs: number): boolean {
-    const now = Date.now();
-    const logKey = `${symbol}:${type}`;
-    if (this.lastLogTime[logKey] && now - this.lastLogTime[logKey] < intervalMs) return false;
-    this.lastLogTime[logKey] = now;
-    return true;
   }
 
   private sleep(ms: number): Promise<void> {

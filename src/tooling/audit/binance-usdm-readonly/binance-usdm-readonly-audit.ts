@@ -30,7 +30,7 @@ interface CliArguments {
 function parseArguments(argv: readonly string[]): CliArguments {
   const value = (name: string): string => {
     const index = argv.indexOf(name);
-    if (index < 0 || !argv[index + 1]) throw new Error(`AEGIS_AUDIT_ARGUMENT_REQUIRED:${name}`);
+    if (index < 0 || !argv[index + 1]) throw new Error(`USDM_AUDIT_ARGUMENT_REQUIRED:${name}`);
     return argv[index + 1];
   };
   return {
@@ -49,7 +49,7 @@ function canonicalJson(value: unknown): string {
       .join(',')}}`;
   }
   const encoded = JSON.stringify(value);
-  if (encoded === undefined) throw new Error('AEGIS_AUDIT_CANONICALIZATION_FAILED');
+  if (encoded === undefined) throw new Error('USDM_AUDIT_CANONICALIZATION_FAILED');
   return encoded;
 }
 
@@ -76,7 +76,7 @@ function assertZeroMutationCounters(counters: AuditNetworkCounters): void {
     counters.leverage_margin_mutation_requests !== 0 ||
     counters.money_movement_requests !== 0
   ) {
-    throw new Error('AEGIS_LIVE_AUDIT_MUTATION_ATTEMPT');
+    throw new Error('USDM_LIVE_AUDIT_MUTATION_ATTEMPT');
   }
 }
 
@@ -131,8 +131,8 @@ export async function runBoundedAudit(
   args: CliArguments,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
-  if (args.mode !== AUDIT_MODE) throw new Error('AEGIS_AUDIT_MODE_INVALID');
-  if (args.targetService !== '01-Trading-Bot') throw new Error('AEGIS_AUDIT_TARGET_INVALID');
+  if (args.mode !== AUDIT_MODE) throw new Error('USDM_AUDIT_MODE_INVALID');
+  if (args.targetService !== '01-Trading-Bot') throw new Error('USDM_AUDIT_TARGET_INVALID');
   mkdirSync(args.outputRoot, { recursive: true, mode: 0o700 });
   chmodSync(args.outputRoot, 0o700);
   const apiKey = environment.BINANCE_API_KEY ?? '';
@@ -153,23 +153,23 @@ export async function runBoundedAudit(
     responses.regularOrders = await client.getAllOpenOrders();
     responses.algoOrders = await client.getAllOpenAlgoOrders();
   } catch (error) {
-    failureCode = error instanceof Error ? error.message : 'AEGIS_AUDIT_ENDPOINT_FAILURE';
+    failureCode = error instanceof Error ? error.message : 'USDM_AUDIT_ENDPOINT_FAILURE';
   }
   assertZeroMutationCounters(client.counters);
   writePrivateJson(resolve(args.outputRoot, 'readonly_audit_network_counters.json'), {
-    schema_id: 'aegis-binance-usdm-readonly-network-counters-v1',
+    schema_id: 'usdm-binance-usdm-readonly-network-counters-v1',
     target_service: args.targetService,
     mode: AUDIT_MODE,
     ...client.counters,
   });
   if (failureCode || Object.keys(responses).length !== 5) {
     writePrivateJson(resolve(args.outputRoot, 'unmanaged_live_read_only_account_audit.json'), {
-      schema_id: 'aegis-unmanaged-live-readonly-account-audit-v1',
+      schema_id: 'usdm-unmanaged-live-readonly-account-audit-v1',
       audit_completeness:
         client.counters.authentication_failures > 0
           ? 'INCOMPLETE_AUTHENTICATION'
           : 'INCOMPLETE_ENDPOINT_FAILURE',
-      failure_codes: [failureCode ?? 'AEGIS_AUDIT_ENDPOINT_FAILURE'],
+      failure_codes: [failureCode ?? 'USDM_AUDIT_ENDPOINT_FAILURE'],
       credential_status: apiKey && apiSecret ? 'PRESENT' : 'ABSENT',
       raw_responses_persisted: false,
     });
@@ -179,7 +179,7 @@ export async function runBoundedAudit(
   const local = scanLocalState(resolve(process.cwd(), 'data'));
   const localConsistency = reconcileLocalExchangeState(local, result);
   const base = {
-    schema_id: 'aegis-unmanaged-live-readonly-account-audit-v1',
+    schema_id: 'usdm-unmanaged-live-readonly-account-audit-v1',
     target_service: args.targetService,
     credential_status: 'PRESENT',
     raw_responses_persisted: false,
@@ -187,21 +187,21 @@ export async function runBoundedAudit(
   };
   writePrivateJson(resolve(args.outputRoot, 'unmanaged_live_read_only_account_audit.json'), base);
   writePrivateJson(resolve(args.outputRoot, 'unmanaged_live_position_reconciliation.json'), {
-    schema_id: 'aegis-unmanaged-live-position-reconciliation-v1',
+    schema_id: 'usdm-unmanaged-live-position-reconciliation-v1',
     audit_completeness: result.audit_completeness,
     account_mode: result.account_mode,
     active_positions: result.active_positions,
     active_position_count: result.counters.active_position_count,
   });
   writePrivateJson(resolve(args.outputRoot, 'unmanaged_live_order_reconciliation.json'), {
-    schema_id: 'aegis-unmanaged-live-order-reconciliation-v1',
+    schema_id: 'usdm-unmanaged-live-order-reconciliation-v1',
     audit_completeness: result.audit_completeness,
     regular_orders: result.regular_orders,
     algo_orders: result.algo_orders,
     ...result.counters,
   });
   writePrivateJson(resolve(args.outputRoot, 'unmanaged_live_local_exchange_consistency.json'), {
-    schema_id: 'aegis-unmanaged-live-local-exchange-consistency-v1',
+    schema_id: 'usdm-unmanaged-live-local-exchange-consistency-v1',
     audit_completeness: result.audit_completeness,
     local_state: local,
     exchange_active_position_count: result.counters.active_position_count,
@@ -220,7 +220,7 @@ if (require.main === module) {
       process.exitCode = code;
     })
     .catch((error) => {
-      const safeMessage = error instanceof Error ? error.message : 'AEGIS_AUDIT_FAILED';
+      const safeMessage = error instanceof Error ? error.message : 'USDM_AUDIT_FAILED';
       process.stderr.write(`${safeMessage}\n`);
       process.exitCode = 1;
     });

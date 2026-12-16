@@ -9,8 +9,6 @@ export default defineConfig({
     fileParallelism: false,
     env: {
       DOTENV_CONFIG_PATH: '/dev/null',
-      AEGIS_ENABLED: 'false',
-      AEGIS_LIVE_ENABLED: '0',
       PHANTOM_MICRO_BURST_PROSPECTIVE_VALIDATION: 'false',
       PHANTOM_MICRO_BURST_MARKET_ARCHIVE: 'false',
     },

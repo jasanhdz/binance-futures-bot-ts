@@ -31,17 +31,17 @@ describe('resolveStrategyOwnership', () => {
       ).toEqual({ status: 'EXTERNAL' });
     },
   );
-  it('resolves canonical BOT ownership from consistent strategy provenance', () => {
+  it('resolves canonical BOT ownership from consistent micro provenance', () => {
     expect(
       resolveStrategyOwnership(
         state({
           positionOwner: 'BOT',
           tradeOrigin: 'BOT',
-          lastStrategy: 'AEGIS_TURBO',
-          lastTradeId: 'AEGIS-TURBO-BTCUSDT-1',
+          lastStrategy: 'MICRO_BURST',
+          lastTradeId: 'MICRO-BURST-BTCUSDT-1',
         }),
       ),
-    ).toEqual({ status: 'OWNED', strategyId: 'AEGIS_TURBO' });
+    ).toEqual({ status: 'OWNED', strategyId: 'MICRO_BURST' });
   });
 
   it('resolves Micro Burst ownership from its canonical trade id', () => {
@@ -56,18 +56,28 @@ describe('resolveStrategyOwnership', () => {
     ).toEqual({ status: 'OWNED', strategyId: 'MICRO_BURST' });
   });
 
-  it('migrates legacy AEGIS ownership using Aegis trade provenance', () => {
-    expect(
-      resolveStrategyOwnership(
-        state({
-          positionOwner: 'AEGIS',
-          lastTradeId: 'AEGIS-TURBO-BTCUSDT-1',
-        }),
-      ),
-    ).toEqual({ status: 'LEGACY_MIGRATABLE', strategyId: 'AEGIS_TURBO' });
+  // Persisted-state compatibility: positions left by retired strategies are recognised
+  // (never re-owned by micro) so the runtime can keep protecting them.
+  it.each([
+    [{ positionOwner: 'AEGIS', lastTradeId: 'AEGIS-TURBO-BTCUSDT-1' }, 'AEGIS_TURBO'],
+    [{ positionOwner: 'AEGIS', lastTradeId: 'MOMENTUM-RIDE-BTCUSDT-1' }, 'MOMENTUM_RIDE'],
+    [
+      {
+        positionOwner: 'BOT',
+        tradeOrigin: 'BOT',
+        lastStrategy: 'AEGIS_TURBO',
+        lastTradeId: 'AEGIS-TURBO-BTCUSDT-1',
+      },
+      'AEGIS_TURBO',
+    ],
+  ] as const)('classifies legacy retired-strategy state %j', (overrides, legacyStrategy) => {
+    expect(resolveStrategyOwnership(state(overrides as Partial<BotState>))).toEqual({
+      status: 'LEGACY_RETIRED',
+      legacyStrategy,
+    });
   });
 
-  it('migrates verified legacy AEGIS bot state without a prefixed trade id', () => {
+  it('classifies verified legacy bot state without a prefixed trade id as retired', () => {
     expect(
       resolveStrategyOwnership(
         state({
@@ -77,18 +87,7 @@ describe('resolveStrategyOwnership', () => {
           lastTradeId: 'trade-1',
         }),
       ),
-    ).toEqual({ status: 'LEGACY_MIGRATABLE', strategyId: 'AEGIS_TURBO' });
-  });
-
-  it('migrates legacy AEGIS ownership using Momentum trade provenance', () => {
-    expect(
-      resolveStrategyOwnership(
-        state({
-          positionOwner: 'AEGIS',
-          lastTradeId: 'MOMENTUM-RIDE-BTCUSDT-1',
-        }),
-      ),
-    ).toEqual({ status: 'LEGACY_MIGRATABLE', strategyId: 'MOMENTUM_RIDE' });
+    ).toEqual({ status: 'LEGACY_RETIRED', legacyStrategy: 'UNSPECIFIED' });
   });
 
   it('fails closed when strategy fields conflict', () => {
@@ -98,12 +97,12 @@ describe('resolveStrategyOwnership', () => {
           positionOwner: 'BOT',
           tradeOrigin: 'BOT',
           lastStrategy: 'AEGIS_TURBO',
-          lastTradeId: 'MOMENTUM-RIDE-BTCUSDT-1',
+          lastTradeId: 'MICRO-BURST-BTCUSDT-1',
         }),
       ),
     ).toEqual({
       status: 'AMBIGUOUS',
-      strategyIds: ['AEGIS_TURBO', 'MOMENTUM_RIDE'],
+      strategyIds: ['AEGIS_TURBO', 'MICRO_BURST'],
     });
   });
 

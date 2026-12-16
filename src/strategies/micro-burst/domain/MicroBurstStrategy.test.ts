@@ -12,7 +12,7 @@ describe('MicroBurstStrategy', () => {
 
   it('throws on identity mismatch', () => {
     const identity = {
-      strategyId: 'AEGIS_TURBO' as const,
+      strategyId: 'TEST_PROBE' as const,
       strategyVersion: '1',
       freezeState: 'DRAFT' as const,
       codeCommitSha: 'abc',

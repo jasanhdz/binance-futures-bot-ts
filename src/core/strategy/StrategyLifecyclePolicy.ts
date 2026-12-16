@@ -14,30 +14,6 @@ export interface StrategyLifecyclePolicy {
   allowManualQuantityReconciliation: boolean;
 }
 
-const AEGIS_POLICY: StrategyLifecyclePolicy = {
-  strategyId: 'AEGIS_TURBO',
-  useLegacyProfitGuardian: true,
-  useBreakEven: true,
-  useTrailing: true,
-  requireStopBracket: true,
-  requireTakeProfitBracket: true,
-  closeIfBracketFails: true,
-  allowManualQuantityReconciliation: true,
-};
-
-const MOMENTUM_POLICY: StrategyLifecyclePolicy = {
-  strategyId: 'MOMENTUM_RIDE',
-  // Keep the existing deterministic protective mechanics during migration,
-  // but they are Momentum-owned once routed through this policy.
-  useLegacyProfitGuardian: true,
-  useBreakEven: true,
-  useTrailing: true,
-  requireStopBracket: true,
-  requireTakeProfitBracket: true,
-  closeIfBracketFails: true,
-  allowManualQuantityReconciliation: true,
-};
-
 const MICRO_BURST_RESERVED_POLICY: StrategyLifecyclePolicy = {
   strategyId: 'MICRO_BURST',
   useLegacyProfitGuardian: false,
@@ -51,8 +27,8 @@ const MICRO_BURST_RESERVED_POLICY: StrategyLifecyclePolicy = {
 
 const EXTERNAL_POLICY: StrategyLifecyclePolicy = {
   strategyId: 'EXTERNAL',
-  // External/manual positions keep only the protective mechanics that were
-  // historically provided by the Aegis fallback. They do not inherit Aegis authority.
+  // External/manual and legacy (retired-strategy) positions keep only generic
+  // protective mechanics: brackets, break-even and trailing. No strategy authority.
   useLegacyProfitGuardian: true,
   useBreakEven: true,
   useTrailing: true,
@@ -64,10 +40,6 @@ const EXTERNAL_POLICY: StrategyLifecyclePolicy = {
 
 export function strategyLifecyclePolicy(strategyId: StrategyId): StrategyLifecyclePolicy {
   switch (strategyId) {
-    case 'AEGIS_TURBO':
-      return AEGIS_POLICY;
-    case 'MOMENTUM_RIDE':
-      return MOMENTUM_POLICY;
     case 'MICRO_BURST':
       return MICRO_BURST_RESERVED_POLICY;
     case 'TEST_PROBE':

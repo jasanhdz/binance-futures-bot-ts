@@ -1,4 +1,8 @@
-import type { StrategyFreezeState, StrategyId } from './strategy/StrategyIdentity';
+import type {
+  LegacyStrategyId,
+  StrategyFreezeState,
+  StrategyId,
+} from './strategy/StrategyIdentity';
 
 export type Side = 'LONG' | 'SHORT';
 
@@ -74,7 +78,10 @@ export type BotState = {
   manualFillIds?: string[];
   /** Rebuilt from durable entry evidence; accounting/admission remain quarantined. */
   recoveredEntryMutationId?: string;
-  /** BOT is canonical. AEGIS remains readable only for persisted legacy state migration. */
+  /**
+   * BOT is canonical. The retired-strategy owner literal ('AEGIS') remains
+   * readable only for persisted legacy state; it is never written.
+   */
   positionOwner?: 'BOT' | 'AEGIS' | 'EXTERNAL' | 'UNKNOWN';
   tradeOrigin?: 'BOT' | 'MANUAL_EXTERNAL' | 'UNKNOWN';
   ownershipStatus?: TradeOwnershipStatus;
@@ -96,12 +103,11 @@ export type BotState = {
   lastEntryTime?: number;
   highestRatchetStop?: number;
 
-  // Native Brackets v8.0: Regime persistence for ensure-brackets.ts
-  currentRegime?: 'AEGIS_TURBO' | 'BLOODBATH' | 'WHALE' | 'MONK' | 'BUNKER' | 'BERZERKER';
   lastPeakPrice?: number;
 
   // Canonical strategy ownership. These fields are additive during migration.
-  lastStrategy?: StrategyId;
+  /** Retired ids (legacy persisted state) and the MICRO_BURST_V1 alias are read-only. */
+  lastStrategy?: StrategyId | LegacyStrategyId | 'MICRO_BURST_V1';
   lastStrategyVersion?: string;
   lastStrategyHash?: string;
   lastConfigHash?: string;
@@ -150,7 +156,7 @@ export type BotState = {
     tradeId?: string;
   };
 
-  // Aegis Turbo / legacy lifecycle metadata
+  // Generic protective lifecycle metadata
   lastStopRoe?: number;
   lastBreakEvenRoe?: number;
   breakEvenArmed?: boolean;
@@ -163,10 +169,6 @@ export type BotState = {
   lastTrailingCallbackRoe?: number;
   /** Frozen at entry; an open trade keeps its entry-time max-hold policy. */
   lastMaxHoldMs?: number;
-  lastAegisTurboScore?: number;
-  lastAegisRawReason?: string;
-  lastAegisGatedReason?: string;
-  lastAegisGatedBlockedBy?: string | null;
   lastPositionFraction?: number;
   lastRequestedLeverage?: number;
   lastActualLeverage?: number;
@@ -176,21 +178,7 @@ export type BotState = {
   lastManualSizeIncreasePreviousQty?: number;
   lastManualSizeIncreaseBracketMode?: 'CLOSE_POSITION' | 'REDUCE_ONLY_QTY';
 
-  // Aegis Probe Mode v1 runtime metadata
-  probeModeActive?: boolean;
-  lastProbeAt?: number;
-  lastProbeTradeId?: string;
-  probeEntryTimestamps?: number[];
   lastStopLossAt?: number;
-
-  // Aegis Exit Eye v0.1 runtime counters
-  exitEyeNeutralCount?: number;
-  exitEyeNeutralCloseCount?: number;
-  exitEyeOppositeCount?: number;
-  lastExitEyeAction?: string;
-  lastExitEyeReason?: string;
-  lastExitEyeAt?: number;
-  lastExitEyeTelegramAt?: number;
 
   shadowPos?: ShadowPosition | null;
 };

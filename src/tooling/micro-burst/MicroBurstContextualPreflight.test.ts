@@ -20,7 +20,7 @@ describe('Micro local preflight', () => {
         effectiveConfig: '132879584379e97474309df05d99552a6b835fecdcbe38d3b586b7bfb76633e1',
         historicalApprovedConfig:
           '093ab31d5531272246e7d408c0351d3a41e7d3716deaa02bf25ba39a43db2f1b',
-        yaml: '5935f7cbf9c1837efa82e84e226dcb9f4e7e4a182ff06b975f98ebae6ce97a1e',
+        yaml: '1b8146fa0da2249025618dcaf7d7f68e74e1c5ff4dc26c7aeeaad648f5e1a287',
         historicalYamlCheckpoint: MICRO_HISTORICAL_YAML_CHECKPOINT,
       },
     });

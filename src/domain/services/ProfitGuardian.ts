@@ -2,7 +2,7 @@
  * ProfitGuardian - Domain Service
  *
  * Dynamic trailing profit protection & Break-Even logic.
- * Dynamic protection logic for Aegis-managed futures positions.
+ * Dynamic protection logic for bot-protected (non-micro) futures positions.
  */
 
 export interface GuardianContext {

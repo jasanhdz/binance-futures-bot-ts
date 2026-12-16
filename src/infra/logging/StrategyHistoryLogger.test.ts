@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StrategyHistoryLogger } from './StrategyHistoryLogger';
-import { generateStrategyTradeId } from './AegisTurboHistoryLogger';
+import { generateStrategyTradeId } from './TradeHistoryLogger';
 
 describe('StrategyHistoryLogger', () => {
   it('emits only canonical Micro identifiers for new trades', () => {
@@ -24,7 +24,7 @@ describe('StrategyHistoryLogger', () => {
     await logger.logSignal({
       timestamp: '2026-08-26T10:15:00.000Z',
       symbol: 'ETHUSDT',
-      strategy: 'MOMENTUM_RIDE',
+      strategy: 'MICRO_BURST',
       mode: 'SHADOW',
       executed: false,
     });
@@ -61,7 +61,7 @@ describe('StrategyHistoryLogger', () => {
     await logger.logSignal({
       timestamp: '2026-08-26T10:15:00.000Z',
       symbol: 'BTCUSDT',
-      strategy: 'AEGIS_TURBO',
+      strategy: 'MICRO_BURST',
       mode: 'LIVE',
     });
     await expect(

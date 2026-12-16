@@ -5,7 +5,7 @@ import { DecisionEvidenceTelemetrySink } from './DecisionEvidenceTelemetrySink';
 import { TelemetryStrategyExecutionPort } from './TelemetryStrategyExecutionPort';
 
 const identity = {
-  strategyId: 'MOMENTUM_RIDE' as const,
+  strategyId: 'MICRO_BURST' as const,
   strategyVersion: 'test',
   freezeState: 'DRAFT' as const,
   codeCommitSha: 'sha',
@@ -53,7 +53,7 @@ describe('StrategyTelemetryBus', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       eventType: 'DECISION',
-      strategyId: 'MOMENTUM_RIDE',
+      strategyId: 'MICRO_BURST',
       decisionId: 'decision-1',
       marketSnapshotId: 'snapshot-1',
       status: 'ENTRY_INTENT',
@@ -121,7 +121,7 @@ describe('StrategyTelemetryBus', () => {
     await expect(
       telemetry.publish({
         eventType: 'OUTCOME',
-        strategyId: 'AEGIS_TURBO',
+        strategyId: 'TEST_PROBE',
         symbol: 'ETHUSDT',
         occurredAtMs: 1,
         status: 'LOSS',

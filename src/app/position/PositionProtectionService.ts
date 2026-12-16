@@ -2,7 +2,7 @@ import { isMicroBurstStrategy } from '../../core/strategy/MicroBurstLegacy';
 import { BotState, Side } from '../../core/types';
 import { PositionInfo, SymbolFilters, TradingExchangePort } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
-import { RegimeConfig } from '../ports/RegimeStrategy';
+import { ProtectionConfig } from '../ports/ProtectionConfig';
 import { StateStore } from '../ports/StateStore';
 import type { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
 import { isDeepStrictEqual } from 'node:util';
@@ -39,7 +39,7 @@ export interface PositionProtectionServiceDeps {
   closeCoordinator?: import('../execution/DurableCloseCoordinator').DurableCloseCoordinator;
   exchange: TradingExchangePort;
   logger: Logger;
-  getRegimeConfig(symbol: string): RegimeConfig | undefined;
+  getProtectionConfig(symbol: string): ProtectionConfig | undefined;
   getImmediateTriggerBufferPct(): number;
   logTradeEvent(symbol: string, event: string, input?: LifecycleTradeEventInput): Promise<void>;
   microStopConfirmationAttempts?: number;
@@ -794,13 +794,13 @@ export class PositionProtectionService {
     });
 
     const filters = await exchange.getSymbolFilters(symbol, leverage);
-    const regimeConfig = this.deps.getRegimeConfig(symbol);
+    const protectionConfig = this.deps.getProtectionConfig(symbol);
     if (!hasSL) {
       const configuredStopPrice = this.roundPrice(
         this.bracketPrice(
           side,
           entryPrice,
-          roeOverrides?.stopRoe ?? botState.lastStopRoe ?? regimeConfig?.hardStopRoe ?? -0.15,
+          roeOverrides?.stopRoe ?? botState.lastStopRoe ?? protectionConfig?.hardStopRoe ?? -0.15,
           leverage,
           'STOP',
         ),
@@ -818,7 +818,7 @@ export class PositionProtectionService {
       );
       await exchange.placeStopClose(symbol, side, stopPrice);
       activeStopPrice = stopPrice;
-      logger.info('aegis_turbo_brackets_created', { symbol, side, stopPrice, recreated: true });
+      logger.info('position_brackets_created', { symbol, side, stopPrice, recreated: true });
       await this.deps.logTradeEvent(symbol, 'BRACKET_RECREATED', {
         tradeId: botState.lastTradeId,
         newStop: stopPrice,
@@ -830,7 +830,10 @@ export class PositionProtectionService {
         this.bracketPrice(
           side,
           entryPrice,
-          roeOverrides?.takeProfitRoe ?? botState.lastTakeProfitRoe ?? regimeConfig?.tpRoe ?? 0.25,
+          roeOverrides?.takeProfitRoe ??
+            botState.lastTakeProfitRoe ??
+            protectionConfig?.tpRoe ??
+            0.25,
           leverage,
           'TP',
         ),
@@ -838,7 +841,7 @@ export class PositionProtectionService {
       );
       await exchange.placeTpClose(symbol, side, tpPrice);
       activeTakeProfitPrice = tpPrice;
-      logger.info('aegis_turbo_brackets_created', { symbol, side, tpPrice, recreated: true });
+      logger.info('position_brackets_created', { symbol, side, tpPrice, recreated: true });
       await this.deps.logTradeEvent(symbol, 'BRACKET_RECREATED', {
         tradeId: botState.lastTradeId,
         newTp: tpPrice,
@@ -862,7 +865,7 @@ export class PositionProtectionService {
       try {
         await exchange.cancelOrderById(symbol, order.orderId);
       } catch (error) {
-        logger.warn('aegis_bracket_cancel_failed', {
+        logger.warn('position_bracket_cancel_failed', {
           symbol,
           side,
           orderId: order.orderId,
@@ -871,12 +874,12 @@ export class PositionProtectionService {
       }
     }
     const filters = await exchange.getSymbolFilters(symbol, leverage);
-    const regimeConfig = this.deps.getRegimeConfig(symbol);
+    const protectionConfig = this.deps.getProtectionConfig(symbol);
     const stopPrice = this.roundPrice(
       this.bracketPrice(
         side,
         newEntryPrice,
-        botState.lastStopRoe ?? regimeConfig?.hardStopRoe ?? -0.15,
+        botState.lastStopRoe ?? protectionConfig?.hardStopRoe ?? -0.15,
         leverage,
         'STOP',
       ),
@@ -886,7 +889,7 @@ export class PositionProtectionService {
       this.bracketPrice(
         side,
         newEntryPrice,
-        botState.lastTakeProfitRoe ?? regimeConfig?.tpRoe ?? 0.25,
+        botState.lastTakeProfitRoe ?? protectionConfig?.tpRoe ?? 0.25,
         leverage,
         'TP',
       ),
@@ -894,7 +897,7 @@ export class PositionProtectionService {
     );
     await exchange.placeStopClose(symbol, side, stopPrice);
     await exchange.placeTpClose(symbol, side, tpPrice);
-    logger.info('aegis_brackets_replaced_for_new_entry', {
+    logger.info('position_brackets_replaced_for_new_entry', {
       symbol,
       side,
       newEntryPrice,
@@ -929,7 +932,7 @@ export class PositionProtectionService {
         metricsExclusionReason: 'MANAGED_QUANTITY_BASELINE_MISSING',
         lastEntryQty: currentQty,
       });
-      this.deps.logger.warn('aegis_managed_position_tainted', {
+      this.deps.logger.warn('position_managed_position_tainted', {
         symbol: input.symbol,
         side: input.side,
         previousQty,
@@ -952,7 +955,7 @@ export class PositionProtectionService {
       metricsExclusionReason: reason,
       lastEntryQty: currentQty,
     });
-    this.deps.logger.warn('aegis_managed_position_tainted', {
+    this.deps.logger.warn('position_managed_position_tainted', {
       symbol: input.symbol,
       side: input.side,
       previousQty,
@@ -984,7 +987,7 @@ export class PositionProtectionService {
       extra: Record<string, unknown> = {},
     ): Promise<SafeStopMoveResult> => {
       const metadata = { ...baseMetadata, oldStopPrice, skipReason: reason, ...extra };
-      logger.warn('aegis_safe_stop_move_skipped', metadata);
+      logger.warn('position_safe_stop_move_skipped', metadata);
       await this.deps.logTradeEvent(params.symbol, 'SAFE_STOP_MOVE_SKIPPED', {
         tradeId: params.tradeId,
         price: params.markPrice,
@@ -1039,13 +1042,13 @@ export class PositionProtectionService {
           if (oldStopPrice !== undefined) {
             try {
               await exchange.placeStopClose(params.symbol, params.side, oldStopPrice);
-              logger.warn('aegis_safe_stop_move_previous_stop_restored', {
+              logger.warn('position_safe_stop_move_previous_stop_restored', {
                 ...baseMetadata,
                 oldStopPrice,
                 error: String(placementError),
               });
             } catch (restoreError) {
-              logger.error('aegis_safe_stop_move_previous_stop_restore_failed', {
+              logger.error('position_safe_stop_move_previous_stop_restore_failed', {
                 ...baseMetadata,
                 oldStopPrice,
                 placementError: String(placementError),
@@ -1073,14 +1076,14 @@ export class PositionProtectionService {
         (order) => order.type === 'TAKE_PROFIT_MARKET' || order.type === 'TAKE_PROFIT',
       );
       if (!hasSLAfter || !hasTPAfter) {
-        logger.warn('aegis_safe_stop_move_bracket_verify_warning', {
+        logger.warn('position_safe_stop_move_bracket_verify_warning', {
           ...baseMetadata,
           oldStopPrice,
           hasSLAfter,
           hasTPAfter,
         });
       }
-      logger.info('aegis_safe_stop_moved', {
+      logger.info('position_safe_stop_moved', {
         ...baseMetadata,
         oldStopPrice,
         hasSLAfter,
@@ -1111,7 +1114,7 @@ export class PositionProtectionService {
       };
     } catch (error) {
       const metadata = { ...baseMetadata, oldStopPrice, error: String(error) };
-      logger.error('aegis_safe_stop_move_failed', metadata);
+      logger.error('position_safe_stop_move_failed', metadata);
       await this.deps.logTradeEvent(params.symbol, 'SAFE_STOP_MOVE_FAILED', {
         tradeId: params.tradeId,
         price: params.markPrice,

@@ -398,86 +398,9 @@ function prettyLine(level: Level, msg: string, ctx?: any) {
       return line1 + '\n' + line2 + (line3 ? '\n' + line3 : '');
     }
 
-    case 'aegis_tick': {
-      const t = new Date().toLocaleTimeString('en-GB', { hour12: false });
-      const s = ctx?.symbol ? ctx.symbol.replace('USDT', '') : '';
-      const price = ctx?.price ? ctx.price.toFixed(2) : '0.00';
-
-      if (ctx?.pnl !== undefined && ctx?.roe !== undefined) {
-        const pnl = ctx.pnl;
-        const roe = ctx.roe;
-        const pnlColor = pnl >= 0 ? color.ok : color.error;
-        const pnlSign = pnl >= 0 ? '+' : '-';
-        const pnlStr = `${pnlSign}$${Math.abs(pnl).toFixed(2)}`;
-        const roeStr = `${pnlSign}${Math.abs(roe).toFixed(2)}%`;
-        const sideIcon = ctx.action === 'SHORT' ? '🔻' : '🔺';
-        const sideText = ctx.action || 'POS';
-        return `${color.gray(`[${t}]`)} ${sideIcon} ${color.bold(`${sideText} ${s}`)} @ $${price} | 💰 PnL: ${pnlColor(`${pnlStr} (${roeStr})`)}`;
-      }
-
-      const sp = ctx?.shortProb || 0;
-      const lp = ctx?.longProb || 0;
-      const th = ctx?.threshold || 0.55;
-      const spColor = sp > th ? color.ok : color.dim;
-      const lpColor = lp > th ? color.ok : color.dim;
-      const f = ctx?.flags || {};
-      const blockers: string[] = [];
-      if (!f.near_resistance) blockers.push('RES');
-      if (!f.is_tired) blockers.push('TIRED');
-      if (!f.is_volatile) blockers.push('VOL');
-      if (!f.is_rejection) blockers.push('REJ');
-
-      const blockerText =
-        blockers.length > 0
-          ? `${color.error('🛑 Blocker:')} [${blockers.join('|')}]`
-          : `${color.ok('✅ READY')}`;
-
-      return `${color.gray(`[${t}]`)} 🔍 ${color.info(s)}: $${price} | ⚡ L:${lpColor(lp.toFixed(2))} S:${spColor(sp.toFixed(2))} ${color.gray(`(Req: ${th.toFixed(2)})`)} | ${blockerText}`;
-    }
-
-    case 'aegis_scan': {
+    case 'position_brackets_created': {
       const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      const rawAction = ctx?.turboRawAction ?? '—';
-      const rawScore = typeof ctx?.turboRawScore === 'number' ? ctx.turboRawScore.toFixed(3) : '—';
-      const gatedAction = ctx?.turboGatedAction ?? '—';
-      const gatedReason = ctx?.turboGatedReason ?? '—';
-      const safeReason = ctx?.safeReason ?? '—';
-      return `${color.gray(t)} 🛡️ Aegis ${s} raw=${color.bold(String(rawAction))}/${rawScore} gated=${String(gatedAction)} reason=${String(gatedReason)} safe=${String(safeReason)}`;
-    }
-
-    case 'aegis_micro_live_gate_denied': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      const score = typeof ctx?.turboScore === 'number' ? ctx.turboScore.toFixed(3) : '—';
-      const reason = ctx?.reason ?? 'unknown';
-      const blockedBy = ctx?.gatedBlockedBy ? ` blockedBy=${ctx.gatedBlockedBy}` : '';
-      return `${color.gray(t)} 🛡️ AegisGate ${s} ${color.warn('DENIED')} reason=${String(reason)} score=${score}${blockedBy}`;
-    }
-
-    case 'aegis_micro_live_gate_allowed_dry_run': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      const score = typeof ctx?.turboScore === 'number' ? ctx.turboScore.toFixed(3) : '—';
-      return `${color.gray(t)} ⚡ AegisGate ${s} ${color.warn('ALLOWED DRY-RUN')} side=${ctx?.side ?? '—'} lev=${ctx?.leverage ?? '—'}x frac=${ctx?.positionFraction ?? '—'} score=${score}`;
-    }
-
-    case 'aegis_turbo_micro_live_entry': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      const score = typeof ctx?.turboScore === 'number' ? ctx.turboScore.toFixed(3) : '—';
-      return `${color.gray(t)} ⚡ AegisEntry ${s} ${color.bold(ctx?.side ?? '—')} @ ${n(ctx?.entryPrice)} qty=${n(ctx?.quantity, 4)} lev=${ctx?.leverage ?? '—'}x score=${score}`;
-    }
-
-    case 'aegis_turbo_brackets_created': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      return `${color.gray(t)} 🧷 AegisBrackets ${s} side=${ctx?.side ?? '—'} SL=${ctx?.stopPrice ?? '—'} TP=${ctx?.tpPrice ?? '—'}`;
-    }
-
-    case 'aegis_bracket_validation_failed': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      return `${color.gray(t)} 🚨 AegisBracketFail ${s} side=${ctx?.side ?? '—'} hasSL=${ctx?.hasStop ?? ctx?.hasSL} hasTP=${ctx?.hasTakeProfit ?? ctx?.hasTP}`;
-    }
-
-    case 'aegis_entry_error_closed': {
-      const s = ctx?.symbol ? color.info(String(ctx.symbol).padEnd(8)) : '';
-      return `${color.gray(t)} 🚨 AegisEntryErrorClosed ${s} ${ctx?.error ?? ''}`;
+      return `${color.gray(t)} 🧷 Brackets ${s} side=${ctx?.side ?? '—'} SL=${ctx?.stopPrice ?? '—'} TP=${ctx?.tpPrice ?? '—'}`;
     }
 
     default: {

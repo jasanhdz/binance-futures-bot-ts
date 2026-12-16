@@ -36,7 +36,7 @@ export interface PositionRecoveryServicePorts {
  *
  * This service intentionally has no entry-strategy authority. It can recover
  * state and restore protective brackets, but it cannot create strategy entry
- * intents or reclassify an external position as Aegis/Momentum/Micro Burst.
+ * intents or reclassify an external position as a strategy-owned (micro-burst) one.
  */
 export class PositionRecoveryService {
   constructor(private readonly ports: PositionRecoveryServicePorts) {}
@@ -58,7 +58,7 @@ export class PositionRecoveryService {
       lastExitAt: legacyState.lastExitAt ?? Date.now(),
       lastExitReason: 'MIGRATED_TO_SYMBOL_STATE',
     });
-    logger.warn('aegis_legacy_global_state_migrated_to_symbol', {
+    logger.warn('position_legacy_global_state_migrated_to_symbol', {
       symbol,
       stateMode: legacyState.mode,
       lastSide: legacyState.lastSide,
@@ -90,7 +90,7 @@ export class PositionRecoveryService {
           eligibleForBotMetrics: false,
           metricsExclusionReason: 'ENTRY_ORDER_ID_MISSING_AFTER_RESTART',
         });
-        logger.warn('aegis_bot_position_ownership_unresolved_after_restart', {
+        logger.warn('position_bot_position_ownership_unresolved_after_restart', {
           symbol,
           reason: 'ENTRY_ORDER_ID_MISSING_AFTER_RESTART',
         });
@@ -110,11 +110,11 @@ export class PositionRecoveryService {
             eligibleForBotMetrics: false,
             metricsExclusionReason: 'LEGACY_BOT_POSITION',
           });
-          logger.warn('aegis_legacy_bot_position_recovered', {
+          logger.warn('position_legacy_bot_position_recovered', {
             symbol,
             side: localState.lastSide,
             tradeId: localState.lastTradeId,
-            ownership: 'AEGIS_LEGACY',
+            ownership: 'LEGACY_BOT',
             eligibleForBotMetrics: false,
           });
         } else {
@@ -125,7 +125,7 @@ export class PositionRecoveryService {
             eligibleForBotMetrics: false,
             metricsExclusionReason: 'LEGACY_OR_UNVERIFIED_LOCAL_STATE',
           });
-          logger.warn('aegis_unverified_local_position_state_excluded', {
+          logger.warn('position_unverified_local_position_state_excluded', {
             symbol,
             side: localState.lastSide,
             ownership: 'UNKNOWN',
@@ -139,7 +139,7 @@ export class PositionRecoveryService {
         try {
           position = await exchange.readActivePosition(symbol, side);
         } catch (error) {
-          logger.error('aegis_external_position_ownership_read_failed', {
+          logger.error('position_external_position_ownership_read_failed', {
             symbol,
             side,
             error: String(error),
@@ -208,7 +208,7 @@ export class PositionRecoveryService {
           lowestRoe: recoveringSamePosition ? currentState.lowestRoe : 0,
           lastPeakPrice: recoveringSamePosition ? currentState.lastPeakPrice : position.entryPrice,
         });
-        logger.warn('aegis_manual_external_position_adopted', {
+        logger.warn('position_manual_external_position_adopted', {
           symbol,
           side,
           qtyAbs: position.qtyAbs,
@@ -239,13 +239,13 @@ export class PositionRecoveryService {
               });
             }
           } catch (error) {
-            logger.error('aegis_manual_position_bracket_create_failed', {
+            logger.error('position_manual_position_bracket_create_failed', {
               symbol,
               side,
               error: String(error),
             });
             await notifier.sendAlert(
-              'AEGIS MANUAL POSITION UNPROTECTED',
+              'MANUAL POSITION UNPROTECTED',
               `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(error).slice(0, 180)}`,
             );
           }
@@ -321,7 +321,7 @@ export class PositionRecoveryService {
         lowestRoe: 0,
         lastPeakPrice: position.entryPrice,
       });
-      logger.warn('aegis_manual_position_adopted_runtime', {
+      logger.warn('position_manual_position_adopted_runtime', {
         symbol,
         side,
         qtyAbs: position.qtyAbs,
@@ -350,13 +350,13 @@ export class PositionRecoveryService {
             });
           }
         } catch (error) {
-          logger.error('aegis_manual_position_bracket_create_failed', {
+          logger.error('position_manual_position_bracket_create_failed', {
             symbol,
             side,
             error: String(error),
           });
           await notifier.sendAlert(
-            'AEGIS MANUAL POSITION UNPROTECTED',
+            'MANUAL POSITION UNPROTECTED',
             `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(error).slice(0, 180)}`,
           );
         }

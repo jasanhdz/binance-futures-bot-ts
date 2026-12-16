@@ -21,34 +21,23 @@ function fixture(
   options: {
     now?: number;
     state?: StateStore;
-    aegisOutcomes?: Array<{ tradeId: string; closedAt: string; pnlUsdt: number }>;
-    strategyOutcomes?: Array<{ tradeId: string; closedAt: string; pnlUsdt: number }>;
+    outcomes?: Array<{ tradeId: string; closedAt: string; pnlUsdt: number }>;
   } = {},
 ) {
   let currentTime = options.now ?? Date.UTC(2026, 7, 31, 12);
   const state = options.state ?? store();
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const lossStore = {
-    strategyId: 'AEGIS_TURBO',
-    read: vi.fn(async () => null),
-    write: vi.fn(async () => undefined),
-  };
   const service = new StrategyRiskSessionService({
     state,
     logger,
-    getTradingMode: () => 'AEGIS_TURBO_MICRO_LIVE',
-    readClosedOutcomes: vi.fn(async () => ({
-      aegisOutcomes: options.aegisOutcomes ?? [],
-      strategyOutcomes: options.strategyOutcomes ?? [],
-    })),
-    consecutiveLossStateStore: lossStore,
+    getTradingMode: () => 'MICRO_LIVE',
+    readClosedOutcomes: vi.fn(async () => options.outcomes ?? []),
     now: () => currentTime,
   });
   return {
     service,
     state,
     logger,
-    lossStore,
     setNow: (value: number) => {
       currentTime = value;
     },
@@ -56,27 +45,22 @@ function fixture(
 }
 
 describe('StrategyRiskSessionService', () => {
-  it('restores daily counters, strategy counters and the Aegis loss streak', async () => {
+  it('restores daily counters, micro counters and the micro loss streak', async () => {
     const now = Date.UTC(2026, 7, 31, 12);
     const dayKey = Math.floor(now / 86_400_000);
     const state = store({
       dailyRisk: {
         dayKey,
         tradesToday: 3,
-        strategyTradesToday: { AEGIS_TURBO: 2, MOMENTUM_RIDE: 1 },
+        strategyTradesToday: { MICRO_BURST: 3 },
         dailyStartBalance: 125,
       },
     });
     const outcomes = [
-      { tradeId: 'AEGIS-TURBO-1', closedAt: '2026-08-31T08:00:00.000Z', pnlUsdt: -1 },
-      { tradeId: 'AEGIS-TURBO-2', closedAt: '2026-08-31T09:00:00.000Z', pnlUsdt: -2 },
+      { tradeId: 'MICRO-BURST-1', closedAt: '2026-08-31T08:00:00.000Z', pnlUsdt: -1 },
+      { tradeId: 'MICRO-BURST-2', closedAt: '2026-08-31T09:00:00.000Z', pnlUsdt: -2 },
     ];
-    const { service } = fixture({
-      now,
-      state,
-      aegisOutcomes: outcomes,
-      strategyOutcomes: outcomes,
-    });
+    const { service } = fixture({ now, state, outcomes });
 
     await service.restore();
 
@@ -86,8 +70,7 @@ describe('StrategyRiskSessionService', () => {
       dailyStartBalance: 125,
       lastTradeDayReset: dayKey,
     });
-    expect(service.strategySnapshot('AEGIS_TURBO', now).tradesToday).toBe(2);
-    expect(service.strategySnapshot('MOMENTUM_RIDE', now).tradesToday).toBe(1);
+    expect(service.strategySnapshot('MICRO_BURST', now).tradesToday).toBe(3);
   });
 
   it('records confirmed opens atomically in global and strategy daily state', async () => {
@@ -95,43 +78,33 @@ describe('StrategyRiskSessionService', () => {
     await service.restore();
     const openedAt = Date.UTC(2026, 7, 31, 12, 5);
 
-    service.recordConfirmedOpen({
-      strategyId: 'AEGIS_TURBO',
-      openedAt,
-      phaseOShortLive: true,
-    });
+    service.recordConfirmedOpen({ strategyId: 'MICRO_BURST', openedAt });
 
-    expect(service.snapshot()).toMatchObject({ tradesToday: 1, phaseOShortTradesToday: 1 });
-    expect(service.strategySnapshot('AEGIS_TURBO', openedAt).tradesToday).toBe(1);
+    expect(service.snapshot()).toMatchObject({ tradesToday: 1 });
+    expect(service.strategySnapshot('MICRO_BURST', openedAt).tradesToday).toBe(1);
     expect(state.get().dailyRisk).toMatchObject({
       tradesToday: 1,
-      strategyTradesToday: { AEGIS_TURBO: 1 },
+      strategyTradesToday: { MICRO_BURST: 1 },
     });
   });
 
-  it('persists each distinct Aegis loss once while keeping the strategy ledger updated', async () => {
-    const { service, lossStore } = fixture();
+  it('counts each distinct micro loss once in the strategy ledger', async () => {
+    const { service } = fixture();
     await service.restore();
     const close = {
-      strategyId: 'AEGIS_TURBO' as const,
+      strategyId: 'MICRO_BURST' as const,
       symbol: 'BTCUSDT',
-      tradeId: 'AEGIS-TURBO-close-1',
+      tradeId: 'MICRO-BURST-close-1',
       pnlUsdt: -1,
       closedAt: Date.UTC(2026, 7, 31, 12, 10),
       reason: 'STOP_LOSS',
     };
 
     service.recordStrategyClose(close);
-    await service.recordAegisLossOutcome(close);
     service.recordStrategyClose(close);
-    await service.recordAegisLossOutcome(close);
 
     expect(service.snapshot().consecutiveLosses).toBe(1);
-    expect(service.strategySnapshot('AEGIS_TURBO', close.closedAt).consecutiveLosses).toBe(1);
-    expect(lossStore.write).toHaveBeenCalledTimes(1);
-    expect(lossStore.write).toHaveBeenCalledWith(
-      expect.objectContaining({ consecutive_losses: 1, last_trade_id: close.tradeId }),
-    );
+    expect(service.strategySnapshot('MICRO_BURST', close.closedAt).consecutiveLosses).toBe(1);
   });
 
   it('resets all session counters and daily balance when the UTC day advances', async () => {
@@ -140,8 +113,7 @@ describe('StrategyRiskSessionService', () => {
     await service.restore();
     service.initializeDailyStartBalance(100, now);
     service.setDailyPnlPct(-0.02);
-    service.recordConfirmedOpen({ strategyId: 'MOMENTUM_RIDE', openedAt: now });
-    service.setPhaseOShortTradesToday(2);
+    service.recordConfirmedOpen({ strategyId: 'MICRO_BURST', openedAt: now });
     const nextDay = Date.UTC(2026, 8, 1, 0, 1);
     setNow(nextDay);
 
@@ -149,7 +121,6 @@ describe('StrategyRiskSessionService', () => {
 
     expect(service.snapshot()).toEqual({
       tradesToday: 0,
-      phaseOShortTradesToday: 0,
       consecutiveLosses: 0,
       dailyStartBalance: null,
       dailyPnlPct: undefined,
@@ -157,7 +128,7 @@ describe('StrategyRiskSessionService', () => {
     });
     expect(state.get().dailyRisk).toMatchObject({
       tradesToday: 0,
-      strategyTradesToday: { MOMENTUM_RIDE: 0 },
+      strategyTradesToday: { MICRO_BURST: 0 },
       dailyStartBalance: null,
     });
   });
@@ -168,15 +139,15 @@ describe('StrategyRiskSessionService', () => {
     const service = new StrategyRiskSessionService({
       state,
       logger,
-      getTradingMode: () => 'AEGIS_TURBO_MICRO_LIVE',
+      getTradingMode: () => 'MICRO_LIVE',
       readClosedOutcomes: async () => {
         throw new Error('history unavailable');
       },
     });
 
-    await expect(service.restore()).rejects.toThrow('AEGIS_CONSECUTIVE_LOSS_RECOVERY_FAILED');
+    await expect(service.restore()).rejects.toThrow('STRATEGY_RISK_SESSION_RECOVERY_FAILED');
     expect(logger.error).toHaveBeenCalledWith(
-      'aegis_consecutive_loss_streak_recovery_failed',
+      'strategy_risk_session_recovery_failed',
       expect.objectContaining({ error: expect.stringContaining('history unavailable') }),
     );
   });

@@ -22,8 +22,7 @@ source "$root_dir/scripts/lib/micro-burst-m3_2_2-soak.sh"
 soak_preflight
 
 export REGIME_CONFIG="$SOAK_CONFIG_FILE"
-export TRADING_MODE='AEGIS_SHADOW'
-export AEGIS_LIVE_ENABLED='0'
+export TRADING_MODE='MICRO_SHADOW'
 export TELEGRAM_COMMANDS_ENABLED='0'
 export LOG_PRETTY='0'
 mkdir -p "$log_dir"

@@ -217,6 +217,8 @@ function parseState(raw: string): BotState {
       Array.isArray(dailyRisk.strategyTradesToday) ||
       Object.entries(dailyRisk.strategyTradesToday).some(
         ([strategyId, count]) =>
+          // Retired strategy ids stay accepted so state persisted before the
+          // micro-only runtime still loads.
           !['AEGIS_TURBO', 'MOMENTUM_RIDE', 'MICRO_BURST', 'MICRO_BURST_V1'].includes(strategyId) ||
           !Number.isInteger(count) ||
           (count as number) < 0,

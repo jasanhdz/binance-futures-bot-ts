@@ -3,7 +3,7 @@ import { PositionInfo, TradingExchangePort } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
 import { StateStore } from '../ports/StateStore';
 
-export type PositionOwner = 'MICRO' | 'AEGIS' | 'MOMENTUM' | 'EXTERNAL' | 'UNKNOWN';
+export type PositionOwner = 'MICRO' | 'LEGACY' | 'EXTERNAL' | 'UNKNOWN';
 
 export type StopCheckResult = 'CONFIRMED' | 'ABSENT' | 'UNKNOWN';
 
@@ -31,8 +31,8 @@ export interface PositionSupervisorDeps {
    */
   resolveOwner(state: BotState): PositionOwner;
   /**
-   * Whether this owner requires a stop (Micro yes, Aegis has brackets,
-   * Momentum has its own, External/Unknown never by this supervisor).
+   * Whether this owner requires a stop (Micro yes, legacy positions carry their
+   * own brackets, External/Unknown never by this supervisor).
    */
   requiresStop(owner: PositionOwner): boolean;
   /**
@@ -155,7 +155,7 @@ export class PositionSupervisor {
 
     // 4. Check if owner requires stop protection.
     if (!this.deps.requiresStop(owner)) {
-      // Aegis/Momentum manage their own brackets; supervisor just confirms presence.
+      // Legacy positions manage their own brackets; supervisor just confirms presence.
       return this.confirmBracketsExist(symbol, side, position, owner, store);
     }
 
@@ -436,7 +436,7 @@ export class PositionSupervisor {
       if (hasStop) {
         return this.persistStatus(store, { status: 'PROTECTED', owner });
       }
-      // No stop found for Aegis/Momentum: this is concerning but not an emergency.
+      // No stop found for a legacy position: this is concerning but not an emergency.
       return this.persistStatus(store, {
         status: 'UNKNOWN',
         owner,

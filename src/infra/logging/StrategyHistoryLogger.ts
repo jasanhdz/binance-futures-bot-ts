@@ -1,9 +1,9 @@
 import path from 'path';
 import { promises as fs } from 'fs';
 import { Logger } from '../../app/ports/Logger';
-import { StrategyId } from '../../core/strategy/StrategyIdentity';
+import { LegacyStrategyId, StrategyId } from '../../core/strategy/StrategyIdentity';
 
-export type HistoryStrategy = StrategyId;
+export type HistoryStrategy = StrategyId | LegacyStrategyId;
 
 export type StrategyProvenanceFields = {
   strategy_version?: string;
@@ -13,7 +13,7 @@ export type StrategyProvenanceFields = {
 };
 
 export type StrategyTradeOwnershipFields = {
-  owner: 'AEGIS' | 'EXTERNAL' | 'UNKNOWN';
+  owner: 'BOT' | 'EXTERNAL' | 'UNKNOWN';
   origin: 'BOT' | 'MANUAL_EXTERNAL' | 'UNKNOWN';
   ownership_status: 'VERIFIED' | 'TAINTED' | 'UNKNOWN';
   eligible_for_bot_metrics: boolean;

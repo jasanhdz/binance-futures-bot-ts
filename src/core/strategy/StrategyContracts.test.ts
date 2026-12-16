@@ -6,7 +6,7 @@ import { StrategyIdentity } from './StrategyIdentity';
 describe('StrategyContracts', () => {
   it('adapts the existing live-authority predicate without changing its semantics', () => {
     const identity: StrategyIdentity = {
-      strategyId: 'AEGIS_TURBO',
+      strategyId: 'TEST_PROBE',
       strategyVersion: 'v1',
       freezeState: 'FROZEN_LIVE',
       strategyHash: `sha256:${'a'.repeat(64)}`,
@@ -20,7 +20,7 @@ describe('StrategyContracts', () => {
 
   it('exposes the existing risk ledger through a strategy-neutral contract', () => {
     const ledger: RiskLedgerContract = new StrategyRiskLedger();
-    expect(ledger.snapshot('MOMENTUM_RIDE').consecutiveLosses).toBe(0);
-    expect(ledger.recordOpen('MOMENTUM_RIDE', 100).tradesToday).toBe(1);
+    expect(ledger.snapshot('MICRO_BURST').consecutiveLosses).toBe(0);
+    expect(ledger.recordOpen('MICRO_BURST', 100).tradesToday).toBe(1);
   });
 });

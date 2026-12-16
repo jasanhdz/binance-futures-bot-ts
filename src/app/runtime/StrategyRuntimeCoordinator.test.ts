@@ -2,15 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { StrategyRouter } from '../../core/strategy/StrategyRouter';
-import { createUnfrozenStrategyIdentity } from '../../core/strategy/StrategyIdentity';
-import type { AegisBlackBoxObservation } from '../../strategies/aegis/application/AegisBlackBoxObservation';
-import type { AegisRealtimeMarketState } from '../../strategies/aegis/application/AegisRealtimeMarketState';
 import type { MicroBurstStrategyContext } from '../../strategies/micro-burst/domain/MicroBurstStrategy';
 import type { MicroBurstRuntime } from '../../strategies/micro-burst/application/MicroBurstRuntime';
-import type { MomentumRideBlackBoxObservation } from '../../strategies/momentum/application/MomentumRideBlackBoxObservation';
-import type { MomentumCandleState } from '../../strategies/momentum/application/MomentumCandleState';
-import type { MomentumRealtimeMarketState } from '../../strategies/momentum/application/MomentumRealtimeMarketState';
-import type { MomentumRideStrategyContext } from '../../strategies/momentum/domain/MomentumRideStrategy';
 import { MicroBurstProspectiveExitEventBus } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 import { defaultMicroBurstConfig } from '../../strategies/micro-burst/domain/MicroBurstTypes';
 import { SharedMarketDataRuntime } from '../services/SharedMarketDataRuntime';
@@ -24,7 +17,6 @@ import {
 interface RuntimeHarness {
   coordinator: StrategyRuntimeCoordinator;
   events: string[];
-  momentumRouter: StrategyRouter<MomentumRideStrategyContext>;
   factories: StrategyRuntimeCoordinatorFactories;
   setNow(now: number): void;
 }
@@ -38,36 +30,6 @@ function runtimeHarness(
   const sharedMarketData = {
     close: vi.fn(() => events.push('shared-market-data:close')),
   } as unknown as SharedMarketDataRuntime;
-  const aegisRealtime = {
-    start: vi.fn(() => events.push('aegis-realtime:start')),
-    close: vi.fn(() => events.push('aegis-realtime:close')),
-    detectorFor: vi.fn(),
-    read: vi.fn(),
-    getCandles: vi.fn(() => []),
-  } as unknown as AegisRealtimeMarketState;
-  const momentumRealtime = {
-    start: vi.fn(() => events.push('momentum-realtime:start')),
-    close: vi.fn(() => events.push('momentum-realtime:close')),
-    read: vi.fn(),
-  } as unknown as MomentumRealtimeMarketState;
-  const momentumCandles = {
-    start: vi.fn(() => events.push('momentum-candles:start')),
-    close: vi.fn(() => events.push('momentum-candles:close')),
-    read: vi.fn(),
-  } as unknown as MomentumCandleState;
-  const aegisBlackBox = {
-    start: vi.fn(() => events.push('aegis-blackbox:start')),
-    close: vi.fn(() => events.push('aegis-blackbox:close')),
-    capture: vi.fn(),
-    observe: vi.fn(),
-  } as unknown as AegisBlackBoxObservation;
-  const momentumBlackBox = {
-    start: vi.fn(() => events.push('momentum-blackbox:start')),
-    close: vi.fn(() => events.push('momentum-blackbox:close')),
-    beforeEvaluation: vi.fn(),
-    afterEvaluation: vi.fn(),
-  } as unknown as MomentumRideBlackBoxObservation;
-
   const factories: StrategyRuntimeCoordinatorFactories = {
     createMicroBurstRuntime: vi.fn(
       () =>
@@ -101,19 +63,7 @@ function runtimeHarness(
       () => ({ start: vi.fn(), close: vi.fn(), read: vi.fn() }) as never,
     ),
     createSharedMarketDataRuntime: vi.fn(() => sharedMarketData),
-    createAegisRealtimeMarketState: vi.fn(() => aegisRealtime),
-    createMomentumRealtimeMarketState: vi.fn(() => momentumRealtime),
-    createMomentumCandleState: vi.fn(() => momentumCandles),
-    createAegisBlackBoxObservation: vi.fn(() => aegisBlackBox),
-    createMomentumBlackBoxObservation: vi.fn(() => momentumBlackBox),
   };
-
-  const momentumRouter = new StrategyRouter<MomentumRideStrategyContext>();
-  const setObservationHook = momentumRouter.setObservationHook.bind(momentumRouter);
-  vi.spyOn(momentumRouter, 'setObservationHook').mockImplementation((hook) => {
-    events.push(hook ? 'momentum-hook:attach' : 'momentum-hook:detach');
-    setObservationHook(hook);
-  });
 
   const coordinator = new StrategyRuntimeCoordinator(
     {
@@ -125,8 +75,6 @@ function runtimeHarness(
         error: vi.fn(),
       },
       clock: { now: () => now },
-      aegisIdentity: createUnfrozenStrategyIdentity('AEGIS_TURBO', 'test', 'test-sha'),
-      momentumStrategyRouter: momentumRouter,
       microBurstStrategyRouter: new StrategyRouter<MicroBurstStrategyContext>(),
       decisionSink: { append: vi.fn(async () => undefined) },
       marketSnapshotSink: {
@@ -143,7 +91,7 @@ function runtimeHarness(
     factories,
   );
 
-  return { coordinator, events, momentumRouter, factories, setNow: (value) => (now = value) };
+  return { coordinator, events, factories, setNow: (value) => (now = value) };
 }
 
 describe('StrategyRuntimeCoordinator', () => {
@@ -157,7 +105,7 @@ describe('StrategyRuntimeCoordinator', () => {
     });
   });
 
-  it('feeds shared liquidity from the real synchronized plane with Aegis off and releases one shared stream', async () => {
+  it('feeds shared liquidity from the real synchronized plane and releases one shared stream', async () => {
     const now = 1_700_000_000_000;
     let emit: ((event: any) => void) | undefined;
     const unsubscribe = vi.fn();
@@ -187,8 +135,6 @@ describe('StrategyRuntimeCoordinator', () => {
     try {
       await coordinator.start({
         symbols: ['ETHUSDT'],
-        aegisEnabled: false,
-        momentumEnabled: true,
         microBurstConfig: { enabled: true, mode: 'LIVE', symbols: { ETHUSDT: { enabled: true } } },
         loadMicroBurstProvenance: () => {
           throw new Error('fixture: no journals');
@@ -221,8 +167,6 @@ describe('StrategyRuntimeCoordinator', () => {
       consumerLease.release();
       expect(unsubscribe).not.toHaveBeenCalled();
       expect(coordinator.readLiquidityStatus('ETHUSDT', now + 3_001, 3_000)?.status).toBe('STALE');
-      expect(factories.createAegisRealtimeMarketState).not.toHaveBeenCalled();
-      expect(factories.createAegisBlackBoxObservation).not.toHaveBeenCalled();
       expect(exchange.getCandles).not.toHaveBeenCalled();
       expect(exchange.subscribeToCandles).not.toHaveBeenCalled();
       expect(exchange.subscribeToPartialDepth).not.toHaveBeenCalled();
@@ -231,85 +175,48 @@ describe('StrategyRuntimeCoordinator', () => {
     }
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
-  it.each(['micro', 'momentum'])(
-    'starts shared liquidity for %s without constructing any Aegis producer',
-    async (strategy) => {
-      const { coordinator, factories } = runtimeHarness();
-      await coordinator.start({
-        symbols: ['ETHUSDT'],
-        aegisEnabled: false,
-        momentumEnabled: strategy === 'momentum',
-        microBurstConfig: {
-          enabled: strategy === 'micro',
-          mode: 'LIVE',
-          symbols: { BTCUSDT: { enabled: true }, SOLUSDT: { enabled: false } },
-        },
-        loadMicroBurstProvenance: () => {
-          throw new Error('fixture: do not start Micro journals');
-        },
-      });
-      const liquidity = vi.mocked(factories.createSharedLiquidityState).mock.results[0].value;
-      expect(liquidity.start).toHaveBeenCalledWith([strategy === 'micro' ? 'BTCUSDT' : 'ETHUSDT']);
-      expect(factories.createAegisRealtimeMarketState).not.toHaveBeenCalled();
-      expect(factories.createAegisBlackBoxObservation).not.toHaveBeenCalled();
-      await coordinator.stop();
-      expect(liquidity.close).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('starts shared liquidity only for enabled micro symbols', async () => {
+    const { coordinator, factories } = runtimeHarness();
+    await coordinator.start({
+      symbols: ['ETHUSDT'],
+      microBurstConfig: {
+        enabled: true,
+        mode: 'LIVE',
+        symbols: { BTCUSDT: { enabled: true }, SOLUSDT: { enabled: false } },
+      },
+      loadMicroBurstProvenance: () => {
+        throw new Error('fixture: do not start Micro journals');
+      },
+    });
+    const liquidity = vi.mocked(factories.createSharedLiquidityState).mock.results[0].value;
+    expect(liquidity.start).toHaveBeenCalledWith(['BTCUSDT']);
+    await coordinator.stop();
+    expect(liquidity.close).toHaveBeenCalledTimes(1);
+  });
   it('does not construct disabled strategy producers or caches', async () => {
     const { coordinator, factories, events } = runtimeHarness();
     await coordinator.start({
       symbols: ['ETHUSDT'],
-      aegisEnabled: false,
-      momentumEnabled: false,
       microBurstConfig: { enabled: false, mode: 'OFF', symbols: {} },
     });
     expect(events).toEqual([]);
-    expect(factories.createAegisRealtimeMarketState).not.toHaveBeenCalled();
-    expect(factories.createAegisBlackBoxObservation).not.toHaveBeenCalled();
-    expect(factories.createMomentumRealtimeMarketState).not.toHaveBeenCalled();
-    expect(factories.createMomentumCandleState).not.toHaveBeenCalled();
-    expect(factories.createMomentumBlackBoxObservation).not.toHaveBeenCalled();
     expect(factories.createSharedLiquidityState).not.toHaveBeenCalled();
-    expect(coordinator.getAegisCandles('ETHUSDT', 100)).toEqual([]);
+    expect(factories.createMicroBurstRuntime).not.toHaveBeenCalled();
     await coordinator.stop();
   });
-  it('preserves runtime startup and shutdown order', async () => {
-    const { coordinator, events, factories } = runtimeHarness();
-    const symbols = ['ETHUSDT', 'BTCUSDT'];
+
+  it('releases shared market data on shutdown', async () => {
+    const { coordinator, events } = runtimeHarness();
 
     await coordinator.start({
-      symbols,
+      symbols: ['ETHUSDT', 'BTCUSDT'],
       microBurstConfig: { enabled: false, mode: 'OFF', symbols: {} },
     });
+    expect(events).toEqual([]);
 
-    expect(events).toEqual([
-      'aegis-realtime:start',
-      'momentum-realtime:start',
-      'momentum-candles:start',
-      'aegis-blackbox:start',
-      'momentum-blackbox:start',
-      'momentum-hook:attach',
-    ]);
-    expect(factories.createAegisRealtimeMarketState).toHaveBeenCalledWith(
-      expect.objectContaining({ sharedMarketData: expect.anything() }),
-    );
-    expect(factories.createMomentumRealtimeMarketState).toHaveBeenCalledWith(
-      expect.objectContaining({ sharedMarketData: expect.anything() }),
-    );
-
-    events.length = 0;
     await coordinator.stop();
 
-    expect(events).toEqual([
-      'aegis-blackbox:close',
-      'aegis-realtime:close',
-      'momentum-hook:detach',
-      'momentum-blackbox:close',
-      'momentum-realtime:close',
-      'momentum-candles:close',
-      'shared-market-data:close',
-    ]);
+    expect(events).toEqual(['shared-market-data:close']);
   });
 
   it('is safe to stop before startup', async () => {
@@ -317,7 +224,7 @@ describe('StrategyRuntimeCoordinator', () => {
 
     await expect(coordinator.stop()).resolves.toBeUndefined();
 
-    expect(events).toEqual(['momentum-hook:detach']);
+    expect(events).toEqual([]);
   });
 
   it('continues a closed episode from consumed market data without inventing economics', async () => {
@@ -597,8 +504,6 @@ describe('StrategyRuntimeCoordinator', () => {
       try {
         await coordinator.start({
           symbols: ['ETHUSDT'],
-          aegisEnabled: false,
-          momentumEnabled: false,
           microBurstConfig: config,
           loadMicroBurstProvenance: () => ({
             codeCommitSha: identity.codeCommitSha,
@@ -630,8 +535,6 @@ describe('StrategyRuntimeCoordinator', () => {
         setNow(base + 2_000);
         await coordinator.start({
           symbols: ['ETHUSDT'],
-          aegisEnabled: false,
-          momentumEnabled: false,
           microBurstConfig: config,
           loadMicroBurstProvenance: () => ({
             codeCommitSha: identity.codeCommitSha,
@@ -724,9 +627,7 @@ describe('StrategyRuntimeCoordinator', () => {
     );
 
     expect(tradingService).not.toMatch(/new SharedMarketDataRuntime\(/);
-    expect(tradingService).not.toMatch(/new AegisRealtimeMarketState\(/);
-    expect(tradingService).not.toMatch(/new MomentumRealtimeMarketState\(/);
-    expect(tradingService).not.toMatch(/new MomentumCandleState\(/);
+    expect(tradingService).not.toMatch(/aegis|momentumRide/i);
     expect(tradingService).not.toMatch(/new MicroBurstRuntime\(/);
     expect(tradingService.match(/new StrategyRuntimeCoordinator\(/g) ?? []).toHaveLength(1);
   });

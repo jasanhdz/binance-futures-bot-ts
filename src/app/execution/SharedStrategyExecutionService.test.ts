@@ -6,7 +6,7 @@ import { createMicroBurstExecutionIntent } from '../../strategies/micro-burst/do
 import { createMicroBurstIdentity } from '../../strategies/micro-burst/domain/MicroBurstIdentity';
 
 const identity = {
-  strategyId: 'AEGIS_TURBO' as const,
+  strategyId: 'MICRO_BURST' as const,
   strategyVersion: 'migration-v1',
   freezeState: 'DRAFT' as const,
   codeCommitSha: 'abc123',
@@ -15,7 +15,7 @@ const identity = {
 function intent(overrides: Partial<StrategyExecutionIntent> = {}): StrategyExecutionIntent {
   return {
     identity,
-    tradeId: 'AEGIS-ETHUSDT-1',
+    tradeId: 'TEST-ETHUSDT-1',
     symbol: 'ETHUSDT',
     side: 'LONG',
     requestedAt: 1000,
@@ -315,7 +315,7 @@ describe('SharedStrategyExecutionService protection policy', () => {
   it('blocks later entries for a symbol after unresolved market ambiguity', async () => {
     vi.mocked(exchange.marketOpen).mockRejectedValueOnce(new Error('transport timeout'));
     const first = await service.execute(intent());
-    const second = await service.execute(intent({ tradeId: 'AEGIS-ETHUSDT-2' }));
+    const second = await service.execute(intent({ tradeId: 'TEST-ETHUSDT-2' }));
 
     expect(first).toMatchObject({ status: 'FAILED', reason: 'MARKET_OPEN_AMBIGUOUS' });
     expect(second).toMatchObject({ status: 'FAILED', reason: 'MARKET_OPEN_AMBIGUOUS' });
@@ -358,7 +358,7 @@ describe('SharedStrategyExecutionService protection policy', () => {
       },
       config,
     );
-    const result = await second.execute(intent({ tradeId: 'AEGIS-ETHUSDT-restart' }));
+    const result = await second.execute(intent({ tradeId: 'TEST-ETHUSDT-restart' }));
 
     expect(result).toMatchObject({ status: 'FAILED', reason: 'MARKET_OPEN_AMBIGUOUS' });
     expect(exchange.marketOpen).toHaveBeenCalledOnce();

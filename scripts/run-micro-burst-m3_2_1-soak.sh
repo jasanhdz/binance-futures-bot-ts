@@ -33,14 +33,13 @@ set -a
 source "${env_file}"
 set +a
 
-if [[ "${TRADING_MODE:-}" != "AEGIS_SHADOW" ]] || [[ "${AEGIS_LIVE_ENABLED:-}" == "1" ]]; then
-  printf 'Soak environment must set TRADING_MODE=AEGIS_SHADOW and AEGIS_LIVE_ENABLED=0.\n' >&2
+if [[ "${TRADING_MODE:-}" != "MICRO_SHADOW" ]]; then
+  printf 'Soak environment must set TRADING_MODE=MICRO_SHADOW.\n' >&2
   exit 2
 fi
 
 export REGIME_CONFIG="${config_file}"
-export TRADING_MODE="AEGIS_SHADOW"
-export AEGIS_LIVE_ENABLED="0"
+export TRADING_MODE="MICRO_SHADOW"
 export TELEGRAM_COMMANDS_ENABLED="0"
 
 mkdir -p "${log_dir}"

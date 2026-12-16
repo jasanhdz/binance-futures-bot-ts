@@ -1,8 +1,6 @@
 import { TelegramService } from '../../infra/adapters/TelegramAdapter';
 import { CONFIG } from '../../infra/config/environment';
 import { TelegramBotCommandListener } from '../../infra/telegram/TelegramBotCommandListener';
-import { TelegramMutationAuditWriter } from '../../infra/telegram/TelegramMutationAuditWriter';
-import { AegisBlocksReportService } from '../telegram/AegisBlocksReportService';
 import { TelegramCommandHandlers } from '../telegram/TelegramCommandHandlers';
 import { TelegramCommandRouter } from '../telegram/TelegramCommandRouter';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
@@ -21,7 +19,7 @@ export function createCommandListener(
   }
 
   const { exchange, stateStore: state, configManager, logger } = infrastructure;
-  const { service: tradingService, config: tradingConfig, mlService } = runtime;
+  const { service: tradingService, config: tradingConfig } = runtime;
 
   return new TelegramBotCommandListener({
     token: TelegramService.getAlertBotToken(),
@@ -29,22 +27,16 @@ export function createCommandListener(
     router: new TelegramCommandRouter(
       new TelegramCommandHandlers({
         exchange,
-        mlService,
         state,
         configManager,
         logger,
         tradingMode: tradingConfig.tradingMode || CONFIG.TRADING_MODE,
-        liveEnabled: CONFIG.AEGIS_LIVE_ENABLED,
-        getRuntimeSnapshot: () => tradingService.getAegisRuntimeSnapshot(),
+        getRuntimeSnapshot: () => tradingService.getRuntimeSnapshot(),
         getActiveSymbols: () => tradingConfig.symbols,
-        blocksReportService: new AegisBlocksReportService(),
-        telegramMutationsEnabled: CONFIG.TELEGRAM_POLICY_MUTATIONS_ENABLED,
-        mutationAuditWriter: new TelegramMutationAuditWriter(),
       }),
       {
         allowedChatIds: CONFIG.TELEGRAM_ALLOWED_CHAT_IDS,
         allowedUserIds: CONFIG.TELEGRAM_ALLOWED_USER_IDS,
-        mutationsEnabled: CONFIG.TELEGRAM_POLICY_MUTATIONS_ENABLED,
       },
     ),
   });

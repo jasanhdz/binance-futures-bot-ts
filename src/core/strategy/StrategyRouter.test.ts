@@ -4,7 +4,7 @@ import type { MarketSnapshotV1 } from '../market-data/MarketSnapshotProvider';
 import { StrategyRouter } from './StrategyRouter';
 import { createUnfrozenStrategyIdentity } from './StrategyIdentity';
 
-const identity = createUnfrozenStrategyIdentity('MOMENTUM_RIDE', 'legacy-unfrozen', 'test-sha');
+const identity = createUnfrozenStrategyIdentity('MICRO_BURST', 'legacy-unfrozen', 'test-sha');
 
 function observationSnapshot(): MarketSnapshotV1 {
   return {
@@ -25,7 +25,7 @@ describe('StrategyRouter', () => {
     const router = new StrategyRouter<{ symbol: string }>();
     router.register({ identity, mode: 'OFF', evaluate });
 
-    const result = await router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const result = await router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
 
     expect(evaluate).not.toHaveBeenCalled();
     expect(result).toMatchObject({
@@ -51,10 +51,10 @@ describe('StrategyRouter', () => {
       }),
     });
 
-    const result = await router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const result = await router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
 
     expect(result.mode).toBe('SHADOW');
-    expect(result.identity.strategyId).toBe('MOMENTUM_RIDE');
+    expect(result.identity.strategyId).toBe('MICRO_BURST');
     expect(result.decision).toBe('ENTRY_INTENT');
   });
 
@@ -78,11 +78,11 @@ describe('StrategyRouter', () => {
     });
 
     for (const status of ['INTENT', 'REJECTED', 'WAIT', 'NOT_EVALUABLE'] as const) {
-      const result = await router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT', status });
+      const result = await router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT', status });
       expect(result.evaluationStatus).toBe(status);
     }
     await expect(
-      router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT', status: 'INTENT' }),
+      router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT', status: 'INTENT' }),
     ).resolves.toMatchObject({ decision: 'ENTRY_INTENT', evaluationStatus: 'INTENT' });
   });
 
@@ -104,7 +104,7 @@ describe('StrategyRouter', () => {
         recovery: 'REBUILD_FROM_CONTEXT' as const,
       },
       positionLifecycle: {
-        managerStrategyId: 'MOMENTUM_RIDE' as const,
+        managerStrategyId: 'MICRO_BURST' as const,
         stateSchemaVersion: 1,
         recovery: 'RESTORE_BY_PERSISTED_STRATEGY_IDENTITY' as const,
       },
@@ -121,7 +121,7 @@ describe('StrategyRouter', () => {
         diagnostics: {},
       }),
     });
-    const contractedResult = await router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const contractedResult = await router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
     expect(contractedResult.evaluationStatus).toBe('NOT_EVALUABLE');
 
     const legacyRouter = new StrategyRouter<{ symbol: string }>();
@@ -136,7 +136,7 @@ describe('StrategyRouter', () => {
         diagnostics: {},
       }),
     });
-    const legacyResult = await legacyRouter.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const legacyResult = await legacyRouter.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
     expect(legacyResult.evaluationStatus).toBe('REJECTED');
   });
 
@@ -158,7 +158,7 @@ describe('StrategyRouter', () => {
           warmup: [],
           entryState: { kind: 'STATELESS', schemaVersion: 1, recovery: 'REBUILD_FROM_CONTEXT' },
           positionLifecycle: {
-            managerStrategyId: 'AEGIS_TURBO',
+            managerStrategyId: 'TEST_PROBE',
             stateSchemaVersion: 1,
             recovery: 'RESTORE_BY_PERSISTED_STRATEGY_IDENTITY',
           },
@@ -171,7 +171,7 @@ describe('StrategyRouter', () => {
           diagnostics: {},
         }),
       }),
-    ).toThrow('STRATEGY_CONTRACT_POSITION_OWNER_MISMATCH:MOMENTUM_RIDE');
+    ).toThrow('STRATEGY_CONTRACT_POSITION_OWNER_MISMATCH:MICRO_BURST');
   });
 
   it('rejects duplicate strategy ownership', () => {
@@ -189,7 +189,7 @@ describe('StrategyRouter', () => {
     };
 
     router.register(strategy);
-    expect(() => router.register(strategy)).toThrow('STRATEGY_ALREADY_REGISTERED:MOMENTUM_RIDE');
+    expect(() => router.register(strategy)).toThrow('STRATEGY_ALREADY_REGISTERED:MICRO_BURST');
   });
 
   it('rejects an entry intent without a side', async () => {
@@ -206,7 +206,7 @@ describe('StrategyRouter', () => {
       }),
     });
 
-    await expect(router.evaluate('MOMENTUM_RIDE', {})).rejects.toThrow(
+    await expect(router.evaluate('MICRO_BURST', {})).rejects.toThrow(
       'STRATEGY_ENTRY_INTENT_MISSING_SIDE',
     );
   });
@@ -243,7 +243,7 @@ describe('StrategyRouter', () => {
       },
     });
 
-    const result = await router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const result = await router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
 
     expect(events).toEqual(['capture', 'evaluate', 'persist']);
     expect(afterEvaluation).toHaveBeenCalledTimes(1);
@@ -280,8 +280,8 @@ describe('StrategyRouter', () => {
     const withObservation = new StrategyRouter<{ symbol: string }>(hook);
     withObservation.register(strategy);
 
-    const baseline = await withoutObservation.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
-    const observed = await withObservation.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' });
+    const baseline = await withoutObservation.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
+    const observed = await withObservation.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' });
 
     expect(observed).toEqual(baseline);
   });
@@ -307,7 +307,7 @@ describe('StrategyRouter', () => {
         diagnostics: {},
       }),
     });
-    await expect(router.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' })).resolves.toMatchObject({
+    await expect(router.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' })).resolves.toMatchObject({
       decision: 'NO_TRADE',
       reason: 'safe',
     });
@@ -331,7 +331,7 @@ describe('StrategyRouter', () => {
       }),
     });
     await expect(
-      secondRouter.evaluate('MOMENTUM_RIDE', { symbol: 'SUIUSDT' }),
+      secondRouter.evaluate('MICRO_BURST', { symbol: 'SUIUSDT' }),
     ).resolves.toMatchObject({ decision: 'NO_TRADE', reason: 'safe' });
   });
 });

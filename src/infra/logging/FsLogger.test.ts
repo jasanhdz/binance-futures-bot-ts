@@ -31,8 +31,8 @@ describe('FsLogger Telegram system error dedupe', () => {
   it('dedupes identical Telegram SYSTEM ERROR messages while still logging locally', async () => {
     const logger = new FsLogger();
 
-    logger.error('Aegis lookForEntry error', { error: 'TypeError: fetch failed' });
-    logger.error('Aegis lookForEntry error', { error: 'TypeError: fetch failed' });
+    logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
+    logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
     await flushAsync();
 
     expect(TelegramService.sendSystemLog).toHaveBeenCalledTimes(1);
@@ -42,8 +42,8 @@ describe('FsLogger Telegram system error dedupe', () => {
   it('does not dedupe different error causes', async () => {
     const logger = new FsLogger();
 
-    logger.error('Aegis lookForEntry error', { error: 'TypeError: fetch failed' });
-    logger.error('Aegis lookForEntry error', { error: 'AxiosError: timeout of 5000ms exceeded' });
+    logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
+    logger.error('entry evaluation error', { error: 'AxiosError: timeout of 5000ms exceeded' });
     await flushAsync();
 
     expect(TelegramService.sendSystemLog).toHaveBeenCalledTimes(2);

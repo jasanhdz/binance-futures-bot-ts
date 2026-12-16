@@ -107,7 +107,7 @@ const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 export function isExactDecimalZero(value: unknown): boolean {
   if (typeof value !== 'string' || !DECIMAL.test(value)) {
-    throw new Error('AEGIS_AUDIT_DECIMAL_INVALID');
+    throw new Error('USDM_AUDIT_DECIMAL_INVALID');
   }
   return /^[+-]?(?:0+(?:\.0*)?|\.0+)$/.test(value);
 }
@@ -119,9 +119,9 @@ export function classifyPosition(
   const amount = requiredDecimal(raw.positionAmt, 'positionAmt');
   if (isExactDecimalZero(amount)) return null;
   const side = requiredString(raw.positionSide, 'positionSide');
-  if (mode === 'ONE_WAY' && side !== 'BOTH') throw new Error('AEGIS_AUDIT_POSITION_MODE_CONFLICT');
+  if (mode === 'ONE_WAY' && side !== 'BOTH') throw new Error('USDM_AUDIT_POSITION_MODE_CONFLICT');
   if (mode === 'HEDGE' && !['LONG', 'SHORT'].includes(side)) {
-    throw new Error('AEGIS_AUDIT_POSITION_MODE_CONFLICT');
+    throw new Error('USDM_AUDIT_POSITION_MODE_CONFLICT');
   }
   const negative = amount.startsWith('-');
   const direction = mode === 'HEDGE' ? (side as 'LONG' | 'SHORT') : negative ? 'SHORT' : 'LONG';
@@ -190,7 +190,7 @@ export function reconcileAuditResponses(responses: {
     Math.max(...times) - Math.min(...times) > AUDIT_TEMPORAL_TOLERANCE_MS
   ) {
     completeness = 'INCOMPLETE_TEMPORAL_COHERENCE';
-    failures.push('AEGIS_AUDIT_TEMPORAL_COHERENCE_FAILED');
+    failures.push('USDM_AUDIT_TEMPORAL_COHERENCE_FAILED');
   }
 
   try {
@@ -216,7 +216,7 @@ export function reconcileAuditResponses(responses: {
       identities.some((identity) => identity.endsWith(':')) ||
       new Set(identities).size !== identities.length
     ) {
-      failures.push('AEGIS_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
+      failures.push('USDM_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
     }
     const accountPositionMargin = requiredDecimal(
       account.totalPositionInitialMargin,
@@ -227,10 +227,10 @@ export function reconcileAuditResponses(responses: {
       'totalOpenOrderInitialMargin',
     );
     if (!isExactDecimalZero(accountPositionMargin) && activePositions.length === 0) {
-      failures.push('AEGIS_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
+      failures.push('USDM_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
     }
     if (!isExactDecimalZero(accountOpenOrderMargin) && allOrders.length === 0) {
-      failures.push('AEGIS_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
+      failures.push('USDM_LIVE_ACCOUNT_SURFACES_INCONSISTENT');
     }
     const uniqueFailures = [...new Set(failures)];
     const consistent = uniqueFailures.length === 0;
@@ -285,7 +285,7 @@ export function reconcileAuditResponses(responses: {
       },
       account_surface_consistency: 'FAIL',
       failure_codes: [
-        `AEGIS_AUDIT_SCHEMA_INVALID:${error instanceof Error ? error.message : 'unknown'}`,
+        `USDM_AUDIT_SCHEMA_INVALID:${error instanceof Error ? error.message : 'unknown'}`,
       ],
       safe_retirement_exchange_gate: false,
     };

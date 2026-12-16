@@ -162,7 +162,7 @@ describe('MicroBurstPositionManager correctness boundary', () => {
     await expect(
       manager.manage(
         {
-          strategyId: 'AEGIS_TURBO',
+          strategyId: 'TEST_PROBE',
           strategyVersion: '1',
           freezeState: 'DRAFT',
           codeCommitSha: 'abc',

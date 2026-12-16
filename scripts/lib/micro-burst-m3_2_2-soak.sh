@@ -39,7 +39,7 @@ soak_preflight() {
   [[ -f "$SOAK_DIST_FILE" ]] || soak_die "compiled runtime does not exist: $SOAK_DIST_FILE" || return
   soak_validate_config || return
   [[ "${REGIME_CONFIG:-}" != *'regime_config.live.yaml'* ]] || soak_die 'environment must not reference regime_config.live.yaml.' || return
-  [[ "${TRADING_MODE:-}" == 'AEGIS_SHADOW' && "${AEGIS_LIVE_ENABLED:-}" == '0' ]] || soak_die 'environment must set TRADING_MODE=AEGIS_SHADOW and AEGIS_LIVE_ENABLED=0.' || return
+  [[ "${TRADING_MODE:-}" == 'MICRO_SHADOW' ]] || soak_die 'environment must set TRADING_MODE=MICRO_SHADOW.' || return
   soak_resolve_sha || return
 
   printf 'M3.2.2 preflight evidence:\n'
@@ -52,7 +52,7 @@ soak_preflight() {
   printf '  dist=%s\n' "$SOAK_DIST_FILE"
   printf '  archive_root=data/micro-burst/m3_2_2-soak/market-data\n'
   printf '  archive_sqlite=data/micro-burst/m3_2_2-soak/micro_burst_research.sqlite\n'
-  printf '  trading_mode=%s\n  aegis_live_enabled=%s\n' "$TRADING_MODE" "$AEGIS_LIVE_ENABLED"
+  printf '  trading_mode=%s\n' "$TRADING_MODE"
 }
 
 soak_verify_final_health() {

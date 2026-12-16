@@ -55,7 +55,7 @@ if (require.main === module) {
   const report = staticAuditSafetyReport(process.cwd());
   process.stdout.write(`${JSON.stringify(report)}\n`);
   if (report.result !== 'PASS') {
-    process.stderr.write('AEGIS_AUDIT_FORBIDDEN_IMPORT_DETECTED\n');
+    process.stderr.write('USDM_AUDIT_FORBIDDEN_IMPORT_DETECTED\n');
     process.exitCode = 1;
   }
 }

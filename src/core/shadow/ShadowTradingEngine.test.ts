@@ -50,11 +50,7 @@ class FailingJournal extends MemoryJournal {
 
 const provenance = { strategyVersion: 'test', codeCommitSha: 'test' };
 const quote = { bestBid: 99, bestAsk: 101, observedAtMs: 1000, status: 'HEALTHY' as const };
-function intent(
-  strategyId: 'AEGIS_TURBO' | 'MOMENTUM_RIDE' | 'MICRO_BURST',
-  symbol: string,
-  side: 'LONG' | 'SHORT',
-) {
+function intent(strategyId: 'TEST_PROBE' | 'MICRO_BURST', symbol: string, side: 'LONG' | 'SHORT') {
   return {
     strategyId,
     strategyVersion: 'test',
@@ -74,7 +70,7 @@ const holdPolicy = (strategyId: ShadowStrategyPolicy['strategyId']): ShadowStrat
   evaluateLifecycle: () => ({ action: 'HOLD' }),
 });
 const policyDecision = (decision: ShadowPolicyDecision): ShadowStrategyPolicy => ({
-  strategyId: 'MOMENTUM_RIDE',
+  strategyId: 'MICRO_BURST',
   evaluateLifecycle: () => decision,
 });
 
@@ -82,54 +78,51 @@ describe('ShadowTradingEngine', () => {
   it('locks only strategyId plus symbol and permits cross-strategy coexistence', () => {
     const journal = new MemoryJournal();
     const policies = new Map([
-      ['AEGIS_TURBO', holdPolicy('AEGIS_TURBO')],
-      ['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')],
+      ['TEST_PROBE', holdPolicy('TEST_PROBE')],
       ['MICRO_BURST', holdPolicy('MICRO_BURST')],
     ] as const);
     const engine = new ShadowTradingEngine(journal, policies);
-    expect(engine.open(intent('AEGIS_TURBO', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
-    expect(engine.open(intent('AEGIS_TURBO', 'BTCUSDT', 'SHORT'), quote).status).toBe('SUPPRESSED');
-    expect(engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'SHORT'), quote).status).toBe('OPENED');
-    expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
-    expect(engine.open(intent('AEGIS_TURBO', 'ETHUSDT', 'LONG'), quote).status).toBe('OPENED');
-    expect(engine.getOpenPositions()).toHaveLength(4);
+    expect(engine.open(intent('TEST_PROBE', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
+    expect(engine.open(intent('TEST_PROBE', 'BTCUSDT', 'SHORT'), quote).status).toBe('SUPPRESSED');
+    expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'SHORT'), quote).status).toBe('OPENED');
+    expect(engine.open(intent('TEST_PROBE', 'ETHUSDT', 'LONG'), quote).status).toBe('OPENED');
+    expect(engine.getOpenPositions()).toHaveLength(3);
   });
 
   it('restores independent positions and isolates ambiguity by key', () => {
     const journal = new MemoryJournal();
     const policies = new Map([
-      ['AEGIS_TURBO', holdPolicy('AEGIS_TURBO')],
-      ['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')],
+      ['TEST_PROBE', holdPolicy('TEST_PROBE')],
       ['MICRO_BURST', holdPolicy('MICRO_BURST')],
     ] as const);
     const first = new ShadowTradingEngine(journal, policies);
-    for (const id of ['AEGIS_TURBO', 'MOMENTUM_RIDE', 'MICRO_BURST'] as const)
+    for (const id of ['TEST_PROBE', 'MICRO_BURST'] as const)
       first.open(intent(id, 'BTCUSDT', 'LONG'), quote);
-    expect(new ShadowTradingEngine(journal, policies).getOpenPositions()).toHaveLength(3);
+    expect(new ShadowTradingEngine(journal, policies).getOpenPositions()).toHaveLength(2);
     const duplicate = { ...journal.positions[0], tradeId: 'duplicate' };
     journal.positions.push(duplicate);
     const recovered = new ShadowTradingEngine(journal, policies);
-    expect(recovered.getOpenPositions()).toHaveLength(2);
-    expect(recovered.open(intent('AEGIS_TURBO', 'BTCUSDT', 'LONG'), quote).status).toBe(
+    expect(recovered.getOpenPositions()).toHaveLength(1);
+    expect(recovered.open(intent('TEST_PROBE', 'BTCUSDT', 'LONG'), quote).status).toBe(
       'RECOVERY_BLOCKED',
     );
-    expect(recovered.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote).status).toBe(
+    expect(recovered.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe(
       'SUPPRESSED',
     );
-    expect(shadowPositionKey('MOMENTUM_RIDE', 'btcusdt').symbol).toBe('BTCUSDT');
+    expect(shadowPositionKey('MICRO_BURST', 'btcusdt').symbol).toBe('BTCUSDT');
   });
 
   it('uses causal executable bid/ask prices and never calls a live boundary', () => {
     const journal = new MemoryJournal();
     const engine = new ShadowTradingEngine(
       journal,
-      new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]]),
+      new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]]),
     );
-    const opened = engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    const opened = engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     expect(opened.status === 'OPENED' && opened.position.entryExecutablePrice).toBe(101);
     expect(
       engine.open(
-        { ...intent('MOMENTUM_RIDE', 'ETHUSDT', 'SHORT'), decisionReceivedAtMs: 999 },
+        { ...intent('MICRO_BURST', 'ETHUSDT', 'SHORT'), decisionReceivedAtMs: 999 },
         quote,
       ).status,
     ).toBe('DATA_UNCERTAIN');
@@ -140,13 +133,13 @@ describe('ShadowTradingEngine', () => {
     journal.failPosition = true;
     const engine = new ShadowTradingEngine(
       journal,
-      new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]]),
+      new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]]),
     );
-    expect(engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote).status).toBe(
+    expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe(
       'RECOVERY_BLOCKED',
     );
     expect(engine.getOpenPositions()).toHaveLength(0);
-    expect(engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote).status).toBe(
+    expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe(
       'RECOVERY_BLOCKED',
     );
   });
@@ -156,24 +149,24 @@ describe('ShadowTradingEngine', () => {
     journal.failEvent = true;
     const engine = new ShadowTradingEngine(
       journal,
-      new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]]),
+      new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]]),
     );
-    expect(engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
+    expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
     expect(engine.getOpenPositions()).toHaveLength(1);
     expect(engine.getAuxiliaryEventFailureCount()).toBe(1);
   });
 
   it('uses executable entry for positive MFE and adverse MAE on both sides', () => {
     const journal = new MemoryJournal();
-    const policies = new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]] as const);
+    const policies = new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]] as const);
     const engine = new ShadowTradingEngine(journal, policies);
-    engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 103, marketDataQuality: 'HEALTHY' },
     );
     engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 3, receivedAtMs: 3_000, currentPrice: 98, marketDataQuality: 'HEALTHY' },
     );
     const long = engine.getOpenPositions()[0];
@@ -182,13 +175,13 @@ describe('ShadowTradingEngine', () => {
     expect(long.maeBps).toBeCloseTo((3 / 101) * 10_000);
 
     const shortEngine = new ShadowTradingEngine(new MemoryJournal(), policies);
-    shortEngine.open(intent('MOMENTUM_RIDE', 'ETHUSDT', 'SHORT'), quote);
+    shortEngine.open(intent('MICRO_BURST', 'ETHUSDT', 'SHORT'), quote);
     shortEngine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'ETHUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'ETHUSDT' },
       { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 96, marketDataQuality: 'HEALTHY' },
     );
     shortEngine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'ETHUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'ETHUSDT' },
       { exchangeTimeMs: 3, receivedAtMs: 3_000, currentPrice: 102, marketDataQuality: 'HEALTHY' },
     );
     const short = shortEngine.getOpenPositions()[0];
@@ -200,38 +193,38 @@ describe('ShadowTradingEngine', () => {
 
   it('rejects stop loosening and invalid stop requests', () => {
     const policy = (decision: ShadowPolicyDecision): ShadowStrategyPolicy => ({
-      strategyId: 'MOMENTUM_RIDE',
+      strategyId: 'MICRO_BURST',
       evaluateLifecycle: () => decision,
     });
     const longEngine = new ShadowTradingEngine(
       new MemoryJournal(),
-      new Map([['MOMENTUM_RIDE', policy({ action: 'MOVE_STOP', stop: 95 })]] as const),
+      new Map([['MICRO_BURST', policy({ action: 'MOVE_STOP', stop: 95 })]] as const),
     );
-    longEngine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    longEngine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     const tightened = longEngine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 1, receivedAtMs: 1_000, currentPrice: 101, marketDataQuality: 'HEALTHY' },
     );
     expect(tightened?.stop).toBe(95);
     const looseLong = new ShadowTradingEngine(
       new MemoryJournal(),
-      new Map([['MOMENTUM_RIDE', policy({ action: 'MOVE_STOP', stop: 94 })]] as const),
+      new Map([['MICRO_BURST', policy({ action: 'MOVE_STOP', stop: 94 })]] as const),
     );
-    looseLong.open({ ...intent('MOMENTUM_RIDE', 'ETHUSDT', 'LONG'), structuralStop: 95 }, quote);
+    looseLong.open({ ...intent('MICRO_BURST', 'ETHUSDT', 'LONG'), structuralStop: 95 }, quote);
     expect(
       looseLong.manage(
-        { strategyId: 'MOMENTUM_RIDE', symbol: 'ETHUSDT' },
+        { strategyId: 'MICRO_BURST', symbol: 'ETHUSDT' },
         { exchangeTimeMs: 1, receivedAtMs: 1_000, currentPrice: 101, marketDataQuality: 'HEALTHY' },
       )?.stop,
     ).toBe(95);
     const invalid = new ShadowTradingEngine(
       new MemoryJournal(),
-      new Map([['MOMENTUM_RIDE', policy({ action: 'MOVE_STOP', stop: Number.NaN })]] as const),
+      new Map([['MICRO_BURST', policy({ action: 'MOVE_STOP', stop: Number.NaN })]] as const),
     );
-    invalid.open(intent('MOMENTUM_RIDE', 'SOLUSDT', 'LONG'), quote);
+    invalid.open(intent('MICRO_BURST', 'SOLUSDT', 'LONG'), quote);
     expect(
       invalid.manage(
-        { strategyId: 'MOMENTUM_RIDE', symbol: 'SOLUSDT' },
+        { strategyId: 'MICRO_BURST', symbol: 'SOLUSDT' },
         { exchangeTimeMs: 1, receivedAtMs: 1_000, currentPrice: 101, marketDataQuality: 'HEALTHY' },
       )?.stop,
     ).toBe(90);
@@ -241,13 +234,13 @@ describe('ShadowTradingEngine', () => {
     const journal = new FailingJournal();
     const engine = new ShadowTradingEngine(
       journal,
-      new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]]),
+      new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]]),
     );
-    engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     journal.failPosition = true;
     const before = engine.getOpenPositions()[0];
     const after = engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 103, marketDataQuality: 'HEALTHY' },
     );
     expect(after).toEqual(before);
@@ -258,13 +251,13 @@ describe('ShadowTradingEngine', () => {
     const stopJournal = new FailingJournal();
     const stopEngine = new ShadowTradingEngine(
       stopJournal,
-      new Map([['MOMENTUM_RIDE', policyDecision({ action: 'MOVE_STOP', stop: 95 })]] as const),
+      new Map([['MICRO_BURST', policyDecision({ action: 'MOVE_STOP', stop: 95 })]] as const),
     );
-    stopEngine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    stopEngine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     stopJournal.failPosition = true;
     expect(
       stopEngine.manage(
-        { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+        { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
         { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 101, marketDataQuality: 'HEALTHY' },
       )?.stop,
     ).toBe(90);
@@ -272,13 +265,13 @@ describe('ShadowTradingEngine', () => {
     const closeJournal = new FailingJournal();
     const closeEngine = new ShadowTradingEngine(
       closeJournal,
-      new Map([['MOMENTUM_RIDE', policyDecision({ action: 'CLOSE', reason: 'TARGET' })]] as const),
+      new Map([['MICRO_BURST', policyDecision({ action: 'CLOSE', reason: 'TARGET' })]] as const),
     );
-    closeEngine.open(intent('MOMENTUM_RIDE', 'ETHUSDT', 'LONG'), quote);
+    closeEngine.open(intent('MICRO_BURST', 'ETHUSDT', 'LONG'), quote);
     closeJournal.failPosition = true;
     expect(
       closeEngine.manage(
-        { strategyId: 'MOMENTUM_RIDE', symbol: 'ETHUSDT' },
+        { strategyId: 'MICRO_BURST', symbol: 'ETHUSDT' },
         {
           exchangeTimeMs: 2,
           receivedAtMs: 2_000,
@@ -295,16 +288,16 @@ describe('ShadowTradingEngine', () => {
     const journal = new MemoryJournal();
     const engine = new ShadowTradingEngine(
       journal,
-      new Map([['MOMENTUM_RIDE', holdPolicy('MOMENTUM_RIDE')]]),
+      new Map([['MICRO_BURST', holdPolicy('MICRO_BURST')]]),
     );
-    engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     const writesAfterOpen = journal.positionWrites;
     engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 103, marketDataQuality: 'HEALTHY' },
     );
     engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 3, receivedAtMs: 3_000, currentPrice: 103, marketDataQuality: 'HEALTHY' },
     );
     expect(journal.positionWrites).toBe(writesAfterOpen + 1);
@@ -313,7 +306,7 @@ describe('ShadowTradingEngine', () => {
   it('persists policy diagnostics on the canonical position and lifecycle event', () => {
     const journal = new MemoryJournal();
     const policy: ShadowStrategyPolicy = {
-      strategyId: 'MOMENTUM_RIDE',
+      strategyId: 'MICRO_BURST',
       evaluateLifecycle: () => ({
         action: 'MOVE_STOP',
         stop: 95,
@@ -321,10 +314,10 @@ describe('ShadowTradingEngine', () => {
         diagnostics: { exitPolicyVersion: 'EXPECTED_CONTINUATION_V2', exitPressure: 0.25 },
       }),
     };
-    const engine = new ShadowTradingEngine(journal, new Map([['MOMENTUM_RIDE', policy]] as const));
-    engine.open(intent('MOMENTUM_RIDE', 'BTCUSDT', 'LONG'), quote);
+    const engine = new ShadowTradingEngine(journal, new Map([['MICRO_BURST', policy]] as const));
+    engine.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote);
     const managed = engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       { exchangeTimeMs: 2, receivedAtMs: 2_000, currentPrice: 101, marketDataQuality: 'HEALTHY' },
     );
 

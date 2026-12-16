@@ -103,7 +103,7 @@ function fixture() {
       closeCoordinator: coordinator,
       wait: async () => {},
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-      getRegimeConfig: () => undefined,
+      getProtectionConfig: () => undefined,
       getImmediateTriggerBufferPct: () => 0.001,
       logTradeEvent: async () => {},
     });

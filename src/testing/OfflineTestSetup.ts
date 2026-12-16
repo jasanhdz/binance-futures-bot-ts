@@ -9,6 +9,5 @@ vi.mock('dotenv', () => ({
 vi.mock('dotenv/config', () => ({}));
 
 process.env.DOTENV_CONFIG_PATH = '/dev/null';
-process.env.AEGIS_ENABLED = 'false';
 delete process.env.BINANCE_API_KEY;
 delete process.env.BINANCE_API_SECRET;

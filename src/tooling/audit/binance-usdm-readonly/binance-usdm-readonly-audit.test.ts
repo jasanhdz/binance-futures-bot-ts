@@ -23,7 +23,7 @@ function fakeTransport(
 ): ReadOnlyAuditTransport & { requests: ReadOnlyAuditTransportRequest[] } {
   const requests: ReadOnlyAuditTransportRequest[] = [];
   return {
-    kind: 'AEGIS_READ_ONLY_GET_TRANSPORT',
+    kind: 'USDM_READ_ONLY_GET_TRANSPORT',
     requests,
     async get(request) {
       requests.push(request);
@@ -128,7 +128,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
           origin: 'https://fapi.binance.com',
           mode: AUDIT_MODE,
         }),
-      ).toThrow('AEGIS_AUDIT_NON_GET_METHOD_PROHIBITED');
+      ).toThrow('USDM_AUDIT_NON_GET_METHOD_PROHIBITED');
     });
   }
 
@@ -148,7 +148,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
           origin: 'https://fapi.binance.com',
           mode: AUDIT_MODE,
         }),
-      ).toThrow('AEGIS_AUDIT_ENDPOINT_NOT_ALLOWLISTED');
+      ).toThrow('USDM_AUDIT_ENDPOINT_NOT_ALLOWLISTED');
     });
   }
 
@@ -161,7 +161,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
         mode: AUDIT_MODE,
         body: {},
       }),
-    ).toThrow('AEGIS_AUDIT_REQUEST_BODY_PROHIBITED');
+    ).toThrow('USDM_AUDIT_REQUEST_BODY_PROHIBITED');
   });
 
   it('rejects unsupported query parameters', () => {
@@ -173,7 +173,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
         mode: AUDIT_MODE,
         queryParameterNames: ['timestamp', 'unexpected'],
       }),
-    ).toThrow('AEGIS_AUDIT_UNSUPPORTED_QUERY_PARAMETER');
+    ).toThrow('USDM_AUDIT_UNSUPPORTED_QUERY_PARAMETER');
   });
 
   it('rejects the wrong production host', () => {
@@ -184,7 +184,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
         origin: 'https://testnet.binancefuture.com',
         mode: AUDIT_MODE,
       }),
-    ).toThrow('AEGIS_AUDIT_WRONG_HOST');
+    ).toThrow('USDM_AUDIT_WRONG_HOST');
   });
 
   it('rejects an invalid audit mode', () => {
@@ -195,7 +195,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
         origin: 'https://fapi.binance.com',
         mode: 'LIVE',
       }),
-    ).toThrow('AEGIS_AUDIT_MODE_INVALID');
+    ).toThrow('USDM_AUDIT_MODE_INVALID');
   });
 
   it('rejects a mutating adapter-shaped transport', () => {
@@ -206,12 +206,12 @@ describe('Binance USD-M read-only audit network boundary', () => {
           apiSecret: 'secret',
           mode: AUDIT_MODE,
           transport: {
-            kind: 'AEGIS_READ_ONLY_GET_TRANSPORT',
+            kind: 'USDM_READ_ONLY_GET_TRANSPORT',
             get: async () => ({ status: 200, url: '', redirected: false, json: async () => [] }),
             post: async () => undefined,
           } as unknown as ReadOnlyAuditTransport,
         }),
-    ).toThrow('AEGIS_AUDIT_MUTATION_ADAPTER_PROHIBITED');
+    ).toThrow('USDM_AUDIT_MUTATION_ADAPTER_PROHIBITED');
   });
 
   it('rejects excessive recvWindow', () => {
@@ -223,7 +223,7 @@ describe('Binance USD-M read-only audit network boundary', () => {
           mode: AUDIT_MODE,
           recvWindowMs: 5_001,
         }),
-    ).toThrow('AEGIS_AUDIT_RECV_WINDOW_EXCESSIVE');
+    ).toThrow('USDM_AUDIT_RECV_WINDOW_EXCESSIVE');
   });
 
   it('uses timestamp and bounded recvWindow without returning signature material', async () => {
@@ -238,13 +238,13 @@ describe('Binance USD-M read-only audit network boundary', () => {
 
   it('rejects a cross-host redirect response', async () => {
     const transport: ReadOnlyAuditTransport = {
-      kind: 'AEGIS_READ_ONLY_GET_TRANSPORT',
+      kind: 'USDM_READ_ONLY_GET_TRANSPORT',
       async get() {
         return { status: 200, url: 'https://example.com/', redirected: true, json: async () => [] };
       },
     };
     await expect(client(transport).getAccountInformationV3()).rejects.toThrow(
-      'AEGIS_AUDIT_REDIRECT_PROHIBITED',
+      'USDM_AUDIT_REDIRECT_PROHIBITED',
     );
   });
 
@@ -327,7 +327,7 @@ describe('exact-decimal position reconciliation', () => {
   it('rejects a position side inconsistent with account mode', () => {
     expect(() =>
       classifyPosition({ ...basePosition, positionSide: 'LONG', positionAmt: '0.01' }, 'ONE_WAY'),
-    ).toThrow('AEGIS_AUDIT_POSITION_MODE_CONFLICT');
+    ).toThrow('USDM_AUDIT_POSITION_MODE_CONFLICT');
   });
 });
 

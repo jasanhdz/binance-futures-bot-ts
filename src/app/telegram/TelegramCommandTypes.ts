@@ -1,11 +1,7 @@
 import { Exchange } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
-import { MLService } from '../ports/MLService';
 import { StateStore } from '../ports/StateStore';
 import { NinjaConfigManager } from '../../infra/config/ConfigLoader';
-import { AegisBlocksReportService } from './AegisBlocksReportService';
-import { AegisMomentumReportService } from './AegisMomentumReportService';
-import { AegisProbeReportService } from './AegisProbeReportService';
 
 export type TelegramCommandName =
   | 'help'
@@ -15,15 +11,8 @@ export type TelegramCommandName =
   | 'trade'
   | 'trades'
   | 'config'
-  | 'signal'
-  | 'signals'
   | 'risk'
-  | 'riskmode'
-  | 'brackets'
-  | 'report'
-  | 'blocks'
-  | 'momentum'
-  | 'probe';
+  | 'brackets';
 
 export type TelegramCommandResponse = string | string[];
 
@@ -41,7 +30,7 @@ export interface ParsedTelegramCommand {
   raw: string;
 }
 
-export interface AegisRuntimeSnapshot {
+export interface RuntimeSnapshot {
   tradingMode: string;
   isRunning?: boolean;
   tradesToday?: number;
@@ -50,37 +39,17 @@ export interface AegisRuntimeSnapshot {
   dailyPnlPct?: number;
   lastTradeDayReset?: number;
   liquidityStressBySymbol?: Record<string, number>;
+  microBurst?: { enabled: boolean; mode: string };
 }
 
 export interface TelegramCommandHandlerDeps {
   exchange: Exchange;
-  mlService: MLService;
   state: StateStore;
   configManager: NinjaConfigManager;
   logger?: Logger;
   tradingMode: string;
-  liveEnabled: boolean;
-  getRuntimeSnapshot?: () => AegisRuntimeSnapshot;
+  getRuntimeSnapshot?: () => RuntimeSnapshot;
   getActiveSymbols?: () => string[];
-  blocksReportService?: AegisBlocksReportService;
-  momentumReportService?: AegisMomentumReportService;
-  probeReportService?: AegisProbeReportService;
-  telegramMutationsEnabled?: boolean;
-  mutationAuditWriter?: TelegramMutationAuditWriter;
-}
-
-export interface TelegramMutationAuditRecord {
-  timestamp: string;
-  chat: string;
-  user: string;
-  command: string;
-  previous: string;
-  requested: string;
-  result: string;
-}
-
-export interface TelegramMutationAuditWriter {
-  append(record: TelegramMutationAuditRecord): Promise<void>;
 }
 
 export interface TelegramCommandRouterOptions {
@@ -88,12 +57,6 @@ export interface TelegramCommandRouterOptions {
   allowedUserIds?: string[];
   rateLimitMs?: number;
   now?: () => number;
-  mutationsEnabled?: boolean;
-}
-
-export interface TelegramMutationContext {
-  chatId: string;
-  userId: string;
 }
 
 export interface TelegramCommandHandlersPort {
@@ -104,16 +67,6 @@ export interface TelegramCommandHandlersPort {
   handleTrade(symbol?: string): Promise<TelegramCommandResponse>;
   handleTrades(): Promise<TelegramCommandResponse>;
   handleConfig(): Promise<TelegramCommandResponse>;
-  handleSignal(symbol?: string): Promise<TelegramCommandResponse>;
-  handleSignals(): Promise<TelegramCommandResponse>;
   handleRisk(): Promise<TelegramCommandResponse>;
-  handleRiskMode(
-    mode?: string,
-    context?: TelegramMutationContext,
-  ): Promise<TelegramCommandResponse> | TelegramCommandResponse;
   handleBrackets(): Promise<TelegramCommandResponse>;
-  handleReportToday(): Promise<TelegramCommandResponse>;
-  handleBlocks(args?: string[]): Promise<TelegramCommandResponse>;
-  handleMomentum(args?: string[]): Promise<TelegramCommandResponse>;
-  handleProbe(args?: string[]): Promise<TelegramCommandResponse>;
 }

@@ -21,12 +21,18 @@ class TelegramNotifier implements Notifier {
   }
 }
 
+/**
+ * Historical state file name. Kept unchanged so existing per-symbol state
+ * (data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json) keeps loading after restart.
+ */
+const STATE_FILE_NAME = 'aegis_state.json';
+
 export function createApplicationInfrastructure() {
   const logger = new FsLogger();
   return {
     logger,
     exchange: new BinanceExchange(logger),
-    stateStore: new FsStateStore('aegis_state.json'),
+    stateStore: new FsStateStore(STATE_FILE_NAME),
     notifier: new TelegramNotifier(logger),
     configManager: new NinjaConfigManager(),
   };

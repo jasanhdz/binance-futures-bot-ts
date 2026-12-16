@@ -7,10 +7,6 @@ import {
   type StrategyLossStateStorePort,
 } from './StrategyLossStateStore';
 
-export interface StrategyLossStateRegistryOptions {
-  legacyAegisFilePath?: string;
-}
-
 /**
  * Generic strategy loss registry. It can track any current or future strategy id,
  * including observational/manual buckets, without adding strategy-specific classes.
@@ -19,22 +15,11 @@ export class StrategyLossStateRegistry {
   private readonly stores = new Map<string, StrategyLossStateStorePort>();
   private readonly trackers = new Map<string, ConsecutiveLossTracker>();
 
-  constructor(private readonly options: StrategyLossStateRegistryOptions = {}) {}
-
   storeFor(strategyId: string): StrategyLossStateStorePort {
     const id = normalizeStrategyId(strategyId);
     const existing = this.stores.get(id);
     if (existing) return existing;
-    const store = new StrategyLossStateStore({
-      strategyId: id,
-      legacy:
-        id === 'AEGIS_TURBO' && this.options.legacyAegisFilePath
-          ? {
-              filePath: this.options.legacyAegisFilePath,
-              schemaId: 'aegis-consecutive-loss-state-v1',
-            }
-          : undefined,
-    });
+    const store = new StrategyLossStateStore({ strategyId: id });
     this.stores.set(id, store);
     return store;
   }

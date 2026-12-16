@@ -110,7 +110,7 @@ describe('PositionSupervisor stop replacement identity', () => {
     const supervisor = new PositionSupervisor(
       defaultDeps({
         exchange,
-        resolveOwner: (candidate) => (candidate.positionOwner === 'AEGIS' ? 'AEGIS' : 'MICRO'),
+        resolveOwner: (candidate) => (candidate.positionOwner === 'AEGIS' ? 'LEGACY' : 'MICRO'),
       }),
     );
     return {
@@ -530,26 +530,26 @@ describe('PositionSupervisor', () => {
     expect(store.flushed).toBe(true);
   });
 
-  it('confirms brackets exist for Aegis positions', async () => {
+  it('confirms brackets exist for legacy positions', async () => {
     const exchange = mockExchange({
       readActivePosition: vi.fn().mockResolvedValue(makePosition()),
       listCloseOrdersForSide: vi.fn().mockResolvedValue(STOP_VISIBLE),
     });
     const supervisor = new PositionSupervisor(
-      defaultDeps({ exchange, resolveOwner: () => 'AEGIS', requiresStop: () => false }),
+      defaultDeps({ exchange, resolveOwner: () => 'LEGACY', requiresStop: () => false }),
     );
     const result = await supervisor.supervise('XRPUSDT', makeState());
     expect(result.status).toBe('PROTECTED');
-    expect(result.owner).toBe('AEGIS');
+    expect(result.owner).toBe('LEGACY');
   });
 
-  it('returns UNKNOWN when Aegis position has no stop', async () => {
+  it('returns UNKNOWN when a legacy position has no stop', async () => {
     const exchange = mockExchange({
       readActivePosition: vi.fn().mockResolvedValue(makePosition()),
       listCloseOrdersForSide: vi.fn().mockResolvedValue([]),
     });
     const supervisor = new PositionSupervisor(
-      defaultDeps({ exchange, resolveOwner: () => 'AEGIS', requiresStop: () => false }),
+      defaultDeps({ exchange, resolveOwner: () => 'LEGACY', requiresStop: () => false }),
     );
     const result = await supervisor.supervise('XRPUSDT', makeState());
     expect(result.status).toBe('UNKNOWN');
@@ -581,13 +581,13 @@ describe('PositionSupervisor', () => {
     expect(result.reason).toBe('FLAT_READ_ERROR');
   });
 
-  it('returns UNKNOWN on bracket check failure for Aegis', async () => {
+  it('returns UNKNOWN on bracket check failure for legacy positions', async () => {
     const exchange = mockExchange({
       readActivePosition: vi.fn().mockResolvedValue(makePosition()),
       listCloseOrdersForSide: vi.fn().mockRejectedValue(new Error('api_error')),
     });
     const supervisor = new PositionSupervisor(
-      defaultDeps({ exchange, resolveOwner: () => 'AEGIS', requiresStop: () => false }),
+      defaultDeps({ exchange, resolveOwner: () => 'LEGACY', requiresStop: () => false }),
     );
     const result = await supervisor.supervise('XRPUSDT', makeState());
     expect(result.status).toBe('UNKNOWN');

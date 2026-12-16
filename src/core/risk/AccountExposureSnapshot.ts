@@ -20,7 +20,7 @@ export interface PositionSnapshot {
   /** Whether this position is in the configured symbol list. */
   inConfig: boolean;
   /** Strategy that owns this position, if determinable. */
-  owner?: 'MICRO' | 'AEGIS' | 'MOMENTUM' | 'EXTERNAL' | 'UNKNOWN';
+  owner?: 'MICRO' | 'LEGACY' | 'EXTERNAL' | 'UNKNOWN';
 }
 
 export interface PendingOrderSnapshot {

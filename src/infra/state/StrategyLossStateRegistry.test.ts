@@ -19,21 +19,21 @@ describe('StrategyLossStateRegistry', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it('tracks Aegis, Momentum, Micro Burst and manual independently', async () => {
+  it('tracks arbitrary strategy ids, Micro Burst and manual independently', async () => {
     const registry = new StrategyLossStateRegistry();
     const mode = 'LIVE';
 
-    await registry.record('AEGIS_TURBO', mode, {
+    await registry.record('STRATEGY_A', mode, {
       tradeId: 'a-1',
       closedAt: '2026-08-29T20:00:00.000Z',
       pnlUsdt: -1,
     });
-    await registry.record('MOMENTUM_RIDE', mode, {
+    await registry.record('STRATEGY_B', mode, {
       tradeId: 'm-1',
       closedAt: '2026-08-29T20:01:00.000Z',
       pnlUsdt: -2,
     });
-    await registry.record('MOMENTUM_RIDE', mode, {
+    await registry.record('STRATEGY_B', mode, {
       tradeId: 'm-2',
       closedAt: '2026-08-29T20:02:00.000Z',
       pnlUsdt: -3,
@@ -49,15 +49,15 @@ describe('StrategyLossStateRegistry', () => {
       pnlUsdt: -0.5,
     });
 
-    expect(registry.trackerValue('AEGIS_TURBO')).toBe(1);
-    expect(registry.trackerValue('MOMENTUM_RIDE')).toBe(2);
+    expect(registry.trackerValue('STRATEGY_A')).toBe(1);
+    expect(registry.trackerValue('STRATEGY_B')).toBe(2);
     expect(registry.trackerValue('MICRO_BURST')).toBe(0);
     expect(registry.trackerValue('MANUAL')).toBe(1);
 
-    const momentum = await registry.storeFor('MOMENTUM_RIDE').read(mode);
-    expect(momentum?.strategy_id).toBe('MOMENTUM_RIDE');
-    expect(momentum?.total_losses).toBe(2);
-    expect(momentum?.consecutive_losses).toBe(2);
+    const strategyB = await registry.storeFor('STRATEGY_B').read(mode);
+    expect(strategyB?.strategy_id).toBe('STRATEGY_B');
+    expect(strategyB?.total_losses).toBe(2);
+    expect(strategyB?.consecutive_losses).toBe(2);
   });
 
   it('supports a future strategy without adding a new store class', async () => {

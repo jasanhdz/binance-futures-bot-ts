@@ -1,4 +1,7 @@
-export type StrategyId = 'AEGIS_TURBO' | 'MOMENTUM_RIDE' | 'MICRO_BURST' | 'TEST_PROBE';
+export type StrategyId = 'MICRO_BURST' | 'TEST_PROBE';
+
+/** Retired strategy ids that may still appear in persisted state, history or journals. */
+export type LegacyStrategyId = 'AEGIS_TURBO' | 'MOMENTUM_RIDE';
 
 export type StrategyMode = 'OFF' | 'SHADOW' | 'LIVE';
 

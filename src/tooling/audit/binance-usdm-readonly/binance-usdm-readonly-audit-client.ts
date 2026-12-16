@@ -19,18 +19,18 @@ export const AUDIT_ENDPOINTS = [
 export type AuditEndpoint = (typeof AUDIT_ENDPOINTS)[number];
 
 export type AuditFailureCode =
-  | 'AEGIS_AUDIT_NON_GET_METHOD_PROHIBITED'
-  | 'AEGIS_AUDIT_ENDPOINT_NOT_ALLOWLISTED'
-  | 'AEGIS_AUDIT_REQUEST_BODY_PROHIBITED'
-  | 'AEGIS_AUDIT_REDIRECT_PROHIBITED'
-  | 'AEGIS_AUDIT_MUTATION_ADAPTER_PROHIBITED'
-  | 'AEGIS_AUDIT_UNSUPPORTED_QUERY_PARAMETER'
-  | 'AEGIS_AUDIT_WRONG_HOST'
-  | 'AEGIS_AUDIT_MODE_INVALID'
-  | 'AEGIS_AUDIT_CREDENTIAL_ABSENT'
-  | 'AEGIS_AUDIT_RECV_WINDOW_EXCESSIVE'
-  | 'AEGIS_AUDIT_AUTHENTICATION_FAILED'
-  | 'AEGIS_AUDIT_ENDPOINT_FAILURE';
+  | 'USDM_AUDIT_NON_GET_METHOD_PROHIBITED'
+  | 'USDM_AUDIT_ENDPOINT_NOT_ALLOWLISTED'
+  | 'USDM_AUDIT_REQUEST_BODY_PROHIBITED'
+  | 'USDM_AUDIT_REDIRECT_PROHIBITED'
+  | 'USDM_AUDIT_MUTATION_ADAPTER_PROHIBITED'
+  | 'USDM_AUDIT_UNSUPPORTED_QUERY_PARAMETER'
+  | 'USDM_AUDIT_WRONG_HOST'
+  | 'USDM_AUDIT_MODE_INVALID'
+  | 'USDM_AUDIT_CREDENTIAL_ABSENT'
+  | 'USDM_AUDIT_RECV_WINDOW_EXCESSIVE'
+  | 'USDM_AUDIT_AUTHENTICATION_FAILED'
+  | 'USDM_AUDIT_ENDPOINT_FAILURE';
 
 export class AuditPolicyError extends Error {
   constructor(readonly code: AuditFailureCode) {
@@ -104,15 +104,15 @@ export function assertAuditRequestPolicy(input: AuditPolicyInput): asserts input
     | 'limit'
   )[];
 } {
-  if (input.mode !== AUDIT_MODE) throw new AuditPolicyError('AEGIS_AUDIT_MODE_INVALID');
-  if (input.method !== 'GET') throw new AuditPolicyError('AEGIS_AUDIT_NON_GET_METHOD_PROHIBITED');
+  if (input.mode !== AUDIT_MODE) throw new AuditPolicyError('USDM_AUDIT_MODE_INVALID');
+  if (input.method !== 'GET') throw new AuditPolicyError('USDM_AUDIT_NON_GET_METHOD_PROHIBITED');
   if (!AUDIT_ENDPOINTS.includes(input.path as AuditEndpoint)) {
-    throw new AuditPolicyError('AEGIS_AUDIT_ENDPOINT_NOT_ALLOWLISTED');
+    throw new AuditPolicyError('USDM_AUDIT_ENDPOINT_NOT_ALLOWLISTED');
   }
   if (input.origin !== BINANCE_USDM_PRODUCTION_ORIGIN) {
-    throw new AuditPolicyError('AEGIS_AUDIT_WRONG_HOST');
+    throw new AuditPolicyError('USDM_AUDIT_WRONG_HOST');
   }
-  if (input.body !== undefined) throw new AuditPolicyError('AEGIS_AUDIT_REQUEST_BODY_PROHIBITED');
+  if (input.body !== undefined) throw new AuditPolicyError('USDM_AUDIT_REQUEST_BODY_PROHIBITED');
   const allowed = new Set([
     'timestamp',
     'recvWindow',
@@ -123,7 +123,7 @@ export function assertAuditRequestPolicy(input: AuditPolicyInput): asserts input
     'limit',
   ]);
   if ((input.queryParameterNames ?? []).some((name) => !allowed.has(name))) {
-    throw new AuditPolicyError('AEGIS_AUDIT_UNSUPPORTED_QUERY_PARAMETER');
+    throw new AuditPolicyError('USDM_AUDIT_UNSUPPORTED_QUERY_PARAMETER');
   }
 }
 
@@ -143,12 +143,12 @@ export interface ReadOnlyAuditTransportResponse {
 }
 
 export interface ReadOnlyAuditTransport {
-  readonly kind: 'AEGIS_READ_ONLY_GET_TRANSPORT';
+  readonly kind: 'USDM_READ_ONLY_GET_TRANSPORT';
   get(request: ReadOnlyAuditTransportRequest): Promise<ReadOnlyAuditTransportResponse>;
 }
 
 const defaultTransport: ReadOnlyAuditTransport = {
-  kind: 'AEGIS_READ_ONLY_GET_TRANSPORT',
+  kind: 'USDM_READ_ONLY_GET_TRANSPORT',
   async get(request) {
     return fetch(request.url, {
       method: request.method,
@@ -162,7 +162,7 @@ const defaultTransport: ReadOnlyAuditTransport = {
 function assertReadOnlyTransport(transport: ReadOnlyAuditTransport): void {
   const keys = Object.keys(transport).sort();
   if (
-    transport.kind !== 'AEGIS_READ_ONLY_GET_TRANSPORT' ||
+    transport.kind !== 'USDM_READ_ONLY_GET_TRANSPORT' ||
     typeof transport.get !== 'function' ||
     keys.some(
       (key) =>
@@ -170,7 +170,7 @@ function assertReadOnlyTransport(transport: ReadOnlyAuditTransport): void {
         typeof (transport as unknown as Record<string, unknown>)[key] === 'function',
     )
   ) {
-    throw new AuditPolicyError('AEGIS_AUDIT_MUTATION_ADAPTER_PROHIBITED');
+    throw new AuditPolicyError('USDM_AUDIT_MUTATION_ADAPTER_PROHIBITED');
   }
 }
 
@@ -201,9 +201,9 @@ export class BinanceUsdmReadOnlyAuditClient {
   private readonly transport: ReadOnlyAuditTransport;
 
   constructor(private readonly options: AuditClientOptions) {
-    if (options.mode !== AUDIT_MODE) throw new AuditPolicyError('AEGIS_AUDIT_MODE_INVALID');
+    if (options.mode !== AUDIT_MODE) throw new AuditPolicyError('USDM_AUDIT_MODE_INVALID');
     if (!options.apiKey || !options.apiSecret) {
-      throw new AuditPolicyError('AEGIS_AUDIT_CREDENTIAL_ABSENT');
+      throw new AuditPolicyError('USDM_AUDIT_CREDENTIAL_ABSENT');
     }
     this.origin = options.origin ?? BINANCE_USDM_PRODUCTION_ORIGIN;
     this.recvWindowMs = options.recvWindowMs ?? DEFAULT_RECV_WINDOW_MS;
@@ -211,7 +211,7 @@ export class BinanceUsdmReadOnlyAuditClient {
     this.now = options.now ?? Date.now;
     this.transport = options.transport ?? defaultTransport;
     if (this.recvWindowMs <= 0 || this.recvWindowMs > DEFAULT_RECV_WINDOW_MS) {
-      throw new AuditPolicyError('AEGIS_AUDIT_RECV_WINDOW_EXCESSIVE');
+      throw new AuditPolicyError('USDM_AUDIT_RECV_WINDOW_EXCESSIVE');
     }
     assertReadOnlyTransport(this.transport);
     assertAuditRequestPolicy({
@@ -324,17 +324,17 @@ export class BinanceUsdmReadOnlyAuditClient {
       const responseUrl = new URL(response.url || url);
       if (response.redirected || responseUrl.origin !== this.origin) {
         this.counters.redirects += 1;
-        throw new AuditPolicyError('AEGIS_AUDIT_REDIRECT_PROHIBITED');
+        throw new AuditPolicyError('USDM_AUDIT_REDIRECT_PROHIBITED');
       }
       const value = await response.json();
       if (response.status === 429) this.counters.rate_limit_responses += 1;
       if (response.status === 401 || response.status === 403) {
         this.counters.authentication_failures += 1;
-        throw new AuditPolicyError('AEGIS_AUDIT_AUTHENTICATION_FAILED');
+        throw new AuditPolicyError('USDM_AUDIT_AUTHENTICATION_FAILED');
       }
       if (response.status < 200 || response.status >= 300) {
         if (isBinanceTimeError(value)) this.counters.time_sync_failures += 1;
-        throw new AuditPolicyError('AEGIS_AUDIT_ENDPOINT_FAILURE');
+        throw new AuditPolicyError('USDM_AUDIT_ENDPOINT_FAILURE');
       }
       return {
         endpoint,

@@ -10,7 +10,7 @@ import { shadowPositionKey } from './ShadowPositionKey';
 const roots: string[] = [];
 const quote = { bestBid: 99, bestAsk: 101, observedAtMs: 2, status: 'HEALTHY' as const };
 const intent = {
-  strategyId: 'MOMENTUM_RIDE' as const,
+  strategyId: 'MICRO_BURST' as const,
   strategyVersion: 'v1',
   symbol: 'BTCUSDT',
   side: 'LONG' as const,
@@ -38,15 +38,15 @@ describe('FileShadowTradeJournal', () => {
     const dir = root();
     const journal = new FileShadowTradeJournal(path.join(dir, 'trades'), path.join(dir, 'events'));
     const close: ShadowStrategyPolicy = {
-      strategyId: 'MOMENTUM_RIDE',
+      strategyId: 'MICRO_BURST',
       evaluateLifecycle: () => ({ action: 'CLOSE', reason: 'TARGET' }),
     };
-    const engine = new ShadowTradingEngine(journal, new Map([['MOMENTUM_RIDE', close]]));
+    const engine = new ShadowTradingEngine(journal, new Map([['MICRO_BURST', close]]));
     expect(
       engine.open(intent, { ...quote, observedAtMs: intent.decisionReceivedAtMs }).status,
     ).toBe('OPENED');
     engine.manage(
-      { strategyId: 'MOMENTUM_RIDE', symbol: 'BTCUSDT' },
+      { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },
       {
         exchangeTimeMs: 172_800_001,
         receivedAtMs: 172_800_001,
@@ -70,17 +70,17 @@ describe('FileShadowTradeJournal', () => {
     const first = { ...intent, parentDecisionId: 'one' };
     const second = { ...intent, parentDecisionId: 'two' };
     const policy: ShadowStrategyPolicy = {
-      strategyId: 'MOMENTUM_RIDE',
+      strategyId: 'MICRO_BURST',
       evaluateLifecycle: () => ({ action: 'HOLD' }),
     };
-    const engine = new ShadowTradingEngine(journal, new Map([['MOMENTUM_RIDE', policy]]));
+    const engine = new ShadowTradingEngine(journal, new Map([['MICRO_BURST', policy]]));
     engine.open(first, { ...quote, observedAtMs: first.decisionReceivedAtMs });
     engine.open(
       { ...second, symbol: 'ETHUSDT' },
       { ...quote, observedAtMs: second.decisionReceivedAtMs },
     );
     journal.appendPosition({ ...journal.loadAllPositions()[0], tradeId: 'duplicate' });
-    const recovered = new ShadowTradingEngine(journal, new Map([['MOMENTUM_RIDE', policy]]));
+    const recovered = new ShadowTradingEngine(journal, new Map([['MICRO_BURST', policy]]));
     expect(
       recovered.open(first, { ...quote, observedAtMs: first.decisionReceivedAtMs }).status,
     ).toBe('RECOVERY_BLOCKED');
@@ -90,6 +90,6 @@ describe('FileShadowTradeJournal', () => {
         { ...quote, observedAtMs: second.decisionReceivedAtMs },
       ).status,
     ).toBe('SUPPRESSED');
-    expect(shadowPositionKey('MOMENTUM_RIDE', 'ETHUSDT').symbol).toBe('ETHUSDT');
+    expect(shadowPositionKey('MICRO_BURST', 'ETHUSDT').symbol).toBe('ETHUSDT');
   });
 });

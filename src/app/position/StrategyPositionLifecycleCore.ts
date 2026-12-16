@@ -9,7 +9,7 @@ import { BotState, Side } from '../../core/types';
 import { PositionInfo, SymbolFilters, TradingExchangePort } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
 import { Notifier } from '../ports/Notifier';
-import { RegimeConfig } from '../ports/RegimeStrategy';
+import { ProtectionConfig } from '../ports/ProtectionConfig';
 import { StateStore } from '../ports/StateStore';
 
 const DEFAULT_MAX_HOLD_MS = 8 * 60 * 60 * 1000;
@@ -70,31 +70,14 @@ export interface SafeStopMoveInput {
   useClosePosition?: boolean;
 }
 
-export interface AegisExitEyeInput {
-  symbol: string;
-  side: Side;
-  botState: BotState;
-  symbolState: StateStore;
-  position: PositionInfo;
-  markPrice: number;
-  currentRoe: number;
-  peakRoe: number;
-  lowestRoe: number;
-  tradeDurationMs: number;
-}
-
-export interface AegisPositionLifecycle {
-  manage(context: StrategyPositionLifecycleContext): Promise<void>;
-}
-
 export interface StrategyPositionLifecyclePorts {
   exchange: TradingExchangePort;
   logger: Logger;
   notifier: Notifier;
   defaultLeverage(symbol: string): number;
   requireBrackets(policy: StrategyLifecyclePolicy): boolean;
-  getRegimeConfig(symbol: string): RegimeConfig | undefined;
-  getGuardianConfig(symbol: string, regimeConfig?: RegimeConfig): GuardianConfig;
+  getProtectionConfig(symbol: string): ProtectionConfig | undefined;
+  getGuardianConfig(symbol: string, protectionConfig?: ProtectionConfig): GuardianConfig;
   isVerifiedBotOwnedState(state: BotState): boolean;
   isLegacyBotOwnedState(state: BotState): boolean;
   consecutiveLosses(): number;
@@ -155,22 +138,9 @@ export class StrategyPositionLifecycleCore {
     return this.manageLifecycle(policy, context);
   }
 
-  createAegisLifecycle(
-    policy: StrategyLifecyclePolicy,
-    exitEye: (input: AegisExitEyeInput) => Promise<boolean>,
-  ): AegisPositionLifecycle {
-    if (policy.strategyId !== 'AEGIS_TURBO') {
-      throw new Error(`AEGIS_LIFECYCLE_POLICY_MISMATCH:${policy.strategyId}`);
-    }
-    return {
-      manage: (context) => this.manageLifecycle(policy, context, exitEye),
-    };
-  }
-
   private async manageLifecycle(
     lifecyclePolicy: StrategyLifecyclePolicy,
     context: StrategyPositionLifecycleContext,
-    aegisExitEye?: (input: AegisExitEyeInput) => Promise<boolean>,
   ): Promise<void> {
     const { exchange, logger, notifier } = this.ports;
     const { symbol, botState, symbolState } = context;
@@ -192,9 +162,8 @@ export class StrategyPositionLifecycleCore {
             mode: 'IDLE',
             lastExitAt: Date.now(),
             lastExitReason: 'EXCLUDED_POSITION_NOW_FLAT',
-            probeModeActive: false,
           });
-          logger.warn('aegis_excluded_position_now_flat', {
+          logger.warn('position_excluded_position_now_flat', {
             symbol,
             side,
             ownershipStatus: botState.ownershipStatus ?? 'UNKNOWN',
@@ -203,7 +172,7 @@ export class StrategyPositionLifecycleCore {
           });
           return;
         }
-        logger.warn('aegis_manual_external_position_observed', {
+        logger.warn('position_manual_external_position_observed', {
           symbol,
           side,
           qtyAbs: position.qtyAbs,
@@ -221,7 +190,7 @@ export class StrategyPositionLifecycleCore {
           markPrice,
           leverage,
         );
-        logger.info('aegis_position_closed', {
+        logger.info('position_position_closed', {
           symbol,
           pnl: 'UNKNOWN_EXACT_CLOSE_UNAVAILABLE',
           balance: balance.toFixed(2),
@@ -236,7 +205,6 @@ export class StrategyPositionLifecycleCore {
           lastExitAt: Date.now(),
           lastExitReason: 'SL/TP',
           lastStopLossAt: botState.lastStopLossAt,
-          probeModeActive: false,
         });
         return;
       }
@@ -274,7 +242,7 @@ export class StrategyPositionLifecycleCore {
                 botState,
               );
             } catch (bracketError) {
-              logger.error('aegis_bracket_recreate_failed', {
+              logger.error('position_bracket_recreate_failed', {
                 symbol,
                 side,
                 error: String(bracketError),
@@ -285,13 +253,13 @@ export class StrategyPositionLifecycleCore {
           try {
             await this.ports.ensureBrackets(symbol, side, entryPrice, leverage, position, botState);
           } catch (bracketError) {
-            logger.error('aegis_bracket_recreate_failed', {
+            logger.error('position_bracket_recreate_failed', {
               symbol,
               side,
               error: String(bracketError),
             });
             await notifier.sendAlert(
-              'AEGIS BRACKET RECREATE FAILED',
+              'BRACKET RECREATE FAILED',
               `${symbol} | ${side}\n${String(bracketError).slice(0, 180)}`,
             );
           }
@@ -333,18 +301,18 @@ export class StrategyPositionLifecycleCore {
               });
             }
           } catch (bracketError) {
-            logger.error('aegis_manual_position_bracket_create_failed', {
+            logger.error('position_manual_position_bracket_create_failed', {
               symbol,
               side,
               error: String(bracketError),
             });
             await notifier.sendAlert(
-              'AEGIS MANUAL POSITION UNPROTECTED',
+              'MANUAL POSITION UNPROTECTED',
               `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(bracketError).slice(0, 180)}`,
             );
           }
         }
-        logger.info('aegis_manual_position_exit_logic_active', {
+        logger.info('position_manual_position_exit_logic_active', {
           symbol,
           side,
           entryPrice,
@@ -373,32 +341,13 @@ export class StrategyPositionLifecycleCore {
 
       const serverNow = await exchange.getServerTime();
       const tradeDuration = botState.lastEntryAt ? serverNow - botState.lastEntryAt : 0;
-      const regimeConfig = this.ports.getRegimeConfig(symbol);
-      if (aegisExitEye) {
-        const exitEyeClosed = await aegisExitEye({
-          symbol,
-          side,
-          botState: symbolState.get(),
-          symbolState,
-          position,
-          markPrice,
-          currentRoe,
-          peakRoe: updatedPeakRoe,
-          lowestRoe: updatedLowestRoe,
-          tradeDurationMs: tradeDuration,
-        });
-        if (exitEyeClosed) return;
-      }
-
+      const protectionConfig = this.ports.getProtectionConfig(symbol);
       // Do not replace an entry's frozen policy with a later regime reload.
-      const maxHoldMs = botState.lastMaxHoldMs ?? regimeConfig?.maxHoldMs ?? DEFAULT_MAX_HOLD_MS;
+      const maxHoldMs =
+        botState.lastMaxHoldMs ?? protectionConfig?.maxHoldMs ?? DEFAULT_MAX_HOLD_MS;
       if (tradeDuration > maxHoldMs && currentRoe > 0.02) {
         const timeLimitReason =
-          lifecyclePolicy.strategyId === 'MOMENTUM_RIDE'
-            ? 'MOMENTUM_TIME_LIMIT'
-            : lifecyclePolicy.strategyId === 'EXTERNAL'
-              ? 'MANUAL_TIME_LIMIT'
-              : 'AEGIS_TIME_LIMIT';
+          lifecyclePolicy.strategyId === 'EXTERNAL' ? 'MANUAL_TIME_LIMIT' : 'TIME_LIMIT';
         await exchange.closeSideMarketSafe(
           symbol,
           side,
@@ -410,7 +359,6 @@ export class StrategyPositionLifecycleCore {
           mode: 'IDLE',
           lastExitAt: Date.now(),
           lastExitReason: timeLimitReason,
-          probeModeActive: false,
         });
         await this.ports.notifyExit(symbol, side, timeLimitReason, botState, {
           exitPrice: markPrice,
@@ -441,7 +389,7 @@ export class StrategyPositionLifecycleCore {
         } catch {}
       }
 
-      const baseGuardianConfig = this.ports.getGuardianConfig(symbol, regimeConfig);
+      const baseGuardianConfig = this.ports.getGuardianConfig(symbol, protectionConfig);
       const guardianConfig: GuardianConfig = {
         ...baseGuardianConfig,
         beTriggerRoe:
@@ -531,7 +479,7 @@ export class StrategyPositionLifecycleCore {
               lastTrailStop: breakEvenPrice,
               lastStopPrice: breakEvenPrice,
             });
-            logger.info('aegis_break_even_stop_moved', {
+            logger.info('position_break_even_stop_moved', {
               symbol,
               side,
               entryPrice,
@@ -541,30 +489,35 @@ export class StrategyPositionLifecycleCore {
               peakRoe: updatedPeakRoe,
               beRoe: guardianConfig.beTriggerRoe,
             });
-            await this.ports.logTradeEvent(lifecyclePolicy.strategyId, symbol, 'BREAK_EVEN_EXECUTED', {
-              tradeId: botState.lastTradeId,
-              price: markPrice,
-              roe: currentRoe,
-              oldStop: moveResult.oldStopPrice ?? existingStop,
-              newStop: breakEvenPrice,
-              reason: 'MOVE_SL_BE',
-              metadata: {
-                symbol,
-                side,
-                entryPrice,
-                oldStopPrice: moveResult.oldStopPrice ?? existingStop,
-                newStopPrice: breakEvenPrice,
-                currentRoe,
-                peakRoe: updatedPeakRoe,
-                beRoe: guardianConfig.beTriggerRoe,
+            await this.ports.logTradeEvent(
+              lifecyclePolicy.strategyId,
+              symbol,
+              'BREAK_EVEN_EXECUTED',
+              {
+                tradeId: botState.lastTradeId,
+                price: markPrice,
+                roe: currentRoe,
+                oldStop: moveResult.oldStopPrice ?? existingStop,
+                newStop: breakEvenPrice,
                 reason: 'MOVE_SL_BE',
+                metadata: {
+                  symbol,
+                  side,
+                  entryPrice,
+                  oldStopPrice: moveResult.oldStopPrice ?? existingStop,
+                  newStopPrice: breakEvenPrice,
+                  currentRoe,
+                  peakRoe: updatedPeakRoe,
+                  beRoe: guardianConfig.beTriggerRoe,
+                  reason: 'MOVE_SL_BE',
+                },
               },
-            });
+            );
             await notifier.sendMessage(
               `🟢 **BREAK-EVEN ACTIVADO**\n${symbol} ${side}\nSL movido a BE: $${breakEvenPrice}\nROE: ${this.ports.formatRoe(currentRoe)}`,
             );
           } else if (moveResult.reason === 'exchange_error') {
-            logger.error('aegis_break_even_stop_move_failed', {
+            logger.error('position_break_even_stop_move_failed', {
               symbol,
               side,
               entryPrice,
@@ -574,27 +527,32 @@ export class StrategyPositionLifecycleCore {
               beRoe: guardianConfig.beTriggerRoe,
               error: moveResult.error,
             });
-            await this.ports.logTradeEvent(lifecyclePolicy.strategyId, symbol, 'BREAK_EVEN_FAILED', {
-              tradeId: botState.lastTradeId,
-              price: markPrice,
-              roe: currentRoe,
-              oldStop: moveResult.oldStopPrice ?? existingStop,
-              newStop: breakEvenPrice,
-              reason: 'MOVE_SL_BE_FAILED',
-              metadata: {
-                symbol,
-                side,
-                entryPrice,
-                oldStopPrice: moveResult.oldStopPrice ?? existingStop,
-                newStopPrice: breakEvenPrice,
-                currentRoe,
-                peakRoe: updatedPeakRoe,
-                beRoe: guardianConfig.beTriggerRoe,
-                error: moveResult.error,
+            await this.ports.logTradeEvent(
+              lifecyclePolicy.strategyId,
+              symbol,
+              'BREAK_EVEN_FAILED',
+              {
+                tradeId: botState.lastTradeId,
+                price: markPrice,
+                roe: currentRoe,
+                oldStop: moveResult.oldStopPrice ?? existingStop,
+                newStop: breakEvenPrice,
+                reason: 'MOVE_SL_BE_FAILED',
+                metadata: {
+                  symbol,
+                  side,
+                  entryPrice,
+                  oldStopPrice: moveResult.oldStopPrice ?? existingStop,
+                  newStopPrice: breakEvenPrice,
+                  currentRoe,
+                  peakRoe: updatedPeakRoe,
+                  beRoe: guardianConfig.beTriggerRoe,
+                  error: moveResult.error,
+                },
               },
-            });
+            );
             await notifier.sendAlert(
-              'AEGIS BREAK-EVEN FAILED',
+              'BREAK-EVEN FAILED',
               `${symbol} ${side}\nSL BE: ${breakEvenPrice}\n${String(moveResult.error || '').slice(0, 180)}`,
             );
           }
@@ -623,7 +581,7 @@ export class StrategyPositionLifecycleCore {
         });
         if (moveResult.moved) {
           symbolState.set({ lastTrailStop: trailingPrice, lastStopPrice: trailingPrice });
-          logger.info('aegis_trailing_stop_updated', { symbol, side, trailingPrice });
+          logger.info('position_trailing_stop_updated', { symbol, side, trailingPrice });
           await this.ports.logTradeEvent(lifecyclePolicy.strategyId, symbol, 'SL_MOVED', {
             tradeId: botState.lastTradeId,
             price: markPrice,
@@ -645,7 +603,6 @@ export class StrategyPositionLifecycleCore {
           mode: 'IDLE',
           lastExitAt: Date.now(),
           lastExitReason: action.reason,
-          probeModeActive: false,
         });
         await this.ports.notifyExit(symbol, side, action.reason, botState, {
           exitPrice: markPrice,

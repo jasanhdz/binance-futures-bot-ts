@@ -59,7 +59,7 @@ function fixture() {
   const service = new PositionProtectionService({
     exchange: exchange as any,
     logger,
-    getRegimeConfig: () => ({ hardStopRoe: -0.2, tpRoe: 0.3 }) as any,
+    getProtectionConfig: () => ({ hardStopRoe: -0.2, tpRoe: 0.3 }) as any,
     getImmediateTriggerBufferPct: () => 0.001,
     logTradeEvent,
     microStopConfirmationDelaysMs: [0],
