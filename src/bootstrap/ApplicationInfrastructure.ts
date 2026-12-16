@@ -6,6 +6,14 @@ import { binanceConnection } from '../config/views';
 import { TradingSettings } from '../config/TradingSettings';
 import type { Notifier } from '../notifications/Notifier';
 import type { AppContext } from './AppContext';
+import type { Logger } from '../observability/Logger';
+import { activeTestnetFaults, type TestnetFaults } from '../config/schema';
+import {
+  createFaultInjectingExchange,
+  dropSocketsOnce,
+  skewedLocalClock,
+} from '../exchange/TestnetFaultInjection';
+import { createWsWebSocket } from '../market-data/WsWebSocketFactory';
 
 /** Sends trade/position notifications to Telegram when `telegram.notifications.trades` is on. */
 class TelegramNotifier implements Notifier {
@@ -51,33 +59,75 @@ export function createApplicationInfrastructure(ctx: AppContext) {
         ? (text) => telegram.sendSystemLog(text)
         : undefined,
   });
+  const faults = config.testnet_faults;
+  // The schema already rejects active faults on mainnet; this is a second, local guard.
+  const faultsActive =
+    config.bot.environment === 'testnet' && activeTestnetFaults(faults).length > 0;
+  if (faultsActive)
+    logger.warn('testnet_faults_active', { environment: config.bot.environment, ...faults });
+  const binance = new BinanceExchange(logger, binanceConnection(config, secrets), {
+    clockSyncIntervalMs: config.execution.clock_sync_interval_ms,
+    metadataCacheTtlMs: config.execution.metadata_cache_ttl_ms,
+    positionLeverageFallback: config.protection.leverage,
+    prewarm: config.bot.mode === 'live',
+    userDataStream: {
+      enabled: config.user_data_stream.enabled,
+      keepaliveIntervalMs: config.user_data_stream.keepalive_interval_ms,
+    },
+    accountStateMaxAgeMs: config.execution.account_state_max_age_ms,
+    reconnect: {
+      baseDelayMs: config.market_data.reconnect_base_delay_ms,
+      maxDelayMs: config.market_data.reconnect_max_delay_ms,
+      stableConnectionMs: config.market_data.stable_connection_ms,
+      proactiveReconnectMs: config.market_data.proactive_reconnect_ms,
+    },
+    ...(faultsActive ? testnetFaultAdapterOptions(faults, logger) : {}),
+  });
   return {
     ctx,
     logger,
     telegram,
-    exchange: new BinanceExchange(logger, binanceConnection(config, secrets), {
-      clockSyncIntervalMs: config.execution.clock_sync_interval_ms,
-      metadataCacheTtlMs: config.execution.metadata_cache_ttl_ms,
-      positionLeverageFallback: config.protection.leverage,
-      prewarm: config.bot.mode === 'live',
-      userDataStream: {
-        enabled: config.user_data_stream.enabled,
-        keepaliveIntervalMs: config.user_data_stream.keepalive_interval_ms,
-      },
-      accountStateMaxAgeMs: config.execution.account_state_max_age_ms,
-      reconnect: {
-        baseDelayMs: config.market_data.reconnect_base_delay_ms,
-        maxDelayMs: config.market_data.reconnect_max_delay_ms,
-        stableConnectionMs: config.market_data.stable_connection_ms,
-        proactiveReconnectMs: config.market_data.proactive_reconnect_ms,
-      },
-    }),
+    exchange: faultsActive
+      ? createFaultInjectingExchange(
+          binance,
+          {
+            rejectNextStops: faults.reject_next_stops,
+            delayStopConfirmationMs: faults.delay_stop_confirmation_ms,
+          },
+          logger,
+        )
+      : binance,
     stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {
       codeCommitSha: ctx.build.commit,
       configHash: ctx.loaded.hash,
     }),
+  };
+}
+
+/** Clock and socket seams of the adapter, decorated with the active testnet faults. */
+function testnetFaultAdapterOptions(faults: TestnetFaults, logger: Logger) {
+  return {
+    ...(faults.clock_skew_ms ? { localClock: skewedLocalClock(faults.clock_skew_ms) } : {}),
+    ...(faults.drop_market_ws_after_ms
+      ? {
+          marketDataSocketFactory: dropSocketsOnce((url) => createWsWebSocket(url), {
+            afterMs: faults.drop_market_ws_after_ms,
+            label: 'market_data',
+            logger,
+          }),
+        }
+      : {}),
+    ...(faults.drop_user_stream_after_ms
+      ? {
+          userDataSocketFactory: dropSocketsOnce((url) => createWsWebSocket(url), {
+            afterMs: faults.drop_user_stream_after_ms,
+            label: 'user_data',
+            logger,
+          }),
+        }
+      : {}),
   };
 }
 

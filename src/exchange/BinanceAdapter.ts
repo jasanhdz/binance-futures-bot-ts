@@ -222,6 +222,7 @@ function isUnknownOrderError(error: unknown): boolean {
 
 import { WebSocketManager } from '../market-data/WebSocketManager';
 import type { ReconnectPolicy } from '../market-data/CombinedMarketDataHub';
+import type { RawWebSocket } from '../market-data/MarketDataHub';
 import type {
   BinanceDepthDiffEvent,
   BinanceDepthSnapshot,
@@ -248,6 +249,11 @@ export interface BinanceExchangeOptions {
   userDataStream?: { enabled: boolean; keepaliveIntervalMs?: number };
   /** `execution.account_state_max_age_ms`: stream-backed reads younger than this skip REST. */
   accountStateMaxAgeMs?: number;
+  /** Local wall clock behind ServerClock (default Date.now; testnet clock-skew injection). */
+  localClock?: () => number;
+  /** WebSocket factories (default `createWsWebSocket`; testnet socket-drop injection). */
+  marketDataSocketFactory?: (url: string) => RawWebSocket;
+  userDataSocketFactory?: (url: string) => RawWebSocket;
 }
 
 export class BinanceExchange implements Exchange {
@@ -256,6 +262,7 @@ export class BinanceExchange implements Exchange {
     fetchServerTime: () => this.fetchServerTimeForClock(),
     intervalMs: this.options.clockSyncIntervalMs ?? 60_000,
     logger: this.log,
+    localNow: this.options.localClock,
   });
   private cli = withSignedRequestPolicy(
     Binance({
@@ -333,6 +340,7 @@ export class BinanceExchange implements Exchange {
     this.wsManager = new WebSocketManager(this.cli, log, {
       isTestnet,
       reconnect: options.reconnect,
+      webSocketFactory: options.marketDataSocketFactory,
     });
     void this.enqueue(() => this.cli.futuresPing(), DEFAULT_REQUEST_WEIGHT, 'ping')
       .then(() => {
@@ -424,7 +432,7 @@ export class BinanceExchange implements Exchange {
         );
       },
       wsBaseUrl: this.connection.wsBaseUrl,
-      webSocketFactory: createWsWebSocket,
+      webSocketFactory: this.options.userDataSocketFactory ?? createWsWebSocket,
       onEvent: (event) => this.accountState.apply(event),
       onStatus: (status) => {
         this.accountState.setStreamHealthy(status === 'open');
