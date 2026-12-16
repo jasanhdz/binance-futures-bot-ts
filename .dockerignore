@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+dist
+coverage
+data
+logs
+reports
+docs
+research
+.env
+.env.*
+*.log
