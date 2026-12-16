@@ -103,7 +103,6 @@ describe('MicroBurstExecutionIntentFactory determinism', () => {
           blockedReason: () => undefined,
           stopRejection: () => undefined,
         } as never,
-        feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
       },

@@ -206,7 +206,6 @@ describe('Micro entry recovery with durable state and the runtime protection ser
           stopCoordinator: f.stopCoordinator!,
           sizeEntry: async (intent) => microTestSizing(intent, 2),
           captureProtectionIdentity: () => () => true,
-          feeBufferPct: 0,
           confirmationAttempts: 1,
           confirmationDelaysMs: [0],
           marketOpenAmbiguityDelaysMs: [0],

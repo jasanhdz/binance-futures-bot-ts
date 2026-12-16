@@ -106,3 +106,6 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   `prospective_validation.horizons_ms` / `conservative_entry_slippage_bps`,
   `market_archive.trade_retention_ms` / `raw_trade_archive` / `raw_depth_archive`.
   **Incompatible:** un YAML que aún las tenga no arranca (esquema estricto); bórralas.
+- Eliminada `execution.fee_buffer_pct`: solo alimentaba la `positionFraction` registrada
+  como metadato, nunca el tamaño (la reserva de comisiones del tamaño es
+  `risk.fee_reserve_bps`). **Incompatible:** bórrala de YAMLs propios.

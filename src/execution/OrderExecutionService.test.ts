@@ -83,7 +83,6 @@ function setup(overrides: Partial<OrderExecutionConfig> = {}) {
     sizeEntry: async (intent) => microTestSizing(intent, 2, { observedAtMs: () => now }),
     entryCoordinator: entry as unknown as OrderExecutionConfig['entryCoordinator'],
     stopCoordinator: stop as unknown as OrderExecutionConfig['stopCoordinator'],
-    feeBufferPct: 0,
     confirmationAttempts: 2,
     confirmationDelaysMs: [300, 500],
     marketOpenAmbiguityDelaysMs: [0, 0],

@@ -6,12 +6,12 @@ import { TradingSettings } from './TradingSettings';
 describe('TradingSettings', () => {
   it('exposes read-once views of the YAML config', () => {
     const settings = new TradingSettings(
-      testConfig({ bot: { mode: 'live' }, execution: { fee_buffer_pct: 0.02 } }),
+      testConfig({ bot: { mode: 'live' }, execution: { confirmation_attempts: 2 } }),
       { codeCommitSha: 'a'.repeat(40), configHash: 'c'.repeat(64) },
     );
     expect(settings.getMicroBurstConfig().mode).toBe('LIVE');
     expect(settings.getUniverseSymbols()).toEqual(['ETHUSDT', 'BTCUSDT']);
-    expect(settings.execution).toMatchObject({ feeBufferPct: 0.02, confirmationAttempts: 3 });
+    expect(settings.execution).toMatchObject({ confirmationAttempts: 2 });
     expect(settings.getMicroBurstProvenance()).toMatchObject({
       codeCommitSha: 'a'.repeat(40),
       configHash: 'c'.repeat(64),

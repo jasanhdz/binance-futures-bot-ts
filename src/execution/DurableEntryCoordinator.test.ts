@@ -306,7 +306,6 @@ function shared(coordinator: DurableEntryCoordinator) {
     stopRejection: () => undefined,
   };
   const service = new OrderExecutionService(exchange as unknown as TradingExchangePort, logger, {
-    feeBufferPct: 0,
     confirmationAttempts: 1,
     confirmationDelaysMs: [0],
     marketOpenAmbiguityDelaysMs: [0],
@@ -478,7 +477,6 @@ describe('durable entry aperture', () => {
         sizeEntry: async (value) => microTestSizing(value, 2),
         unprotectedCheckIntervalMs: 1,
         maxUnprotectedMs: 5,
-        feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
         entryCoordinator: f.coordinator,
@@ -602,7 +600,6 @@ describe('durable entry aperture', () => {
         sizeEntry: async (value) => microTestSizing(value, 2),
         unprotectedCheckIntervalMs: 1,
         maxUnprotectedMs: 5,
-        feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
         entryCoordinator: f.coordinator,
@@ -696,7 +693,6 @@ describe('durable entry aperture', () => {
         sizeEntry: async (value) => microTestSizing(value, 2),
         unprotectedCheckIntervalMs: 1,
         maxUnprotectedMs: 5,
-        feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
         entryCoordinator: f.coordinator,

@@ -303,7 +303,6 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
         };
       },
       isEntryCurrent: (intent, quantity) => entries.isEntryCurrent(intent, quantity),
-      feeBufferPct: settings.execution.feeBufferPct,
       confirmationAttempts: settings.execution.confirmationAttempts,
       confirmationDelaysMs: [...settings.execution.confirmationDelaysMs],
       unprotectedCheckIntervalMs: settings.execution.unprotectedCheckIntervalMs,

@@ -222,7 +222,6 @@ brackets, break-even y trailing. Las posiciones de micro-burst usan su propia po
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `execution.fee_buffer_pct` | número 0–0,5 | `0.03` | Solo informativo: descuenta esta fracción del wallet al calcular la `positionFraction` que se registra. **No afecta al tamaño** (el tamaño lo decide `risk`). | |
 | `execution.confirmation_attempts` | entero > 0 | `3` | Reintentos de la comprobación cruzada de la posición tras el fill. | |
 | `execution.confirmation_delays_ms` | lista de enteros ≥ 0, ≥ attempts | `[300, 500, 1000]` | Espera antes de cada intento. | |
 | `execution.recv_window_ms` | entero 1000–60000 | `20000` | `recvWindow` de todas las peticiones firmadas. | |

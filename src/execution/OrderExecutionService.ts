@@ -49,8 +49,6 @@ export interface OrderExecutionConfig {
   ) => Promise<MicroBurstLiveSizingResult>;
   entryCoordinator: Pick<DurableEntryCoordinator, 'withLiveHandoff' | 'execute' | 'blockedReason'>;
   stopCoordinator: Pick<DurableStopCoordinator, 'supervise' | 'blockedReason' | 'stopRejection'>;
-  /** Fraction of the available wallet reported as reserved for fees (metadata only). */
-  feeBufferPct: number;
   /** Position cross-check after the fill: attempts and the delay before each retry. */
   confirmationAttempts: number;
   confirmationDelaysMs: number[];
@@ -395,10 +393,9 @@ export class OrderExecutionService implements StrategyExecutionPort {
       }
 
       const openedAt = await this.exchange.getServerTime();
-      const effectiveWallet = availableWallet * (1 - clamp(this.config.feeBufferPct, 0, 0.5));
       const marginUsed = position.isolatedMargin ?? (entryPrice * openedQuantity) / intent.leverage;
       const actualPositionFraction =
-        effectiveWallet > 0 ? Math.min(intent.positionFraction, marginUsed / effectiveWallet) : 0;
+        availableWallet > 0 ? Math.min(intent.positionFraction, marginUsed / availableWallet) : 0;
       return {
         status: 'OPENED',
         identity: intent.identity,
@@ -748,8 +745,4 @@ export function marketOpenClientOrderId(intent: StrategyExecutionIntent, attempt
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }

@@ -23,7 +23,6 @@ export interface RuntimeProvenance {
 }
 
 export interface ExecutionSettings {
-  feeBufferPct: number;
   confirmationAttempts: number;
   confirmationDelaysMs: number[];
   unprotectedCheckIntervalMs: number;
@@ -53,7 +52,6 @@ export class TradingSettings {
     this.guardian = guardianConfig(config);
     this.symbols = Object.freeze([...config.universe.symbols]);
     this.execution = Object.freeze({
-      feeBufferPct: config.execution.fee_buffer_pct,
       confirmationAttempts: config.execution.confirmation_attempts,
       confirmationDelaysMs: [...config.execution.confirmation_delays_ms],
       unprotectedCheckIntervalMs: config.execution.unprotected_check_interval_ms,

@@ -394,7 +394,6 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
   }
   const makeExecution = () =>
     new OrderExecutionService(exchange, logger, {
-      feeBufferPct: 0.05,
       confirmationAttempts: 1,
       confirmationDelaysMs: [],
       entryCoordinator: entry,

@@ -78,7 +78,6 @@ protection:
   max_hold_ms: 28800000 # 8 h
 
 execution:
-  fee_buffer_pct: 0.03 # keep 3% of available wallet aside for fees when sizing
   confirmation_attempts: 3
   confirmation_delays_ms: [300, 500, 1000]
   recv_window_ms: 20000 # signed-request recvWindow, applied to every signed REST call

@@ -200,8 +200,6 @@ export const ProtectionSchema = z
 // ─── execution ──────────────────────────────────────────────────────────────
 export const ExecutionSchema = z
   .object({
-    /** Fraction of available wallet kept aside for fees when sizing (0..0.5). */
-    fee_buffer_pct: z.number().min(0).max(0.5).default(0.03),
     /** Order-fill confirmation polling after an entry is sent. */
     confirmation_attempts: positiveInt().default(3),
     confirmation_delays_ms: z.array(nonNegativeInt()).min(1).default([300, 500, 1000]),
