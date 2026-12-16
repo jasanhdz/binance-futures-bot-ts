@@ -50,3 +50,19 @@ describe('startup failure cleanup', () => {
     );
   });
 });
+
+describe('offline startup check', () => {
+  it('composes the whole runtime from config without network access', async () => {
+    const { runStartupCheck } = await import('./bootstrap/StartupCheck');
+    const { testConfig, testSecrets } = await import('./testing/testConfig');
+    const config = testConfig({ bot: { mode: 'live' }, risk: { max_leverage: 3 } });
+    const text = runStartupCheck({
+      config,
+      loaded: { config, path: '/tmp/bot.yaml', hash: 'f'.repeat(64) },
+      secrets: testSecrets(),
+      build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+    });
+    expect(text).toContain('leverage <= 3x');
+    expect(text).toContain('OK: runtime composed offline');
+  });
+});

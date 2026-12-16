@@ -1,0 +1,99 @@
+/**
+ * `node dist/main.js --check`: builds the whole trading runtime from the real
+ * config with an offline exchange (every call throws) and in-memory state, so
+ * wiring and config mistakes surface without touching Binance, Telegram, the
+ * net-loss ledger or the durable journals.
+ */
+import type { Exchange } from '../exchange/Exchange';
+import type { Logger } from '../observability/Logger';
+import type { StateStore } from '../persistence/StateStore';
+import type { BotState } from '../shared/types';
+import { TradingSettings } from '../config/TradingSettings';
+import { DurableEntryCoordinator } from '../execution/DurableEntryCoordinator';
+import { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
+import { DurableCloseCoordinator } from '../execution/DurableCloseCoordinator';
+import { InMemoryExecutionJournal } from '../execution/ExecutionJournal';
+import type { AppContext } from './AppContext';
+import { formatStartupBanner, startupBannerFields } from './StartupBanner';
+import { composeTradingRuntime } from './TradingComposition';
+
+function offlineExchange(): Exchange {
+  return new Proxy({} as Exchange, {
+    get(_target, property) {
+      if (property === 'then') return undefined;
+      return () => {
+        throw new Error(`OFFLINE_CHECK: exchange.${String(property)} is not available`);
+      };
+    },
+  });
+}
+
+function memoryState(): StateStore {
+  const stores = new Map<string, StateStore>();
+  const make = (): StateStore => {
+    let state = { mode: 'IDLE' } as BotState;
+    return {
+      get: () => state,
+      set: (patch) => (state = { ...state, ...patch }),
+      reset: () => (state = { mode: 'IDLE' } as BotState),
+      flush: async () => undefined,
+      forSymbol: (symbol) => stores.get(symbol) ?? stores.set(symbol, make()).get(symbol)!,
+    };
+  };
+  return make();
+}
+
+const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+export function runStartupCheck(ctx: AppContext): string {
+  const { config } = ctx;
+  const exchange = offlineExchange();
+  const scope = { account: 'offline-check', environment: config.bot.environment };
+  const settings = new TradingSettings(config, {
+    codeCommitSha: ctx.build.commit,
+    configHash: ctx.loaded.hash,
+  });
+  const trading = composeTradingRuntime(
+    {
+      exchange,
+      logger: silentLogger,
+      state: memoryState(),
+      notifier: { sendMessage: async () => undefined, sendAlert: async () => undefined },
+      settings,
+      entryCoordinator: new DurableEntryCoordinator({
+        scope,
+        journal: () => new InMemoryExecutionJournal(),
+        lookup: async () => null,
+        confirmHandoff: async () => false,
+      }),
+      stopCoordinator: new DurableStopCoordinator({
+        scope,
+        exchange,
+        journal: () => new InMemoryExecutionJournal(),
+      }),
+      closeCoordinator: new DurableCloseCoordinator({
+        scope,
+        exchange,
+        journal: () => new InMemoryExecutionJournal(),
+      }),
+    },
+    {
+      symbols: [...config.universe.symbols],
+      tickIntervalMs: config.runtime.tick_interval_ms,
+      adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
+      supervisionConcurrency: config.runtime.supervision_concurrency,
+      tradingMode: config.runtime.trade_history_label,
+    },
+  );
+  const limits = trading.risk.limits();
+  return [
+    formatStartupBanner(startupBannerFields(ctx)),
+    `Supervision: every ${config.runtime.tick_interval_ms} ms, ` +
+      `${config.runtime.supervision_concurrency} symbols in parallel, ` +
+      `adoption scan every ${config.runtime.adoption_scan_interval_ms} ms`,
+    `Sizing: ${(limits.perTradePct * 100).toFixed(2)}% of equity at the stop ` +
+      `(fees ${limits.feeReserveBps} bps + stop stress ${limits.stopStressBps} bps), ` +
+      `leverage <= ${limits.maxLeverage}x`,
+    'OK: runtime composed offline (no network, no journals, no ledger opened)',
+  ].join('\n');
+}

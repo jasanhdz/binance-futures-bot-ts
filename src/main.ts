@@ -7,6 +7,20 @@ import { loadSecrets } from './config/secrets';
 import { createCommandListener } from './bootstrap/CommandComposition';
 import { composeStrategyRuntime } from './bootstrap/StrategyComposition';
 import { MarketDataDiagnosticsServer } from './observability/MarketDataDiagnosticsServer';
+import { runStartupCheck } from './bootstrap/StartupCheck';
+
+export const HELP_TEXT = `Usage: node dist/main.js [options]
+
+Runs the Binance USDT-M micro-burst bot (supervision loop + strategy producers).
+
+Options:
+  --config <path>    YAML config (default: $BOT_CONFIG or config/bot.yaml)
+  --env-file <path>  secrets file (default: .env)
+  --check            load config and secrets, build every runtime object offline
+                     (no exchange, Telegram or network access), print a summary, exit
+  --help             show this help
+
+Related: npm run config:check, npm run risk:reset -- --reason "<why>"`;
 
 export async function cleanupFailedStartup(input: {
   commands?: { stop(): void } | null;
@@ -36,13 +50,26 @@ export function createAppContext(argv: readonly string[] = process.argv.slice(2)
 }
 
 /** Process entry point and application composition root. */
-async function main(): Promise<void> {
+async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(HELP_TEXT);
+    return;
+  }
   let ctx: AppContext;
   try {
-    ctx = createAppContext();
+    ctx = createAppContext(argv);
   } catch (error) {
     console.error(error instanceof ConfigError ? error.message : error);
     process.exitCode = 1;
+    return;
+  }
+  if (argv.includes('--check')) {
+    try {
+      console.log(runStartupCheck(ctx));
+    } catch (error) {
+      console.error('Startup check failed:', error);
+      process.exitCode = 1;
+    }
     return;
   }
 
