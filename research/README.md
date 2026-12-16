@@ -15,6 +15,10 @@ the Binance read-only credentials of `research:audit:account`, loaded through
 | `record/`  | Public market-data capture: frozen collector, capture supervisor, causal raw archive writers.                                                                   |
 | `replay/`  | Replays of recorded decisions: exact single-input replay, paired execution replay, pattern comparison, offline exit comparison and the paper-trading simulator. |
 | `analyze/` | Reports over what the bot recorded: shadow signals/outcomes and shadow (paper) trades.                                                                          |
+| `data/`    | Public Binance USD-M archives (data.binance.vision, no keys): downloader, zip/CSV parsers; gitignored cache in `data/cache/`.                                    |
+| `signals/` | Generic signal files: recorded micro-burst intents, and `approx-v1` (kline-only approximation of the micro trigger).                                            |
+| `edge/`    | Strategy-agnostic edge tooling on public trades: breakeven/paths, control baselines, maker simulation, horizon grid, CSV returns.                                |
+| `lib/`     | Statistics (day-block bootstrap, PF, multiple testing) and the cost model (fees, slippage, funding).                                                            |
 | `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
 | `shared/`  | Small CLI helpers.                                                                                                                                              |
 
@@ -38,6 +42,22 @@ npm run research:analyze:trades -- --logs-dir logs --symbol SOLUSDT
 npm run research:audit:account -- --output-root /tmp/usdm-audit --data-dir data
 ```
 
+```bash
+# Edge research (offline after the download; outputs default to research/data/cache/reports)
+npm run research:data:download -- --kind aggTrades --symbols ETHUSDT --from 2026-08-15 --to 2026-10-13
+npm run research:data:signals -- --source approx --symbols ETHUSDT --from 2026-08-15 --to 2026-10-13 --out research/data/cache/signals/approx.jsonl
+npm run research:analyze:breakeven -- --signals research/data/cache/signals/approx.jsonl
+npm run research:analyze:baselines -- --signals research/data/cache/signals/approx.jsonl
+npm run research:simulate:maker -- --signals research/data/cache/signals/approx.jsonl
+npm run research:analyze:horizons -- --signals research/data/cache/signals/approx.jsonl
+npm run research:analyze:returns -- --csv trades.csv --value-col net_bps --time-col entry_ms
+```
+
+Signals are JSONL of `{id, source, symbol, ts, side, entryRef?, stopPrice?, targetPrice?,
+stopBps?, targetBps?, levelPrice?}`; any future strategy that writes this shape can reuse
+the edge tooling. First study with these tools:
+[micro-burst edge v1](../docs/research/reports/2026-12-micro-burst-edge-v1.md).
+
 Run any command with `--help` for its arguments and output.
 
 ## Rules
@@ -47,4 +67,7 @@ Run any command with `--help` for its arguments and output.
   a dedicated read-only client whose mutation counters must stay at zero
   (`audit/binance-usdm-readonly`, guarded by a static import check in its tests).
 - Outputs (captures, reports) are written to explicit directories given on the command
-  line — never into the repository.
+  line — never into the repository. The edge tooling defaults to the gitignored
+  `research/data/cache/` (downloads, extracted signals, generated reports).
+- Public market data comes only from data.binance.vision (unsigned HTTPS, checksum
+  verified); `research:data:download` is the only edge command that uses the network.

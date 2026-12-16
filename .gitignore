@@ -30,6 +30,7 @@ logs/*
 
 # Generated reports, charts, and exports (small evidence lives in docs/history/evidence/)
 reports/
+!docs/research/reports/
 analysis/*.png
 analysis/*.csv
 *.csv
@@ -54,3 +55,6 @@ config/*.local.yaml
 *.gz
 *.zip
 *.tar
+
+# Research data cache (public downloads, extracted subsets of recorded data)
+research/data/cache/

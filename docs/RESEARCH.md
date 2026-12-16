@@ -21,6 +21,7 @@ flowchart LR
 | **Replay** | `research:replay:exact` (una decisión con sus inputs exactos), `research:replay:paired` (ejecución pareada), `research:replay:patterns` (comparar patrones sobre decisiones grabadas) | Reproducibilidad y comparación de variantes sobre los mismos datos. |
 | **Analyze** | `research:analyze:signals`, `research:analyze:trades` | Informes de señales shadow y resultados por horizonte; paper trades por símbolo. |
 | **Audit** | `research:audit:account` | Auditoría de la cuenta real (solo GET firmados), reconciliada con el estado local. |
+| **Edge** | `research:data:download` (datos públicos de data.binance.vision), `research:data:signals`, `research:analyze:breakeven`, `research:analyze:baselines`, `research:simulate:maker`, `research:analyze:horizons`, `research:analyze:returns` | Trayectorias MFE/MAE tras latencia, bruto vs neto con costes, señal frente a controles, entradas maker y rejillas de horizonte, con IC por bootstrap de días. Válido para cualquier estrategia que escriba señales `{symbol, ts, side, …}`. |
 
 Reglas: `research/` puede importar de `src/`, nunca al revés; la investigación nunca envía,
 cancela ni modifica órdenes; las salidas van a directorios fuera del repo. Todos los
@@ -52,7 +53,10 @@ Todos, no alguno:
 4. **Mejor que líneas base** sobre los mismos datos: `RANDOM_SIDE` (mismas entradas con
    lado aleatorio) y `TIME_SHIFT` (mismas reglas desplazadas en el tiempo). Si no las
    supera, no hay señal. `research:analyze:signals` ya informa de ambas líneas base
-   (`MicroBurstProspectiveAnalyzer`) cuando hay trayectorias crudas.
+   (`MicroBurstProspectiveAnalyzer`) cuando hay trayectorias crudas, y
+   `research:analyze:baselines` lo hace (más `RANDOM_TIME`) sobre datos públicos. Usa
+   `TIME_SHIFT` solo hacia delante: desplazar hacia atrás cae en el movimiento que generó
+   la señal y produce falsas "victorias" (ver el estudio v1).
 5. **Walk-forward por bloques de días:** ajustar en unos días, validar en los siguientes,
    sin reutilizar el bloque de validación para ajustar.
 6. **Piloto pequeño** en real con pérdida fija y baja (`risk.per_trade_pct` mínimo,
@@ -60,7 +64,14 @@ Todos, no alguno:
    abandono escrito. Comparar el piloto con lo esperado en shadow.
 
 Micro-burst hoy **no** cumple el criterio 3 (ver
-[evidencia](strategies/micro-burst.md#evidencia-y-estado)).
+[evidencia](strategies/micro-burst.md#evidencia-y-estado)) y tampoco el 4: no tiene
+ventaja bruta frente a controles.
+
+## Estudios
+
+| Fecha | Estudio | Conclusión |
+| ----- | ------- | ---------- |
+| 2026-12 | [Micro-burst: ¿hay ventaja neta? (v1)](research/reports/2026-12-micro-burst-edge-v1.md) | Sin ventaja bruta (274 episodios registrados: +0,22 bps [−1,90, +2,31]; neto taker −12,15 [−14,31, −10,16]); maker y horizontes de 15–60 min tampoco. Recomendación: descartar micro-burst. |
 
 ## Backlog de ideas (hipótesis sin validar)
 
@@ -68,8 +79,8 @@ Ninguna está probada. Son candidatas para el proceso de arriba, no recomendacio
 
 | Idea | Hipótesis | Por qué podría ayudar | Riesgo / coste |
 | ---- | --------- | --------------------- | -------------- |
-| Entradas maker / post-only | Entrar con órdenes límite reduce la comisión de ~10 bps i/v a casi la mitad o menos. | El problema principal medido es el coste frente a movimientos de 0–5 bps. | Selección adversa y órdenes no ejecutadas. |
-| Horizontes más largos (15–60 min) | Movimientos esperados mayores hacen pequeña la comisión relativa. | Mismo motor de niveles, otra escala. | Menos operaciones; stops más anchos = menos tamaño. |
+| Entradas maker / post-only | Entrar con órdenes límite reduce la comisión de ~10 bps i/v a casi la mitad o menos. | El problema principal medido es el coste frente a movimientos de 0–5 bps. | Selección adversa y órdenes no ejecutadas. **Probado con la señal micro en el estudio v1: no la rescata** (selección adversa, bruto nulo). |
+| Horizontes más largos (15–60 min) | Movimientos esperados mayores hacen pequeña la comisión relativa. | Mismo motor de niveles, otra escala. | Menos operaciones; stops más anchos = menos tamaño. **Probado con la señal micro en el estudio v1: 0 de 60 celdas positivas.** |
 | Menos símbolos y más líquidos | Spreads y slippage menores en BTC/ETH. | Reduce costes ocultos. | Menos oportunidades. |
 | Carry de funding / basis | Cobrar funding con exposición cubierta. | No depende de predecir dirección a corto plazo. | Requiere spot o cobertura; riesgo de cambio de funding. |
 | Reversión tras cascadas de liquidación | Tras liquidaciones masivas el precio sobre-reacciona y revierte. | Evento identificable con datos públicos. | Pocos eventos; colas muy gruesas. |

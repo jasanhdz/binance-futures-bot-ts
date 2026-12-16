@@ -1,8 +1,8 @@
 node_modules/
 dist/
 coverage/
-data/
-logs/
+/data/
+/logs/
 reports/
 package-lock.json
 .env

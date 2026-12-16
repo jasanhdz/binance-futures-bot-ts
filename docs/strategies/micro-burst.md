@@ -155,6 +155,7 @@ Resumen honesto de lo que se sabe hasta diciembre de 2026:
 | 310 salidas shadow (2026-08-28 → 09-04, coste 14 bps) | Media **−14,2 bps netos** por operación, IC 95 % [−15,4, −12,9]. |
 | 14 operaciones reales verificadas (2026-09-07 → 10-02) | **13 con pérdida, 1 ganadora**, total **−19,39 USDT**; en varias las comisiones superaron al PnL bruto. |
 | Era Aegis (antes de micro-burst) | 146 operaciones 6–11 may: +45,27 USD (PF 1,27); 718 episodios 7 may–15 ago: ≈ −425 USD netos. |
+| Estudio de ventaja v1 (2026-12, [informe](../research/reports/2026-12-micro-burst-edge-v1.md)) | 274 episodios registrados sobre aggTrades públicos: **bruto +0,22 bps [−1,90, +2,31]**, indistinguible de lado aleatorio y hora aleatoria; neto taker −12,15 [−14,31, −10,16]. Igual con 1.049 episodios de una aproximación con velas. Maker y horizontes 15–60 min no lo arreglan. |
 | Costes | Comisiones ≈ **10 bps ida y vuelta** sobre el nocional ([revisión de pérdidas](../history/micro-burst-loss-review-2026-09-29.md)), frente a movimientos útiles típicos de **0–5 bps** en el horizonte de la estrategia. |
 
 El detalle (operación por operación, fuentes y desglose por motivo de salida) está en
@@ -166,5 +167,7 @@ pero no incluyen costes reales ni ejecución y no son comparables.
 
 **Conclusión: no se ha demostrado una ventaja neta positiva.** Con comisiones de taker de
 ~10 bps ida y vuelta, un movimiento esperado de pocos bps no puede ser rentable; la
-mayoría de las operaciones se cierran por fallo temprano. El bot debe quedarse en
+mayoría de las operaciones se cierran por fallo temprano. El estudio v1 va más allá: la
+señal no tiene ventaja **bruta** (antes de costes), así que ni una salida mejor ni
+entradas maker pueden hacerla rentable; su recomendación es descartarla. El bot debe quedarse en
 `shadow` (o testnet) hasta cumplir los criterios de [RESEARCH.md](../RESEARCH.md).
