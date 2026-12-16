@@ -10,3 +10,7 @@ package-lock.json
 # Prose and history are edited by hand.
 docs/
 AGENTS.md
+CLAUDE.md
+README.md
+CONTRIBUTING.md
+CHANGELOG.md

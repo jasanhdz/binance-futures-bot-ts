@@ -1,0 +1,171 @@
+# Runbook de operación
+
+Recordatorio: la estrategia **no tiene ventaja neta demostrada**
+([evidencia](strategies/micro-burst.md#evidencia-y-estado)). Por defecto todo arranca en
+`shadow`. Pasar a `live` en mainnet es una decisión explícita del propietario.
+
+## Antes de arrancar (pre-flight)
+
+1. `git status` limpio y en el commit que quieres desplegar (el commit sale en el banner;
+   `-dirty` si hay cambios).
+2. `npm ci && npm run check` en verde.
+3. `npm run config:check -- --config <yaml>`: revisa `environment`, `mode`, símbolos,
+   `risk:` y los avisos (`LIVE on MAINNET`, secretos que faltan).
+4. `npm run build && node dist/main.js --check --config <yaml>`: compone el runtime
+   offline (sin red, journals ni ledger).
+5. Primero **testnet** (`config/bot.yaml`), y la
+   [lista de validación en testnet](#validación-en-testnet) completa antes de cualquier
+   `live` en mainnet.
+6. Cuenta de Binance sin posiciones abiertas en los símbolos del universo: al arrancar
+   en live el bot pone modo one-way y margen ISOLATED (Binance solo lo permite sin
+   posición) y lee el apalancamiento de cada símbolo.
+7. Reloj del host sincronizado (NTP/chrony). El bot compensa el offset, pero un reloj muy
+   desviado complica el diagnóstico.
+
+## Despliegue con pm2
+
+`ecosystem.config.js` define una app `micro-burst-bot`: `dist/main.js --config
+config/bot.mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
+exponencial (máx. 10 reinicios rápidos), sin `watch`.
+
+```bash
+npm ci
+npm run build
+pm2 start ecosystem.config.js        # arranca micro-burst-bot
+pm2 status
+pm2 logs micro-burst-bot             # seguir logs (Ctrl+C para salir)
+pm2 stop micro-burst-bot             # parada ordenada (SIGINT, luego SIGKILL a los 30 s)
+pm2 restart micro-burst-bot          # tras cambiar YAML o código (+ npm run build)
+pm2 delete micro-burst-bot           # quitarlo de pm2
+pm2 save                             # recordar la lista de procesos (con `pm2 startup`, al reiniciar la máquina)
+```
+
+Para usar otro YAML, edita `args` en `ecosystem.config.js` o crea un
+`config/*.local.yaml` (ignorado por git) y apunta a él.
+
+## Alternativa: Docker
+
+El `Dockerfile` (multi-stage, `node:22-slim`) ejecuta `dist/main.js` como usuario
+`node`, con `data/` y `logs/` como volúmenes y `config/bot.mainnet.yaml` por defecto.
+
+```bash
+docker build -t micro-burst-bot .
+docker run -d --name micro-burst-bot --restart unless-stopped \
+  --env-file .env \
+  -v "$PWD/data:/app/data" -v "$PWD/logs:/app/logs" \
+  micro-burst-bot                                  # o: micro-burst-bot --config config/bot.yaml
+docker logs -f micro-burst-bot
+docker stop -t 30 micro-burst-bot
+```
+
+- Los volúmenes deben pertenecer al uid del usuario `node` del contenedor (1000): el
+  ledger exige que su directorio sea del proceso y tenga permisos 0700.
+- Sin git dentro de la imagen, el commit aparece como `unknown` (las cohortes de
+  investigación no se marcan como oficiales).
+- La configuración va dentro de la imagen: cambiar el YAML = reconstruir (o montar
+  `config/` como volumen).
+
+## Dónde están logs y datos
+
+| Qué | Dónde |
+| --- | ----- |
+| Salida de consola | `pm2 logs micro-burst-bot` (`~/.pm2/logs/`) o `docker logs` |
+| Log JSON diario | `logs/history-YYYY-MM-DD.log` (`logging.dir`, retención `logging.retain_days`) |
+| Historial de operaciones | `logs/aegis/turbo_trades_*.jsonl`, `turbo_trade_events_*.jsonl`, `turbo_signals_*.jsonl` |
+| Shadow | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/` |
+| Estado por símbolo | `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` |
+| Journals | `data/runtime/{entry,stop,close}-mutations-*.jsonl` (+ `.lock` mientras corre) |
+| Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
+| Black box | `data/strategy-blackbox/` |
+| Diagnóstico de mercado | `curl http://127.0.0.1:8010/diagnostics/market-data` |
+
+Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
+
+## Validación en testnet
+
+Con `config/bot.yaml` cambiado a `mode: live` (sigue en `testnet`) y claves de testnet.
+Marca cada punto y guarda los logs.
+
+- [ ] **Reloj:** desfasa el reloj del host ~2 s (o espera a que ocurra) y comprueba en el
+      log `server_clock_synced` con el offset medido; las peticiones firmadas siguen
+      funcionando.
+- [ ] **-1021 inyectado:** provoca un `-1021` (p. ej. adelantando el reloj más que
+      `recvWindow`): debe re-sincronizar, reintentar una vez lecturas/cancelaciones y
+      **no** reenviar órdenes nuevas (pasan a reconciliación por `clientOrderId`).
+- [ ] **Pre-warm:** al arrancar aparece `binance_prewarm_completed` con el apalancamiento
+      por símbolo; la cuenta queda en one-way e ISOLATED. Ninguna entrada posterior hace
+      `positionRisk` ni `leverage` si el valor en caché coincide.
+- [ ] **Formato de órdenes:** en DOGEUSDT (precio pequeño) y BTCUSDT (cantidad pequeña)
+      las cantidades y precios enviados son decimales sin exponente (`1e-7`) ni
+      artefactos de coma flotante.
+- [ ] **Stop rechazado (-2021):** fuerza un stop que se dispararía inmediatamente.
+      Esperado: cierre inmediato a mercado reduce-only, alerta en Telegram
+      (`UNPROTECTED_POSITION_CLOSED`), símbolo bloqueado
+      (`SYMBOL_BLOCKED_AFTER_STOP_FAILURE`) y desbloqueo con `/reset_risk`.
+- [ ] **Stop que no llega:** bloquea la colocación del stop (p. ej. cortando la red justo
+      tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s) + bloqueo.
+- [ ] **User-data stream:** eventos `ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` llegan y
+      actualizan saldo y posiciones; keepalive del listenKey cada 30 min sin errores;
+      reconexión (`user_data_ws_reconnect_scheduled`, `user_data_ws_open`).
+- [ ] **Corte de red:** desconecta la red un minuto: `market_data_ws_reconnect_scheduled`
+      con esperas crecientes y aleatorias; al volver, los libros se resincronizan
+      escalonados y no hay ráfagas de 429.
+- [ ] **Stop algo disparado:** cuando salta un stop condicional, confirma que llega
+      `ORDER_TRADE_UPDATE` por el user-data stream y que la supervisión del símbolo se
+      ejecuta de inmediato (no espera al siguiente tick).
+- [ ] **Cierre completo:** tras cerrar una operación, el ledger registra el PnL neto
+      (`npm run risk:reset -- --status` muestra la racha) y desaparece la cuarentena
+      `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
+- [ ] **Parada y reinicio con posición abierta:** `pm2 stop` / `pm2 start`; la posición
+      se reasocia, conserva su stop y se sigue gestionando.
+
+## Parada de emergencia
+
+1. **Para el proceso:** `pm2 stop micro-burst-bot` (o `docker stop`). Deja de abrir
+   operaciones de inmediato. La parada **no cierra posiciones**: cada posición del bot
+   conserva su stop en Binance.
+2. **Si quieres quedarte plano:** en la web/app de Binance Futures, cierra la posición a
+   mercado y cancela las órdenes abiertas/condicionales (stops) de ese símbolo. No dejes
+   stops huérfanos.
+3. **Si el bot no responde:** `pm2 kill` / `docker kill` y paso 2. Tras una parada no
+   ordenada puede quedar un `.lock` en `data/runtime/` (ver troubleshooting).
+4. **Antes de volver a arrancar:** pásalo a `mode: shadow` o `off` si no tienes claro el
+   motivo. Al arrancar, el bot reconcilia journals y posiciones con Binance; una posición
+   que cerraste a mano se detecta como cerrada y su liquidación pasa por el ledger.
+
+## Actualizar
+
+1. **Actualiza estando plano** (sin posiciones abiertas del bot): el formato de la
+   política congelada por operación (digest) cambió en la fase 3 del refactor, y una
+   posición abierta con código anterior puede no reconocerse como gestionable.
+2. `git pull` (o checkout del tag/commit), `npm ci`, `npm run check`, `npm run build`.
+3. `npm run config:check -- --config <yaml>` (claves renombradas o nuevas fallan aquí).
+4. `pm2 restart micro-burst-bot` y revisa el banner (commit y hash de config).
+
+## Rollback
+
+- Al código anterior al refactor: `git checkout archive/pre-micro-core-20261216`. Usaba
+  otro sistema de configuración (`regime_config.live.yaml`, variables de entorno) y
+  ficheros de estado compatibles solo en parte: hazlo **plano** y con copia de `data/`.
+- A un commit anterior del refactor: checkout + `npm ci && npm run build` + reinicio,
+  también plano.
+- Antes de cualquier rollback: copia `data/` y `logs/`.
+
+## Troubleshooting
+
+| Síntoma | Causa probable | Qué hacer |
+| ------- | -------------- | --------- |
+| `Invalid bot configuration ... unknown key(s)` | Clave mal escrita o eliminada | Corrige según [CONFIGURATION.md](CONFIGURATION.md). |
+| `bot.mode is "live" but no Binance ... API key` | Faltan claves del entorno | Rellena `.env` o vuelve a `shadow`. |
+| Entradas denegadas `MICRO_NET_LOSS_LEDGER_UNAVAILABLE` | Sin clave API o ledger inaccesible | Revisa claves y permisos de `data/runtime/micro-net-loss`. |
+| `MICRO_NET_LOSS_STORAGE_NOT_OWNED` / `_NOT_PRIVATE` | Directorio del ledger de otro usuario o con permisos > 0700 | `chown` al usuario del proceso y `chmod 700`. |
+| Entradas denegadas `MICRO_THREE_NET_LOSSES_LATCHED` | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
+| `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; espera la caducidad o `/reset_risk`. |
+| `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
+| Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso usa el mismo `data_dir` o quedó un `.lock` tras una parada no ordenada | Comprueba que no hay otro bot (`pm2 list`, `ps`); solo entonces borra el `.lock` correspondiente en `data/runtime/`. |
+| `JOURNAL_TRUNCATED` / `JOURNAL_CORRUPT_*` | Journal dañado (disco, corte de luz) | No borrar: copia `data/`, investiga la última línea; pide revisión antes de editar. |
+| `BOT_STATE_LOAD_FAILED` | JSON de estado ilegible | Restaura copia de `data/`; no arranques en live sin entender el estado. |
+| Errores `-1021` frecuentes | Reloj del host muy desviado o red lenta | Sincroniza NTP; revisa `server_clock_synced`. |
+| Muchos `market_data_ws_reconnect_scheduled` | Red inestable | El backoff lo gestiona; si persiste, revisa conectividad. |
+| `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
+| Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID` | `config:check` lo avisa. |

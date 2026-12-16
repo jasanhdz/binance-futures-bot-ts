@@ -1,0 +1,301 @@
+# Configuración
+
+Dos fuentes, con papeles distintos:
+
+| Fuente | Contiene | Versionado |
+| ------ | -------- | ---------- |
+| `.env` (plantilla `.env.example`) | **Solo secretos** e identidades: claves de Binance, token y chat de Telegram. | Nunca. |
+| YAML (`config/bot.yaml`, `config/bot.mainnet.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
+
+El esquema con tipos, rangos y defaults está en `src/config/schema.ts` (zod). Si una
+clave falta en el YAML se usa su default; si una sección entera falta, también (salvo
+`universe.symbols`, obligatoria).
+
+## Secretos (`.env`)
+
+`src/config/secrets.ts` es el único módulo de `src/` que lee `process.env` (excepción:
+detección de tests vía `NODE_ENV` en `src/exchange/shared-binance-rate-limit.js`). Lee el
+fichero `.env` de la raíz y encima la variable de entorno real del proceso (esta gana).
+
+| Variable | Uso |
+| -------- | --- |
+| `BINANCE_API_KEY`, `BINANCE_API_SECRET` | Credenciales de mainnet. También se usan en testnet si las de testnet están vacías. |
+| `BINANCE_TESTNET_API_KEY`, `BINANCE_TESTNET_API_SECRET` | Credenciales de testnet (opcionales). |
+| `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram (notificaciones y comandos). |
+| `TELEGRAM_CHAT_ID` | Chat que recibe las notificaciones; el único chat del que se aceptan comandos. |
+| `TELEGRAM_ALLOWED_USER_IDS` | Ids de usuario (separados por comas) autorizados a `/reset_risk`. |
+| `BOT_CONFIG` | Única variable no secreta: ruta del YAML (equivale a `--config`). |
+
+Cuándo hacen falta las claves:
+
+- `mode: live` exige claves del entorno elegido; si faltan, el arranque falla.
+- En `shadow`/`off` sin claves el bot funciona con datos públicos, pero **no abre el
+  ledger de pérdidas** (no hay cuenta que proteger).
+- El ledger se identifica por el sha256 de la clave API: cambiar de clave = otro ledger.
+
+Ninguna otra variable de entorno tiene efecto (las antiguas `MICRO_BURST_*`, `PHANTOM_*`,
+`IS_TESTNET`, `TRADING_MODE`, `LOG_*`, `APP_ENV`, `ML_*`... se eliminaron; ver
+[CHANGELOG.md](../CHANGELOG.md)).
+
+## Elegir el fichero de configuración
+
+Orden de prioridad (`resolveConfigPath` en `src/config/loadConfig.ts`):
+
+1. `--config <ruta>` o `--config=<ruta>`
+2. variable `BOT_CONFIG`
+3. `config/bot.yaml`
+
+Y para los secretos, `--env-file <ruta>` (por defecto `.env` en la raíz). Lo aceptan
+`main` (`npm start -- ...`, `node dist/main.js ...`), `npm run config:check` y
+`npm run risk:reset`. Para validar sin secretos: `--env-file /dev/null`.
+
+```bash
+npm run config:check                                   # config/bot.yaml
+npm run config:check -- --config config/bot.mainnet.yaml
+npm run config:check -- --env-file /dev/null --config config/bot.yaml
+BOT_CONFIG=config/bot.mainnet.yaml npm start
+```
+
+Ficheros privados: `config/*.local.yaml` está en `.gitignore`.
+
+## Validación
+
+- Todos los objetos son `.strict()`: **una clave desconocida o mal escrita es un error de
+  arranque** con su ruta exacta (`risk.per_trade_pc: unknown key(s)...`).
+- Tipos y rangos (ver tablas) y comprobaciones cruzadas:
+  - cada símbolo de `strategies.micro_burst.symbol_overrides` debe estar en
+    `universe.symbols`; `universe.symbols` sin duplicados;
+  - `risk.fee_reserve_bps` ≥ `exit_policy.exit_estimated_round_trip_cost_bps`
+    (default 14);
+  - `execution.confirmation_delays_ms` con al menos `confirmation_attempts` elementos;
+  - `execution.unprotected_check_interval_ms` < `execution.max_unprotected_ms`;
+  - `market_data.reconnect_base_delay_ms` ≤ `reconnect_max_delay_ms`;
+  - la política de salida resultante pasa `validMicroBurstContextualConfig` (p. ej.
+    `exit_intelligence_min_evidence_families` entre 2 y 5, umbrales de presión en (0, 1],
+    `exit_structural_lock_progress` en (0, 1));
+  - `mode: live` sin claves del entorno → error.
+- Los errores se listan todos juntos; el proceso sale con código 1.
+
+## Hash de configuración y trazabilidad
+
+- `loadConfig` calcula el **sha256 de la config efectiva** (con defaults, JSON canónico
+  con claves ordenadas). Dos YAML con distinto formato pero el mismo contenido dan el
+  mismo hash.
+- El hash y el **commit git** (`src/config/buildInfo.ts`; `-dirty` si hay cambios sin
+  commitear; `unknown` sin git, p. ej. en Docker) se muestran en el banner de arranque y
+  en `config:check`, y se graban en identidades de estrategia, operaciones y logs.
+- Son solo trazabilidad: **no bloquean** el trading (ver
+  [ADR 0004](decisions/0004-remove-approval-locks.md)).
+
+## Sin recarga en caliente
+
+El YAML se lee una vez al arrancar y queda congelado (deep-freeze). Para aplicar un
+cambio hay que **reiniciar** el proceso. `npm run dev` reinicia solo cuando cambian
+ficheros de `src/` o `config/` (nodemon).
+
+## Claves del YAML
+
+Columnas: tipo y rango aceptado, default del esquema, significado, y valor en
+`config/bot.mainnet.yaml` **solo cuando difiere** del default. Salvo que se indique,
+`config/bot.yaml` usa los defaults.
+
+### `bot`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `bot.name` | string no vacío | `micro-burst` | Etiqueta en logs y banner. | |
+| `bot.environment` | `testnet` \| `mainnet` | `testnet` | Venue de Binance. | `mainnet` |
+| `bot.mode` | `off` \| `shadow` \| `live` | `shadow` | `off`: no evalúa (sí supervisa posiciones); `shadow`: evalúa y registra, nunca envía órdenes; `live`: envía órdenes reales. | |
+
+### `universe`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `universe.symbols` | lista de símbolos (`^[A-Z0-9]{2,30}$`, se normalizan a mayúsculas), ≥ 1, sin duplicados | **obligatoria** | Símbolos que el runtime gestiona (datos, supervisión, recuperación, micro-burst). Ambos YAML: ETH, BTC, SOL, BNB, XRP, DOGE, ADA, AVAX, LINK, SUI, LTC (USDT). | igual |
+
+BTCUSDT se usa además como referencia (contexto BTC) aunque no esté en la lista.
+
+### `risk`
+
+Detalle y ejemplo numérico en [RISK_POLICY.md](RISK_POLICY.md).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `risk.per_trade_pct` | número > 0 y ≤ 0,05 | `0.005` | Fracción del equity que se pierde si salta el stop, con comisiones y estrés incluidos. | |
+| `risk.max_leverage` | entero 1–125 | `5` | Techo de apalancamiento; se usa el mínimo entero que cabe. | |
+| `risk.max_open_positions` | entero > 0 | `1` | Posiciones abiertas a la vez en todos los símbolos (cuentan las entradas en vuelo). | |
+| `risk.max_consecutive_losses` | entero > 0 | `3` | Pérdidas netas consecutivas en el mismo día UTC que latchean el halt. | |
+| `risk.daily_loss_stop_pct` | número en (0, 1] | `0.03` | Bloquea entradas si el PnL del día ≤ −pct del balance de inicio del día. | |
+| `risk.max_trades_per_day` | entero > 0 | `20` | Entradas por día UTC. | |
+| `risk.min_cooldown_ms` | entero ≥ 0 | `900000` | Tiempo mínimo desde la última salida hasta la siguiente entrada (15 min). | |
+| `risk.max_liquidity_stress` | número 0–1 | `0.7` | Bloquea entradas si el estrés de liquidez del símbolo lo supera. | |
+| `risk.require_brackets` | booleano | `true` | Las posiciones recuperadas o adoptadas deben llevar SL/TP. | |
+| `risk.fee_reserve_bps` | número > 0 | `14` | Reserva de comisiones ida y vuelta (bps del nocional) usada al dimensionar; debe cubrir el coste estimado y la comisión real ×2. | |
+| `risk.stop_stress_bps` | número ≥ 0 | `10` | Deslizamiento adverso extra supuesto en el stop (bps). | |
+
+### `strategies.micro_burst`
+
+Ver [strategies/micro-burst.md](strategies/micro-burst.md). Los parámetros de entrada
+(lookback de niveles, proximidad, room mínimo, R:R mínimo, buffers, frescura) **no son
+configurables**: están en `defaultMicroBurstConfig()` (`MicroBurstTypes.ts`).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `symbol_overrides` | mapa símbolo → objeto | `{}` | Ajustes por símbolo; cada símbolo debe estar en `universe.symbols`. | |
+| `symbol_overrides.<SYM>.enabled` | booleano | `true` | `false`: el símbolo se supervisa pero micro-burst no lo evalúa ni opera. | |
+| `symbol_overrides.<SYM>.btc_conflict_threshold_bps` | número > 0, opcional | (30) | Umbral de conflicto con BTC para ese símbolo. | |
+| `symbol_overrides.<SYM>.book_depth_levels` | entero > 0, opcional | — | Se valida pero **actualmente no tiene efecto**. | |
+| `symbol_overrides.<SYM>.book_depth_speed` | `100ms` \| `250ms` \| `500ms`, opcional | — | Se valida pero **actualmente no tiene efecto**. | |
+
+`strategies.micro_burst.exit_policy` — todas opcionales (número ≥ 0); si se omiten se usa
+el default de `defaultMicroBurstConfig()`, que se muestra entre paréntesis. Ninguno de los
+dos YAML las fija (`exit_policy: {}`).
+
+| Clave | Default | Significado |
+| ----- | ------- | ----------- |
+| `exit_proof_window_ms` | (60000) | Ventana en la que la operación debe "demostrarse". |
+| `exit_min_proof_excursion_bps` | (5) | Excursión favorable máxima (MFE) mínima para considerarla demostrada. |
+| `exit_proof_extension_ms` | (30000) | Prórroga de la ventana si hay continuación. |
+| `exit_immediate_adverse_bps` | (10) | Umbral adverso base del fallo temprano corroborado. |
+| `exit_immediate_adverse_risk_fraction` | (0.5) | Umbral adverso adaptativo = fracción del riesgo de entrada… |
+| `exit_immediate_adverse_max_bps` | (18) | …acotado por este máximo. |
+| `exit_max_hold_ms` | (300000) | Tiempo máximo en posición (5 min). |
+| `exit_max_hold_extension_ms` | (60000) | Prórroga si va en beneficio neto con continuación. |
+| `exit_estimated_round_trip_cost_bps` | (14) | Coste ida y vuelta estimado (room neto en la entrada, beneficio protegido). ≤ `risk.fee_reserve_bps`. |
+| `exit_cost_cover_buffer_bps` | (2) | Margen sobre el coste; el objetivo se acerca este margen. |
+| `exit_break_even_activation_bps` | (24) | Beneficio desde el que se mueve el stop para cubrir costes. |
+| `exit_intelligence_min_hold_ms` | (15000) | Tiempo mínimo antes de una salida inteligente. |
+| `exit_intelligence_confirmation_ms` | (3000) | Tiempo que el riesgo debe persistir (y ≥ 2 observaciones) para confirmar. |
+| `exit_intelligence_max_observation_gap_ms` | (15000) | Hueco máximo entre observaciones; también caducidad de la evidencia de riesgo al dimensionar en live. |
+| `exit_intelligence_min_evidence_families` | (2) | Familias de evidencia adversa independientes necesarias (2–5). |
+| `exit_intelligence_score_threshold` | (3) | Puntuación mínima de evidencia. |
+| `exit_continuation_support_threshold` | (0.6) | Umbral para considerar que hay continuación. |
+| `exit_intelligence_exit_pressure_threshold` | (0.6) | Presión de salida necesaria (operación en pérdida neta). |
+| `exit_winner_exit_pressure_threshold` | (0.72) | Presión de salida necesaria si la operación va en beneficio neto. |
+| `exit_momentum_reversal_bps` | (1) | Evidencia: giro de momentum. |
+| `exit_flow_reversal_ratio` | (0.15) | Evidencia: giro del flujo de agresores. |
+| `exit_flow_min_trades` | (20) | Mínimo de trades para usar el flujo. |
+| `exit_book_reversal_imbalance` | (0.15) | Evidencia: giro del desequilibrio del libro. |
+| `exit_book_reversal_slope` | (0.05) | Evidencia: pendiente del desequilibrio. |
+| `exit_structural_exhaustion_progress` | (0.75) | Progreso hacia el objetivo que cuenta como agotamiento estructural. |
+| `exit_structural_lock_progress` | (0.35) | Fracción del recorrido que se bloquea con el profit lock (0–1 exclusivo). |
+| `exit_protection_min_distance_bps` | (2) | Distancia mínima precio–stop protegido y mejora mínima de un movimiento de stop. |
+
+`strategies.micro_burst.prospective_validation` (captura prospectiva de salidas para
+investigación):
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `enabled` | booleano | `false` | Publica eventos de entrada/salida reales a `logs/micro-burst/prospective-exits.jsonl`. | |
+| `cohort_id` | string, opcional | — | Id de cohorte; sin él: `MB-COHORT-<commit12>-<hash12>`. | |
+| `horizons_ms` | lista de enteros > 0 | `[15000, 30000, 60000, 120000, 300000]` | Se valida pero **actualmente no tiene efecto**. | |
+| `conservative_entry_slippage_bps` | número ≥ 0 | `5` | Se valida pero **actualmente no tiene efecto**. | |
+
+`strategies.micro_burst.market_archive` (archivo de datos de mercado para investigación;
+rutas relativas al directorio de trabajo):
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `enabled` | booleano | `false` | Archiva depth/aggTrades en disco + SQLite. | |
+| `root_dir` | string | `data/micro-burst/market-data` | Directorio de segmentos `.ndjson.gz`. | |
+| `sqlite_path` | string | `data/micro-burst/micro_burst_research.sqlite` | Índice SQLite. | |
+| `trade_retention_ms` | entero > 0 | `600000` | Se valida pero **actualmente no tiene efecto**. | |
+| `book_checkpoint_interval_ms` | entero > 0 | `60000` | Intervalo de checkpoints del libro (mínimo efectivo 1000). | |
+| `raw_trade_archive` | booleano | `true` | Se valida pero **actualmente no tiene efecto**. | |
+| `raw_depth_archive` | booleano | `true` | Se valida pero **actualmente no tiene efecto**. | |
+| `compression` | `gzip` | `gzip` | Único valor admitido. | |
+| `max_active_segment_records` | entero > 0, opcional | — | Rotación de segmento por registros. | |
+| `max_active_segment_bytes` | entero > 0, opcional | — | Rotación por bytes. | |
+| `max_active_segment_duration_ms` | entero > 0, opcional | — | Rotación por tiempo. | |
+| `durability_flush_interval_ms` | entero > 0, opcional | — | Intervalo de flush durable. | |
+
+### `protection`
+
+Solo para posiciones **no** abiertas por micro-burst (manuales/externas o heredadas):
+brackets, break-even y trailing. Las posiciones de micro-burst usan su propia política.
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `protection.leverage` | entero 1–125 | `15` | Apalancamiento asumido para posiciones sin dato de leverage (cálculo de ROE). | `20` |
+| `protection.hard_stop_roe` | número < 0 | `-0.15` | Stop en ROE (−15 %). | `-0.40` |
+| `protection.tp_roe` | número > 0 | `0.25` | Take profit en ROE. | `0.50` |
+| `protection.be_roe` | número ≥ 0 | `0.1` | ROE que activa break-even (offset fijo 0,3 %). | `0.08` |
+| `protection.trailing_step` | número ≥ 0 | `0.015` | Desviación del trailing (1,5 %). | |
+| `protection.trailing_activation_roe` | número ≥ 0 | `0.15` | ROE que activa el trailing. | `0.10` |
+| `protection.trailing_callback_roe` | número ≥ 0 | `0.08` | Retroceso de ROE del trailing. | |
+| `protection.max_hold_ms` | entero > 0 | `28800000` | Cierra si se supera este tiempo (8 h) con ROE > 2 %. | |
+
+### `execution`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `execution.fee_buffer_pct` | número 0–0,5 | `0.03` | Solo informativo: descuenta esta fracción del wallet al calcular la `positionFraction` que se registra. **No afecta al tamaño** (el tamaño lo decide `risk`). | |
+| `execution.confirmation_attempts` | entero > 0 | `3` | Reintentos de la comprobación cruzada de la posición tras el fill. | |
+| `execution.confirmation_delays_ms` | lista de enteros ≥ 0, ≥ attempts | `[300, 500, 1000]` | Espera antes de cada intento. | |
+| `execution.recv_window_ms` | entero 1000–60000 | `20000` | `recvWindow` de todas las peticiones firmadas. | |
+| `execution.clock_sync_interval_ms` | entero ≥ 5000 | `60000` | Cada cuánto se re-mide el offset con el servidor. | |
+| `execution.metadata_cache_ttl_ms` | entero ≥ 60000 | `21600000` | TTL de filtros, brackets de leverage y comisiones (6 h). | |
+| `execution.block_symbol_after_stop_failure_ms` | entero ≥ 0 | `3600000` | Bloqueo de entradas en un símbolo tras fallo del stop protector (1 h). | |
+| `execution.unprotected_check_interval_ms` | entero ≥ 100 | `500` | Sondeo del vigilante de stop sin confirmar. | |
+| `execution.max_unprotected_ms` | entero ≥ 500 | `3000` | Tras este tiempo sin stop confirmado se cierra la posición. | |
+| `execution.account_state_max_age_ms` | entero ≥ 1000 | `30000` | Antigüedad máxima del estado del user-data stream para usarlo en vez de REST. | |
+
+### `market_data`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `market_data.reconnect_base_delay_ms` | entero ≥ 50 | `500` | Base del backoff: el intento n espera `random(0, min(cap, base·2^n))`. | |
+| `market_data.reconnect_max_delay_ms` | entero ≥ 1000 | `30000` | Tope del backoff. | |
+| `market_data.stable_connection_ms` | entero ≥ 1000 | `60000` | Conexión estable este tiempo → reinicia el contador de intentos. | |
+| `market_data.proactive_reconnect_ms` | entero 60000–86000000 | `82800000` | Reconexión proactiva (23 h) antes del corte de 24 h de Binance. | |
+| `market_data.snapshot_resync_spacing_ms` | entero ≥ 0 | `1000` | Separación mínima entre snapshots REST del libro. | |
+
+### `user_data_stream`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `user_data_stream.enabled` | booleano | `true` | Saldos/posiciones/órdenes por listenKey (solo live; shadow nunca lo abre). `false`: todo por REST. | |
+| `user_data_stream.keepalive_interval_ms` | entero 60000–3000000 | `1800000` | Keepalive del listenKey (30 min; Binance lo caduca a los 60). | |
+
+### `runtime`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `runtime.tick_interval_ms` | entero ≥ 250 | `5000` | Intervalo del bucle de supervisión. **Ambos YAML usan `2000`.** | `2000` |
+| `runtime.adoption_scan_interval_ms` | entero ≥ 1000 | `30000` | Cada cuánto se buscan posiciones manuales en símbolos planos. | |
+| `runtime.supervision_concurrency` | entero 1–32 | `4` | Símbolos supervisados en paralelo. | |
+| `runtime.trade_history_label` | string | `MICRO_LIVE` | Etiqueta de las filas del historial; cooldown y pérdidas se releen por ella (cambiarla empieza un historial nuevo). | |
+| `runtime.data_dir` | string | `data` | Raíz de datos durables (relativa al directorio de trabajo). | |
+
+### `logging`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `logging.level` | `debug` \| `info` \| `warn` \| `error` | `info` | Nivel de log. | |
+| `logging.pretty` | booleano | `true` | Consola legible en vez de JSON. | |
+| `logging.to_file` | booleano | `true` | Además, JSON en `<dir>/history-YYYY-MM-DD.log`. | |
+| `logging.dir` | string | `logs` | Directorio de logs y journals legibles. | |
+| `logging.retain_days` | entero 1–30 | `7` | Retención de los logs diarios. | |
+
+### `telegram`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `telegram.enabled` | booleano | `true` | Interruptor general (necesita token y chat en `.env`). | |
+| `telegram.notifications.startup` | booleano | `true` | Banner de arranque. | |
+| `telegram.notifications.trades` | booleano | `true` | Entradas, salidas y posiciones. | |
+| `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados). | |
+| `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
+| `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
+
+### `diagnostics`
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `diagnostics.enabled` | booleano | `true` | Servidor HTTP `GET /diagnostics/market-data`. | |
+| `diagnostics.host` | string | `127.0.0.1` | Interfaz de escucha. | |
+| `diagnostics.port` | entero 1–65535 | `8010` | Puerto. | |
+
+## Añadir o cambiar una clave
+
+Ver [CONTRIBUTING.md](../CONTRIBUTING.md#añadir-una-clave-de-configuración).

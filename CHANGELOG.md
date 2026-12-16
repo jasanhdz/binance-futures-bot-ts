@@ -1,0 +1,100 @@
+# Changelog
+
+## Unreleased — refactor/micro-core
+
+Refactor completo sobre la etiqueta `archive/pre-micro-core-20261216` (árbol anterior).
+El detalle está en los mensajes de commit (`git log archive/pre-micro-core-20261216..`).
+
+### Incompatibilidades (leer antes de actualizar)
+
+- **Actualizar estando plano.** El digest de la política congelada por operación cambió
+  (fase 3); una posición abierta con el código anterior puede no reconocerse como
+  gestionable.
+- **Configuración nueva.** `regime_config.live.yaml`, `config/regime_config.example.yaml`,
+  `config/micro-burst-live-freeze-v0.7.0.json`, los YAML/env de soak `m3_2_*` y
+  `.env.testnet.example` se eliminaron. Todo vive en `config/bot.yaml` /
+  `config/bot.mainnet.yaml` con esquema estricto (una clave desconocida impide arrancar).
+- **Variables de entorno eliminadas.** Solo se leen `BINANCE_API_KEY/SECRET`,
+  `BINANCE_TESTNET_API_KEY/SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+  `TELEGRAM_ALLOWED_USER_IDS` y `BOT_CONFIG`. Ya no tienen efecto, entre otras:
+  `APP_ENV`, `GIT_COMMIT_SHA`, `MICRO_BURST_APPROVED_COMMIT`, `APPROVED_CONFIG_SHA256`,
+  `MICRO_NET_LOSS_OPERATOR_PUBLIC_KEY_FILE`, `MICRO_BURST_*`, `PHANTOM_*`, `IS_TESTNET`,
+  `TRADING_MODE`, `LEVERAGE`, `TP_ROE`, `STRATEGY`, `SYMBOLS`, `BOT_INTERVAL_SEC`,
+  `INT_TP_*`, `TIME_STOP_MIN_ROE`, `LOG_*`, `ML_*`, `AEGIS_*`,
+  `TELEGRAM_POLICY_MUTATIONS_ENABLED`.
+- **Claves renombradas/sustituidas.** `aegis.turbo` / `REGIMES.AEGIS_TURBO` /
+  `symbols.entries` → `universe.symbols`, `risk.*`, `protection.*`; el
+  `contextual_risk` de micro-burst (`margin_fraction` 0.9 a 20/30x) → `risk.per_trade_pct`,
+  `risk.max_leverage`, `risk.max_open_positions`, `risk.max_consecutive_losses`,
+  `risk.fee_reserve_bps`, `risk.stop_stress_bps`; `execution.max_market_open_attempts`
+  eliminada.
+- **npm scripts.** `dev:testnet`, `dev:prod`, `start:testnet`, `start:prod`,
+  `test:safety`, `audit:*`, `market-data:*`, `analyze:*`, `calibrate:*`, `dump:*` y
+  `micro-burst:*` se eliminaron; la investigación pasa a `research:*`.
+- **Colector congelado:** el manifiesto del colector de investigación es ahora
+  `MICRO_COLLECTOR_FROZEN_V3`; los colectores congelados antes no se aceptan.
+- **Ledger:** el halt por pérdidas ya no se libera a las 00:00 UTC; se libera con
+  `npm run risk:reset` o `/reset_risk`. Los ledgers existentes siguen siendo legibles.
+- **Telegram:** quedan `/help`, `/status`, `/account`, `/positions`, `/trade`, `/trades`,
+  `/config`, `/risk`, `/brackets` y el nuevo `/reset_risk`; se eliminaron `/signal(s)`,
+  `/riskmode`, `/report`, `/blocks`, `/momentum`, `/probe`.
+
+### Fase 1 — Solo micro-burst
+
+- Eliminadas las estrategias Aegis y Momentum Ride, su tooling, scripts, workflows y
+  documentación ([ADR 0001](docs/decisions/0001-remove-aegis-and-momentum.md)).
+- Se conservan nombres heredados en disco (`state_PROD_AEGIS_STATE_JSON_*`,
+  `logs/aegis/turbo_*`) y los ids retirados se reconocen al leer.
+
+### Fase 2 — Configuración y bloqueos
+
+- Config YAML tipada con zod, `src/config/secrets.ts` como único lector de `process.env`,
+  `npm run config:check`, banner de arranque con commit y hash
+  ([ADR 0002](docs/decisions/0002-secrets-in-env-decisions-in-yaml.md)).
+- Sin singleton global ni recarga en caliente; `--config`, `BOT_CONFIG`, `--env-file`.
+- Eliminados los bloqueos de aprobación (commit/hash aprobados, firmas Ed25519); el halt
+  se resetea con `risk:reset` o `/reset_risk`
+  ([ADR 0004](docs/decisions/0004-remove-approval-locks.md)).
+
+### Fase 3 — Estructura y riesgo
+
+- Código muerto eliminado; `src/` reorganizado en una carpeta por responsabilidad
+  ([ADR 0005](docs/decisions/0005-folder-per-responsibility.md)).
+- `TradingService` dividido en `BotRuntime`, `SupervisionLoop`, `MicroEntryExecutor`,
+  `PositionSupervisor`, `SettlementReconciler`, `CloseAccounting`, `RiskEngine`...
+- `KeyedMutex` por símbolo y supervisión concurrente acotada.
+- Tamaño basado en riesgo por operación con apalancamiento mínimo
+  ([ADR 0003](docs/decisions/0003-risk-based-sizing.md)).
+- `--help` y `--check` offline en `main`.
+
+### Fase 4 — Ejecución
+
+- `runtime.data_dir` y `logging.dir` configurables.
+- Cantidades y precios como decimales exactos (step/tick), sin exponentes.
+- Peticiones firmadas sincronizadas con la hora del servidor; `recvWindow` en todas;
+  manejo de -1021 sin reenviar órdenes.
+- Carril prioritario para órdenes en la cola REST.
+- Pre-warm de cuenta (one-way, ISOLATED, apalancamiento) y caché de metadatos.
+- `OrderExecutionService` solo para micro-burst (respuesta RESULT, sin reintentos con
+  ids nuevos).
+- Stop rechazado o no confirmado → cierre inmediato + bloqueo del símbolo.
+- Reconexión WS con backoff exponencial con jitter, rotación proactiva y resyncs
+  espaciados.
+- User-data stream + `AccountState`, REST como fuente de verdad
+  ([ADR 0006](docs/decisions/0006-user-data-stream-with-rest-reconciliation.md)).
+
+### Fase 5a — Herramientas y repositorio
+
+- Investigación movida a `research/` (fuera del build), scripts puntuales eliminados.
+- Vitest offline por defecto y temporales en tmpfs (suite ~16 s).
+- `.editorconfig`, `.nvmrc`, ESLint (typescript-eslint), Prettier limitado a código y
+  config, dependencias no usadas eliminadas, `npm audit fix`.
+- CI única (`ci.yml`) y Dependabot; `ecosystem.config.js` (pm2) y `Dockerfile`.
+
+### Fase 5b — Documentación
+
+- Documentación nueva en español (README, arquitectura, configuración, estrategia,
+  riesgo, runbook, investigación, contribución, ADR); la anterior pasa a `docs/history/`.
+- `AGENTS.md` reescrito y `CLAUDE.md`.
+- Eliminados módulos solo usados por tests (`DepthStreamGapDetector`,
+  `MarketDataClocks`, `MicroBurstContextualProposal`, `MicroBurstLossBudgetSizing`).

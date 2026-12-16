@@ -1,0 +1,78 @@
+# Investigación
+
+Cómo evaluar micro-burst (o cualquier idea nueva) **antes** de arriesgar dinero, y qué
+debe cumplirse para pasar a real. Los comandos y la estructura de `research/` están en
+[research/README.md](../research/README.md); aquí va el método.
+
+## Flujo de trabajo
+
+```mermaid
+flowchart LR
+  R[record<br/>captura de mercado] --> P[replay<br/>re-ejecutar decisiones]
+  S[shadow del bot<br/>logs + black box] --> A
+  P --> A[analyze<br/>señales y paper trades]
+  A --> D[audit<br/>cuenta real, solo lectura]
+```
+
+| Paso | Comandos | Qué produce |
+| ---- | -------- | ----------- |
+| **Record** | `research:record:freeze` (congela el código en un colector inmutable), `research:record:supervise` (captura acotada con ese colector) | Archivo crudo de depth/aggTrades/velas con procedencia (commit, hashes). |
+| **Shadow** | el propio bot en `mode: shadow` | Decisiones (`data/strategy-blackbox/`), señales y paper trades (`logs/micro-burst/`). |
+| **Replay** | `research:replay:exact` (una decisión con sus inputs exactos), `research:replay:paired` (ejecución pareada), `research:replay:patterns` (comparar patrones sobre decisiones grabadas) | Reproducibilidad y comparación de variantes sobre los mismos datos. |
+| **Analyze** | `research:analyze:signals`, `research:analyze:trades` | Informes de señales shadow y resultados por horizonte; paper trades por símbolo. |
+| **Audit** | `research:audit:account` | Auditoría de la cuenta real (solo GET firmados), reconciliada con el estado local. |
+
+Reglas: `research/` puede importar de `src/`, nunca al revés; la investigación nunca envía,
+cancela ni modifica órdenes; las salidas van a directorios fuera del repo. Todos los
+comandos aceptan `--help`.
+
+## Qué medir (y qué no)
+
+- Mide **expectativa neta** por operación (bps y USDT, después de comisiones, slippage y
+  funding) y **profit factor neto**, con su intervalo de confianza.
+- **Nunca** decidas por acierto/win rate solo: una estrategia puede acertar el 70 % y
+  perder dinero (lo que muestran los resultados de micro-burst: muchas salidas pequeñas
+  que no cubren ~10 bps de comisión).
+- Mide también: drawdown máximo, cola de pérdidas, operaciones/día independientes,
+  tiempo en posición, MFE/MAE, sensibilidad a costes (0/10/14/20/30 bps) y a latencia, y
+  estabilidad por símbolo, lado y día.
+- Trata como **un episodio** las señales correlacionadas (mismo símbolo y nivel en
+  minutos); no cuentes cada tick como una muestra.
+
+## Criterios mínimos para pasar a real
+
+Todos, no alguno:
+
+1. **Reglas pre-registradas:** parámetros, filtros, métrica principal, tamaño de muestra
+   y criterio de éxito fijados y commiteados **antes** de mirar los datos de validación.
+2. **≥ 200 episodios independientes** en shadow (o replay fiel), con comisiones reales,
+   slippage contra el libro y funding modelados.
+3. **Límite inferior del intervalo de confianza de la expectativa neta > 0** (p. ej.
+   bootstrap por bloques de día).
+4. **Mejor que líneas base** sobre los mismos datos: `RANDOM_SIDE` (mismas entradas con
+   lado aleatorio) y `TIME_SHIFT` (mismas reglas desplazadas en el tiempo). Si no las
+   supera, no hay señal. `research:analyze:signals` ya informa de ambas líneas base
+   (`MicroBurstProspectiveAnalyzer`) cuando hay trayectorias crudas.
+5. **Walk-forward por bloques de días:** ajustar en unos días, validar en los siguientes,
+   sin reutilizar el bloque de validación para ajustar.
+6. **Piloto pequeño** en real con pérdida fija y baja (`risk.per_trade_pct` mínimo,
+   `max_open_positions: 1`), un número de operaciones decidido de antemano y criterio de
+   abandono escrito. Comparar el piloto con lo esperado en shadow.
+
+Micro-burst hoy **no** cumple el criterio 3 (ver
+[evidencia](strategies/micro-burst.md#evidencia-y-estado)).
+
+## Backlog de ideas (hipótesis sin validar)
+
+Ninguna está probada. Son candidatas para el proceso de arriba, no recomendaciones.
+
+| Idea | Hipótesis | Por qué podría ayudar | Riesgo / coste |
+| ---- | --------- | --------------------- | -------------- |
+| Entradas maker / post-only | Entrar con órdenes límite reduce la comisión de ~10 bps i/v a casi la mitad o menos. | El problema principal medido es el coste frente a movimientos de 0–5 bps. | Selección adversa y órdenes no ejecutadas. |
+| Horizontes más largos (15–60 min) | Movimientos esperados mayores hacen pequeña la comisión relativa. | Mismo motor de niveles, otra escala. | Menos operaciones; stops más anchos = menos tamaño. |
+| Menos símbolos y más líquidos | Spreads y slippage menores en BTC/ETH. | Reduce costes ocultos. | Menos oportunidades. |
+| Carry de funding / basis | Cobrar funding con exposición cubierta. | No depende de predecir dirección a corto plazo. | Requiere spot o cobertura; riesgo de cambio de funding. |
+| Reversión tras cascadas de liquidación | Tras liquidaciones masivas el precio sobre-reacciona y revierte. | Evento identificable con datos públicos. | Pocos eventos; colas muy gruesas. |
+| Tendencia en 4h con apalancamiento bajo | Seguimiento de tendencia lento, pocas operaciones. | Costes despreciables por operación. | Drawdowns largos; otra estrategia distinta. |
+
+Para implementar una estrategia nueva: [CONTRIBUTING.md](../CONTRIBUTING.md#añadir-una-estrategia-nueva).
