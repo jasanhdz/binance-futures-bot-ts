@@ -1529,7 +1529,14 @@ export class BinanceExchange implements Exchange {
         throw Object.assign(new Error('ENTRY_ACK_IDENTITY_MISMATCH'), {
           transportAttempted: true,
         });
-      return { avgPrice: +(res.avgPrice || 0), orderId: String(res.orderId) };
+      // newOrderRespType RESULT: the fill itself (status/executedQty/avgPrice), not just an ACK.
+      const executedQty = Number(res.executedQty);
+      return {
+        avgPrice: +(res.avgPrice || 0),
+        orderId: String(res.orderId),
+        ...(Number.isFinite(executedQty) && res.executedQty !== undefined ? { executedQty } : {}),
+        ...(typeof res.status === 'string' ? { status: res.status } : {}),
+      };
     } catch (e: any) {
       noteRateLimitFromError(e);
       // A mutation is one transport send. Mode changes require a new admission,

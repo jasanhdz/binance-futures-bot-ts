@@ -535,3 +535,39 @@ describe('durable Micro stop vertical with real journal and projection', () => {
     expect(fs.existsSync(`${f.file}.lock`)).toBe(false);
   });
 });
+
+describe('definitive initial stop rejection', () => {
+  const input = {
+    symbol: 'ETHUSDT',
+    side: 'LONG' as const,
+    positionSide: 'BOTH' as const,
+    triggerPrice: 99,
+    closePosition: true,
+    workingType: 'MARK_PRICE' as const,
+    parentTradeId: 'trade-rejected',
+    parentOrderId: '42',
+    strategyId: 'MICRO_BURST',
+    positionQuantity: 2,
+    entryPrice: 100,
+  };
+
+  it.each([
+    [-2021, true],
+    [-1111, true],
+    [-4130, false],
+    [undefined, false],
+  ] as const)('code %s → definitive rejection recorded: %s', async (code, definitive) => {
+    const f = fixture();
+    f.exchange.sendStopCloseOnce.mockRejectedValueOnce(
+      Object.assign(new Error('Order would immediately trigger.'), code ? { code } : {}),
+    );
+    const { coordinator } = f.make();
+    await coordinator.start();
+    expect(await coordinator.supervise(input, () => true, true)).toBe(false);
+    expect(coordinator.stopRejection('trade-rejected')).toEqual(
+      definitive ? { code, atMs: expect.any(Number) } : undefined,
+    );
+    // Uncertainty is never turned into a resend.
+    expect(f.exchange.sendStopCloseOnce).toHaveBeenCalledTimes(1);
+  });
+});

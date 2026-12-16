@@ -158,6 +158,16 @@ export interface MicroBurstEntryRiskEvidence {
   }[];
 }
 
+/** RESULT response of a market entry: the executed fill, not only the order ACK. */
+export interface MarketOpenReceipt {
+  avgPrice: number;
+  orderId: string;
+  /** Filled base quantity reported by the exchange (absent on lookups/legacy ACKs). */
+  executedQty?: number;
+  /** Order status, e.g. FILLED, PARTIALLY_FILLED, EXPIRED. */
+  status?: string;
+}
+
 export interface IdentifiedCloseRequest {
   symbol: string;
   side: Side;
@@ -206,7 +216,7 @@ export interface TradingExchangePort
     quantity: number,
     clientOrderId?: string,
     beforeSend?: () => Promise<boolean> | boolean,
-  ): Promise<{ avgPrice: number; orderId: string }>;
+  ): Promise<MarketOpenReceipt>;
   placeStopClose(symbol: string, side: Side, stopPrice: number, qty?: number): Promise<boolean>;
   placeTpClose(symbol: string, side: Side, triggerPrice: number, qty?: number): Promise<boolean>;
   closeSideMarketSafe(

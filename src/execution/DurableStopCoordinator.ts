@@ -16,7 +16,11 @@ import type {
   JournalEventType,
   OperationScope,
 } from './ExecutionJournal';
-import type { CancelTarget, IdentifiedStopRequest, TradingExchangePort } from '../exchange/Exchange';
+import type {
+  CancelTarget,
+  IdentifiedStopRequest,
+  TradingExchangePort,
+} from '../exchange/Exchange';
 import type { StateStore } from '../persistence/StateStore';
 import { RuntimeShutdownError } from '../runtime/RuntimeShutdown';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
@@ -143,6 +147,8 @@ export class DurableStopCoordinator {
   private readonly retired = new Set<string>();
   private retirementTask?: Promise<void>;
   private readonly scope: OperationScope;
+  /** Definitive exchange rejections of an initial stop, by parent trade (in-memory evidence). */
+  private readonly rejections = new Map<string, { code: number; atMs: number }>();
 
   constructor(
     private readonly deps: {
@@ -212,6 +218,15 @@ export class DurableStopCoordinator {
 
   blockedReason(): string | undefined {
     return this.cancelBlockedReason() ?? (this.pending.size ? 'STOP_MUTATION_PENDING' : undefined);
+  }
+
+  /**
+   * The exchange definitively refused this trade's stop (e.g. -2021 "Order would
+   * immediately trigger"): no stop exists and retrying the same request cannot help.
+   * The journal still records UNKNOWN; this is the caller's signal to close now.
+   */
+  stopRejection(parentTradeId: string): { code: number; atMs: number } | undefined {
+    return this.rejections.get(parentTradeId);
   }
 
   /** Read the original identity only; uncertainty never authorizes a new mutation. */
@@ -838,8 +853,11 @@ export class DurableStopCoordinator {
             if (receipt.clientOrderId !== request.clientOrderId || !receipt.orderId)
               throw new Error('STOP_ACK_IDENTITY');
             latest = await this.append(request, 'SUBMITTED', receipt.orderId);
-          } catch {
+          } catch (error) {
             if (this.failure) return false;
+            const code = definiteStopRejectionCode(error);
+            if (code !== undefined)
+              this.rejections.set(request.parentTradeId, { code, atMs: Date.now() });
             latest = await this.append(request, 'UNKNOWN');
           }
         }
@@ -1328,4 +1346,22 @@ export class DurableStopCoordinator {
       if (failures.length) throw new RuntimeShutdownError(failures);
     }));
   }
+}
+
+/**
+ * Binance codes that prove a stop request was refused and not placed:
+ *  -2021 order would immediately trigger (stop already through the mark price),
+ *  -1111 precision, -1102/-1106/-1116 malformed parameters, -4013/-4014 price bounds/tick.
+ * -4130 (a close-position stop already exists) is deliberately excluded: it is not
+ * proof that the position is unprotected, so it stays ambiguous for the watcher.
+ */
+export function definiteStopRejectionCode(error: unknown): number | undefined {
+  const value = error as { code?: unknown; response?: { data?: { code?: unknown } } } | null;
+  const codes = [value?.code, value?.response?.data?.code].filter(
+    (code): code is number => typeof code === 'number',
+  );
+  if (!codes.length || codes.some((code) => code !== codes[0])) return undefined;
+  return [-2021, -1111, -1102, -1106, -1116, -4013, -4014].includes(codes[0])
+    ? codes[0]
+    : undefined;
 }

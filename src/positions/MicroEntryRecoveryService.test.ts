@@ -12,7 +12,8 @@ import type { RecoverableEntryPosition, TradingExchangePort } from '../exchange/
 import { MicroEntryRecoveryService } from './MicroEntryRecoveryService';
 import { PositionProtectionService } from './PositionProtectionService';
 import { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
-import { SharedStrategyExecutionService } from '../execution/SharedStrategyExecutionService';
+import { OrderExecutionService } from '../execution/OrderExecutionService';
+import { microTestIntent, microTestSizing } from '../testing/microExecutionFixtures';
 import { createMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 
 const dirs: string[] = [];
@@ -197,24 +198,32 @@ describe('Micro entry recovery with durable state and the runtime protection ser
         getUSDTAccountSnapshot: vi.fn().mockResolvedValue({ availableBalance: 200 }),
       };
       f.exchange.marketOpen.mockResolvedValue(receipt);
-      const shared = new SharedStrategyExecutionService(
+      const shared = new OrderExecutionService(
         port as unknown as TradingExchangePort,
         { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
         {
           entryCoordinator: entry,
-          stopCoordinator: f.stopCoordinator,
+          stopCoordinator: f.stopCoordinator!,
+          sizeEntry: async (intent) => microTestSizing(intent, 2),
           captureProtectionIdentity: () => () => true,
           feeBufferPct: 0,
           confirmationAttempts: 1,
           confirmationDelaysMs: [0],
-          maxMarketOpenAttempts: 1,
+          marketOpenAmbiguityDelaysMs: [0],
         },
       );
+      const liveIntent = microTestIntent({
+        leverage: 10,
+        stopPrice: 90,
+        targetPrice: 110,
+        requestedAt: request.intent.requestedAt,
+        tradeId: request.parentTradeId,
+      });
       let restarted: DurableEntryCoordinator | undefined;
       try {
         await f.stopCoordinator!.start();
         await entry.start();
-        expect(await shared.execute(request.intent)).toMatchObject({
+        expect(await shared.execute(liveIntent)).toMatchObject({
           status: 'FAILED',
           reason: 'POSITION_CONFIRMATION_FAILED',
           metadata: { positionStillOpen: true, closeAmbiguous: true },

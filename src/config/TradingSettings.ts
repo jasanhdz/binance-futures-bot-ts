@@ -26,7 +26,9 @@ export interface ExecutionSettings {
   feeBufferPct: number;
   confirmationAttempts: number;
   confirmationDelaysMs: number[];
-  maxMarketOpenAttempts: number;
+  unprotectedCheckIntervalMs: number;
+  maxUnprotectedMs: number;
+  blockSymbolAfterStopFailureMs: number;
 }
 
 /**
@@ -54,7 +56,9 @@ export class TradingSettings {
       feeBufferPct: config.execution.fee_buffer_pct,
       confirmationAttempts: config.execution.confirmation_attempts,
       confirmationDelaysMs: [...config.execution.confirmation_delays_ms],
-      maxMarketOpenAttempts: config.execution.max_market_open_attempts,
+      unprotectedCheckIntervalMs: config.execution.unprotected_check_interval_ms,
+      maxUnprotectedMs: config.execution.max_unprotected_ms,
+      blockSymbolAfterStopFailureMs: config.execution.block_symbol_after_stop_failure_ms,
     });
   }
 

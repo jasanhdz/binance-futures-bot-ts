@@ -120,7 +120,7 @@ describe('MicroBurstEvaluator', () => {
     expect(result.strategyId).toBe('MICRO_BURST');
   });
 
-  it('never calls execute on SharedStrategyExecutionService', async () => {
+  it('never calls execute on OrderExecutionService', async () => {
     const deps = createMockDeps();
     const evaluator = new MicroBurstEvaluator(deps, makeConfig());
 

@@ -76,7 +76,7 @@ describe('Micro Burst M3 static audit', () => {
       'placeStopClose',
       'placeTpClose',
       'closeSideMarketSafe',
-      'SharedStrategyExecutionService.execute',
+      'OrderExecutionService.execute',
     ];
 
     for (const call of forbiddenCalls) {
@@ -84,7 +84,7 @@ describe('Micro Burst M3 static audit', () => {
     }
   });
 
-  it('application layer files do not import SharedStrategyExecutionService', () => {
+  it('application layer files do not import OrderExecutionService', () => {
     const appImports = APPLICATION_LAYER_FILES.map((name) => {
       try {
         return readFileSync(resolve(strategyDir, name), 'utf8');
@@ -97,6 +97,6 @@ describe('Micro Burst M3 static audit', () => {
       .filter((line) => line.startsWith('import '))
       .join('\n');
 
-    expect(appImports).not.toContain('SharedStrategyExecutionService');
+    expect(appImports).not.toContain('OrderExecutionService');
   });
 });

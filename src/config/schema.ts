@@ -212,7 +212,6 @@ export const ExecutionSchema = z
     /** Order-fill confirmation polling after an entry is sent. */
     confirmation_attempts: positiveInt().default(3),
     confirmation_delays_ms: z.array(nonNegativeInt()).min(1).default([300, 500, 1000]),
-    max_market_open_attempts: positiveInt().default(6),
     /** Binance signed-request recvWindow, applied to every signed REST call. */
     recv_window_ms: z.number().int().min(1000).max(60_000).default(20_000),
     /** How often the server-time offset is re-measured (GET /fapi/v1/time). */

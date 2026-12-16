@@ -75,7 +75,6 @@ execution:
   fee_buffer_pct: 0.03
   confirmation_attempts: 3
   confirmation_delays_ms: [300, 500, 1000]
-  max_market_open_attempts: 6
   recv_window_ms: 20000 # signed-request recvWindow, applied to every signed REST call
   clock_sync_interval_ms: 60000 # re-measure the Binance server-time offset this often
   metadata_cache_ttl_ms: 21600000 # exchangeInfo filters / leverage brackets / commission cache (6 h)

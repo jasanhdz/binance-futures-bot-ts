@@ -641,7 +641,7 @@ describe('StrategyRuntimeCoordinator', () => {
     );
 
     expect(coordinatorSource).not.toContain('StrategyExecutionPort');
-    expect(coordinatorSource).not.toContain('SharedStrategyExecutionService');
+    expect(coordinatorSource).not.toContain('OrderExecutionService');
     expect(coordinatorSource).not.toMatch(/\.marketOpen\(/);
     expect(coordinatorSource).not.toMatch(/\.placeStopClose\(/);
     expect(coordinatorSource).not.toMatch(/\.placeTpClose\(/);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SharedStrategyExecutionService } from '../../../execution/SharedStrategyExecutionService';
+import { OrderExecutionService } from '../../../execution/OrderExecutionService';
 import { Exchange } from '../../../exchange/Exchange';
 import { createMicroBurstExecutionIntent } from './MicroBurstExecutionIntentFactory';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
@@ -88,14 +88,24 @@ describe('MicroBurstExecutionIntentFactory determinism', () => {
       closeSideMarketSafe: vi.fn(),
       getServerTime: vi.fn().mockResolvedValue(2_000),
     } as unknown as Exchange;
-    const service = new SharedStrategyExecutionService(
+    const service = new OrderExecutionService(
       exchange,
       { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
       {
+        sizeEntry: vi.fn(),
+        entryCoordinator: {
+          withLiveHandoff: (work: () => Promise<any>) => work(),
+          blockedReason: () => undefined,
+          execute: vi.fn(),
+        } as never,
+        stopCoordinator: {
+          supervise: vi.fn(),
+          blockedReason: () => undefined,
+          stopRejection: () => undefined,
+        } as never,
         feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
-        maxMarketOpenAttempts: 1,
       },
     );
     const executionIntent = createMicroBurstExecutionIntent({

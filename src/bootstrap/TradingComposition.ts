@@ -4,7 +4,7 @@
  *
  *   StrategyRuntimeCoordinator (market data + micro-burst signals)
  *     └─ MicroEntryExecutor.open ─ RiskEngine (admission, sizing)
- *                                └─ SharedStrategyExecutionService (durable entry + stop)
+ *                                └─ OrderExecutionService (durable entry + stop)
  *   SupervisionLoop ─ PositionSupervisor (protection, exits, adoption)
  *   SettlementReconciler (net PnL → loss ledger) · CloseAccounting · TradeNotifier
  *   BotRuntime (start/stop lifecycle, watchdog, snapshots)
@@ -41,7 +41,7 @@ import { TelemetryStrategyExecutionPort } from '../observability/TelemetryStrate
 import { TradeNotifier } from '../notifications/TradeNotifier';
 import { RiskEngine } from '../risk/RiskEngine';
 import { StrategyRiskSessionService } from '../risk/StrategyRiskSessionService';
-import { SharedStrategyExecutionService } from '../execution/SharedStrategyExecutionService';
+import { OrderExecutionService } from '../execution/OrderExecutionService';
 import { MicroEntryExecutor } from '../execution/MicroEntryExecutor';
 import {
   CloseAccounting,
@@ -162,7 +162,8 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
 
   // ── risk + history ─────────────────────────────────────────────────────────
   const readClosedOutcomes = async () =>
-    deps.closedTradeOutcomeReader?.() ?? readStrategyClosedTradeOutcomes(tradeHistoryDir(logsDir), tradingMode);
+    deps.closedTradeOutcomeReader?.() ??
+    readStrategyClosedTradeOutcomes(tradeHistoryDir(logsDir), tradingMode);
   const riskSession = new StrategyRiskSessionService({
     state: deps.state,
     logger,
@@ -170,7 +171,8 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     readClosedOutcomes,
     now: () => Date.now(),
   });
-  const historyLogger = deps.historyLogger ?? new TradeHistoryLogger({ logger, baseDir: tradeHistoryDir(logsDir) });
+  const historyLogger =
+    deps.historyLogger ?? new TradeHistoryLogger({ logger, baseDir: tradeHistoryDir(logsDir) });
   const tradeProvenance = new TradeProvenance(states, microBurstIdentity);
   const history = new StrategyHistoryService({
     logger,
@@ -275,8 +277,8 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
       : undefined,
   });
   const execution = new TelemetryStrategyExecutionPort(
-    new SharedStrategyExecutionService(exchange, logger, {
-      sizeContextualEntry: (intent, filters) =>
+    new OrderExecutionService(exchange, logger, {
+      sizeEntry: (intent, filters) =>
         sizeMicroBurstLiveEntry(exchange, intent, filters, () =>
           strategyRuntime.readMicroBurstExecutionBook(intent.symbol),
         ),
@@ -301,7 +303,8 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
       feeBufferPct: settings.execution.feeBufferPct,
       confirmationAttempts: settings.execution.confirmationAttempts,
       confirmationDelaysMs: [...settings.execution.confirmationDelaysMs],
-      maxMarketOpenAttempts: settings.execution.maxMarketOpenAttempts,
+      unprotectedCheckIntervalMs: settings.execution.unprotectedCheckIntervalMs,
+      maxUnprotectedMs: settings.execution.maxUnprotectedMs,
       isMarketOpenAmbiguous: (symbol) =>
         states.forSymbol(symbol).get().marketOpenAmbiguous === true,
       markMarketOpenAmbiguous: (symbol, clientOrderId) =>

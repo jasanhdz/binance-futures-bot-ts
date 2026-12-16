@@ -30,6 +30,8 @@ export interface DurableEntryRequest {
 export interface EntryOrderReceipt {
   avgPrice: number;
   orderId: string;
+  executedQty?: number;
+  status?: string;
 }
 
 export type DurableEntryResult = {

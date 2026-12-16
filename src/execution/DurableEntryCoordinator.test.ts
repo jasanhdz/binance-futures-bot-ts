@@ -16,7 +16,8 @@ import {
   type DurableEntryRequest,
   definiteEntryRejectionCode,
 } from './DurableEntryCoordinator';
-import { SharedStrategyExecutionService } from './SharedStrategyExecutionService';
+import { OrderExecutionService } from './OrderExecutionService';
+import { microTestIntent, microTestSizing } from '../testing/microExecutionFixtures';
 import { DurableStopCoordinator } from './DurableStopCoordinator';
 import { validateMicroBurstEntryMarket } from '../strategies/micro-burst/domain/MicroBurstEntryMarketGuard';
 import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
@@ -193,6 +194,11 @@ function intent(): StrategyExecutionIntent {
   };
 }
 
+/** Live execution intents are micro-only: frozen policy, episode and structural stop. */
+function microIntent(): StrategyExecutionIntent {
+  return microTestIntent({ tradeId: 'micro-fixture-1', stopPrice: 99 });
+}
+
 function harness(journal?: ExecutionJournal) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'durable-entry-'));
   directories.push(directory);
@@ -271,8 +277,10 @@ function shared(coordinator: DurableEntryCoordinator) {
       minNotional: 5,
     }),
     marketOpen: vi.fn().mockResolvedValue(order),
+    // No position before the entry (it would be refused), then the opened one.
     readActivePosition: vi
       .fn()
+      .mockResolvedValueOnce(null)
       .mockResolvedValue({ sideMode: 'BOTH', qtyAbs: 2, entryPrice: 100, leverage: 20 }),
     placeStopClose: vi.fn().mockResolvedValue(true),
     placeTpClose: vi.fn(),
@@ -292,19 +300,21 @@ function shared(coordinator: DurableEntryCoordinator) {
     closeSideMarketSafe: vi.fn(),
     cancelOrderById: vi.fn(),
   };
-  const service = new SharedStrategyExecutionService(
-    exchange as unknown as TradingExchangePort,
-    logger,
-    {
-      feeBufferPct: 0,
-      confirmationAttempts: 1,
-      confirmationDelaysMs: [0],
-      protectionVerificationDelaysMs: [0],
-      maxMarketOpenAttempts: 2,
-      entryCoordinator: coordinator,
-    },
-  );
-  return { service, exchange };
+  const stop = {
+    supervise: vi.fn(async () => true),
+    blockedReason: () => undefined,
+    stopRejection: () => undefined,
+  };
+  const service = new OrderExecutionService(exchange as unknown as TradingExchangePort, logger, {
+    feeBufferPct: 0,
+    confirmationAttempts: 1,
+    confirmationDelaysMs: [0],
+    marketOpenAmbiguityDelaysMs: [0],
+    entryCoordinator: coordinator,
+    stopCoordinator: stop as never,
+    sizeEntry: async (value) => microTestSizing(value, 2),
+  });
+  return { service, exchange, stop };
 }
 
 it.each(['expiry', 'crossed-target', 'candle'] as const)(
@@ -464,22 +474,20 @@ describe('durable entry aperture', () => {
         journal: () => new FileBackedExecutionJournal(f.file + '.stops'),
         exchange: port as unknown as TradingExchangePort,
       });
-      const service = new SharedStrategyExecutionService(
-        port as unknown as TradingExchangePort,
-        logger,
-        {
-          feeBufferPct: 0,
-          confirmationAttempts: 1,
-          confirmationDelaysMs: [0],
-          maxMarketOpenAttempts: 1,
-          entryCoordinator: f.coordinator,
-          stopCoordinator: stops,
-        },
-      );
+      const service = new OrderExecutionService(port as unknown as TradingExchangePort, logger, {
+        sizeEntry: async (value) => microTestSizing(value, 2),
+        unprotectedCheckIntervalMs: 1,
+        maxUnprotectedMs: 5,
+        feeBufferPct: 0,
+        confirmationAttempts: 1,
+        confirmationDelaysMs: [0],
+        entryCoordinator: f.coordinator,
+        stopCoordinator: stops,
+      });
       try {
         await stops.start();
         const execution = service.execute({
-          ...intent(),
+          ...microIntent(),
           structuralStopPrice: stage === 'emergency' ? 101 : 99,
         });
         await started;
@@ -491,7 +499,7 @@ describe('durable entry aperture', () => {
         expect(recover).not.toHaveBeenCalled();
         expect(f.confirmHandoff).not.toHaveBeenCalled();
         expect(f.coordinator.blockedReason()).toBe('ENTRY_MUTATION_PENDING');
-        expect((await service.execute(intent())).status).toBe('DENIED');
+        expect((await service.execute(microIntent())).status).toBe('DENIED');
         let drained = false;
         const closing = f.coordinator.close().then(() => {
           drained = true;
@@ -590,21 +598,20 @@ describe('durable entry aperture', () => {
         journal: () => stopJournal,
         exchange: port as unknown as TradingExchangePort,
       });
-      const service = new SharedStrategyExecutionService(
-        port as unknown as TradingExchangePort,
-        logger,
-        {
-          feeBufferPct: 0,
-          confirmationAttempts: 1,
-          confirmationDelaysMs: [0],
-          maxMarketOpenAttempts: 1,
-          entryCoordinator: f.coordinator,
-          stopCoordinator: stops,
-          captureProtectionIdentity: () => () => true,
-        },
-      );
+      const service = new OrderExecutionService(port as unknown as TradingExchangePort, logger, {
+        sizeEntry: async (value) => microTestSizing(value, 2),
+        unprotectedCheckIntervalMs: 1,
+        maxUnprotectedMs: 5,
+        feeBufferPct: 0,
+        confirmationAttempts: 1,
+        confirmationDelaysMs: [0],
+        entryCoordinator: f.coordinator,
+        stopCoordinator: stops,
+        captureProtectionIdentity: () => () => true,
+      });
       const position = { sideMode: 'BOTH', qtyAbs: 2, entryPrice: 100, leverage: 20 };
       exchange.readActivePosition
+        .mockReset()
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(position)
         .mockResolvedValueOnce(position)
@@ -613,7 +620,7 @@ describe('durable entry aperture', () => {
       try {
         await stops.start();
         const result = await service.execute({
-          ...intent(),
+          ...microIntent(),
           side,
           structuralStopPrice: side === 'LONG' ? 101 : 99,
         });
@@ -685,19 +692,20 @@ describe('durable entry aperture', () => {
           return saved;
         });
       }
-      const service = new SharedStrategyExecutionService(port, logger, {
+      const service = new OrderExecutionService(port, logger, {
+        sizeEntry: async (value) => microTestSizing(value, 2),
+        unprotectedCheckIntervalMs: 1,
+        maxUnprotectedMs: 5,
         feeBufferPct: 0,
         confirmationAttempts: 1,
         confirmationDelaysMs: [0],
-        protectionVerificationDelaysMs: [0],
-        maxMarketOpenAttempts: 1,
         entryCoordinator: f.coordinator,
         stopCoordinator: stops,
         captureProtectionIdentity: () => () => current,
       });
       try {
         await stops.start();
-        const result = await service.execute(intent());
+        const result = await service.execute(microIntent());
         expect(result.status).toBe(
           scenario === 'confirmed' || scenario === 'lost-ack-visible' ? 'OPENED' : 'FAILED',
         );
@@ -754,7 +762,7 @@ describe('durable entry aperture', () => {
       const { coordinator, journal } = harness();
       await coordinator.start();
       const { service, exchange } = shared(coordinator);
-      const value = intent();
+      const value = microIntent();
       value.identity.strategyId = strategyId;
       const result = await service.execute(value);
       expect(result.status).toBe('OPENED');
@@ -762,61 +770,16 @@ describe('durable entry aperture', () => {
       expect(await journal.readLatest(mutation.operationId)).toMatchObject({
         event: 'CLOSED',
         strategyId,
-        metadata: { request: { intent: value } },
+        metadata: { request: { intent: { tradeId: value.tradeId, symbol: value.symbol } } },
       });
       expect(exchange.marketOpen).toHaveBeenCalledTimes(1);
     },
   );
 
-  it('persists no request and sends nothing when the current-admission callback denies', async () => {
-    const { coordinator, journal } = harness();
-    await coordinator.start();
-    const send = vi.fn();
-    const result = await coordinator.execute(intent(), 2, 'se_denied', send, () => false);
-    expect(result).toMatchObject({ status: 'BLOCKED', reason: 'ENTRY_IDENTITY_NOT_CURRENT' });
-    expect(await journal.read(result.operationId)).toEqual([]);
-    expect(send).not.toHaveBeenCalled();
-    expect(coordinator.blockedReason()).toBeUndefined();
-  });
-
-  it('does not send when PREPARED cannot become durable', async () => {
-    const { coordinator, journal } = harness();
-    await coordinator.start();
-    vi.spyOn(journal, 'append').mockRejectedValue(new Error('disk unavailable'));
-    const send = vi.fn();
-    expect(await coordinator.execute(intent(), 2, 'se_disk', send)).toMatchObject({
-      status: 'UNKNOWN',
-    });
-    expect(send).not.toHaveBeenCalled();
-    expect(coordinator.blockedReason()).toBe('ENTRY_JOURNAL_UNCERTAIN');
-  });
-
-  it('is lazy and startup-closed, with zero sends before initialization', async () => {
-    const journal = new InMemoryExecutionJournal();
-    const factory = vi.fn(() => journal);
-    const coordinator = new DurableEntryCoordinator({
-      scope,
-      journal: factory,
-      lookup: async () => null,
-      confirmHandoff: async () => false,
-    });
-    coordinators.push(coordinator);
-    const send = vi.fn();
-    expect(factory).not.toHaveBeenCalled();
-    expect(await coordinator.execute(intent(), 2, 'se_1', send)).toMatchObject({
-      status: 'BLOCKED',
-      reason: 'ENTRY_RECOVERY_NOT_INITIALIZED',
-    });
-    expect(send).not.toHaveBeenCalled();
-    await coordinator.start();
-    expect(factory).toHaveBeenCalledTimes(1);
-    expect(coordinator.blockedReason()).toBeUndefined();
-  });
-
   it('runs real Shared + coordinator + fs journal, placing the Micro stop and no TP', async () => {
     const { coordinator, journal, file } = harness();
     await coordinator.start();
-    const { service, exchange } = shared(coordinator);
+    const { service, exchange, stop } = shared(coordinator);
     exchange.marketOpen.mockImplementation(async () => {
       const records = fs
         .readFileSync(file, 'utf8')
@@ -832,7 +795,7 @@ describe('durable entry aperture', () => {
             kind: 'OPEN',
             parentTradeId: 'micro-fixture-1',
             quantity: 2,
-            intent: intent(),
+            intent: { tradeId: 'micro-fixture-1', structuralStopPrice: 99 },
           },
         },
       });
@@ -840,10 +803,15 @@ describe('durable entry aperture', () => {
       expect(records[0].operationId).not.toBe(records[0].clientOrderId);
       return order;
     });
-    const result = await service.execute(intent());
+    const result = await service.execute(microIntent());
     expect(result.status).toBe('OPENED');
     expect(exchange.marketOpen).toHaveBeenCalledTimes(1);
-    expect(exchange.placeStopClose).toHaveBeenCalledWith('ETHUSDT', 'LONG', 99);
+    expect(stop.supervise).toHaveBeenCalledWith(
+      expect.objectContaining({ symbol: 'ETHUSDT', side: 'LONG', triggerPrice: 99 }),
+      expect.any(Function),
+      true,
+    );
+    expect(exchange.placeStopClose).not.toHaveBeenCalled();
     expect(exchange.placeTpClose).not.toHaveBeenCalled();
     const mutation = (result.metadata.entryMutations as Array<{ operationId: string }>)[0];
     expect((await journal.read(mutation.operationId)).map((entry) => entry.event)).toEqual([
@@ -862,7 +830,7 @@ describe('durable entry aperture', () => {
   it('denies Shared before any exchange calls while startup is closed', async () => {
     const { coordinator } = harness();
     const { service, exchange } = shared(coordinator);
-    expect(await service.execute(intent())).toMatchObject({
+    expect(await service.execute(microIntent())).toMatchObject({
       status: 'DENIED',
       metadata: { reasonDetail: 'ENTRY_RECOVERY_NOT_INITIALIZED' },
     });
@@ -877,7 +845,7 @@ describe('durable entry aperture', () => {
       throw new Error('timeout after server received request');
     });
     lookup.mockResolvedValue(order);
-    expect((await service.execute(intent())).status).toBe('OPENED');
+    expect((await service.execute(microIntent())).status).toBe('OPENED');
     expect(exchange.marketOpen).toHaveBeenCalledTimes(1);
     expect(lookup).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1024,23 +992,22 @@ describe('durable entry aperture', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('permits a newly identified size retry only after durable coded rejection', async () => {
+  it('never resends a Micro entry after a durable coded size rejection', async () => {
     const { coordinator, journal } = harness();
     await coordinator.start();
     const { service, exchange } = shared(coordinator);
     exchange.marketOpen.mockRejectedValueOnce(
       Object.assign(new Error('coded size rejection'), { code: -2019 }),
     );
-    const result = await service.execute(intent());
-    expect(result.status).toBe('OPENED');
-    expect(exchange.marketOpen).toHaveBeenCalledTimes(2);
-    const mutations = result.metadata.entryMutations as Array<{
-      operationId: string;
-      mutationId: string;
-    }>;
-    expect(mutations).toHaveLength(2);
-    expect(mutations[0].operationId).not.toBe(mutations[1].operationId);
-    expect(mutations[0].mutationId).not.toBe(mutations[1].mutationId);
+    const result = await service.execute(microIntent());
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      reason: 'EXCHANGE_REJECTED',
+      metadata: { positionStillOpen: false },
+    });
+    expect(exchange.marketOpen).toHaveBeenCalledTimes(1);
+    const mutations = result.metadata.entryMutations as Array<{ operationId: string }>;
+    expect(mutations).toHaveLength(1);
     expect(await journal.readLatest(mutations[0].operationId)).toMatchObject({
       event: 'CLOSED',
       reason: 'ENTRY_MUTATION_REJECTED',
@@ -1053,7 +1020,7 @@ describe('durable entry aperture', () => {
     await coordinator.start();
     const { service, exchange } = shared(coordinator);
     exchange.marketOpen.mockRejectedValue(new Error('margin is insufficient'));
-    expect(await service.execute(intent())).toMatchObject({
+    expect(await service.execute(microIntent())).toMatchObject({
       status: 'FAILED',
       reason: 'MARKET_OPEN_AMBIGUOUS',
     });

@@ -8,7 +8,7 @@ import { FileBackedExecutionJournal } from '../execution/ExecutionJournal';
 import { DurableEntryCoordinator } from '../execution/DurableEntryCoordinator';
 import { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
 import { DurableCloseCoordinator } from '../execution/DurableCloseCoordinator';
-import { SharedStrategyExecutionService } from '../execution/SharedStrategyExecutionService';
+import { OrderExecutionService } from '../execution/OrderExecutionService';
 import { PositionProtectionService } from '../positions/PositionProtectionService';
 import { MicroBurstPositionManager } from '../strategies/micro-burst/application/MicroBurstPositionManager';
 import { createMicroBurstIdentity } from '../strategies/micro-burst/domain/MicroBurstIdentity';
@@ -396,14 +396,13 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     cleanups.push(() => prospectiveRuntime.stop());
   }
   const makeExecution = () =>
-    new SharedStrategyExecutionService(exchange, logger, {
+    new OrderExecutionService(exchange, logger, {
       feeBufferPct: 0.05,
       confirmationAttempts: 1,
       confirmationDelaysMs: [],
-      maxMarketOpenAttempts: 1,
       entryCoordinator: entry,
       stopCoordinator: stop,
-      sizeContextualEntry: (intent, f) => sizeMicroBurstLiveEntry(exchange, intent, f, book),
+      sizeEntry: (intent, f) => sizeMicroBurstLiveEntry(exchange, intent, f, book),
       isEntryCurrent: (intent, q) => entries.isEntryCurrent(intent, q),
     });
   const makeManager = () =>
@@ -473,7 +472,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
   let settlement!: SettlementReconciler;
   let entries!: MicroEntryExecutor;
   let supervisor!: PositionSupervisor;
-  let execution!: SharedStrategyExecutionService;
+  let execution!: OrderExecutionService;
   const build = () => {
     states = singleStoreRegistry(store);
     const tasks = new RuntimeTasks();
