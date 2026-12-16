@@ -137,3 +137,4 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
 - `zod` 3 → 4 (advisory GHSA-mrhx-c7xc-m3w5, alta): las secciones usan `.prefault({})`
   para seguir aplicando los defaults de sus campos; los mensajes de error de config
   conservan el formato `ruta: problema`. `npm audit --omit=dev`: 0 vulnerabilidades.
+- `vitest` 3 → 4 (se elimina `minWorkers`, que vitest 4 ya no admite).

@@ -20,6 +20,5 @@ export default defineConfig({
     // long synchronous fixtures starve thread workers' RPC ("Timeout calling onTaskUpdate").
     pool: 'forks',
     maxWorkers: 4,
-    minWorkers: 1,
   },
 });
