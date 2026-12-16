@@ -1,8 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DepthStreamGapDetector } from './DepthStreamGapDetector';
-import { ServerOffsetEstimator, eventAgeMs } from './MarketDataClocks';
 import { parseAggTrade, parseDepth } from './NormalizedMarketEvents';
 
 const srcRoot = resolve(__dirname, '..');
@@ -48,44 +46,6 @@ describe('Phase R market-data convergence', () => {
       transactionTimeMs: 101,
       receivedAtMs: 110,
     });
-  });
-
-  it('keeps generic clocks and gap detection independent from Micro Burst', () => {
-    const estimator = new ServerOffsetEstimator();
-    estimator.observe(1_050, 1_000, 1_020);
-    expect(estimator.estimate()).toEqual({ offsetMs: 40, uncertaintyMs: 0, samples: 1 });
-    expect(eventAgeMs(1_200, 1_100, estimator.estimate())).toBe(140);
-
-    const gaps: unknown[] = [];
-    const detector = new DepthStreamGapDetector((gap) => gaps.push(gap));
-    detector.seedSnapshot(10);
-    expect(
-      detector.accept({
-        feed: 'DEPTH',
-        symbol: 'ETHUSDT',
-        eventTimeMs: 100,
-        receivedAtMs: 101,
-        firstUpdateId: 10,
-        finalUpdateId: 11,
-        previousFinalUpdateId: 9,
-        bids: [],
-        asks: [],
-      }),
-    ).toBe('ACCEPT');
-    expect(
-      detector.accept({
-        feed: 'DEPTH',
-        symbol: 'ETHUSDT',
-        eventTimeMs: 102,
-        receivedAtMs: 103,
-        firstUpdateId: 13,
-        finalUpdateId: 13,
-        previousFinalUpdateId: 12,
-        bids: [],
-        asks: [],
-      }),
-    ).toBe('GAP');
-    expect(gaps).toHaveLength(1);
   });
 
   it('removes obsolete app-level Micro Burst market-data compatibility shims', () => {

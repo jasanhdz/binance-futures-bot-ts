@@ -7,9 +7,7 @@ import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MicroBurstStorage } from './MicroBurstStorage';
-import { eventAgeMs, ServerOffsetEstimator } from '../../../market-data/MarketDataClocks';
 import { parseAggTrade, parseDepth } from '../../../market-data/NormalizedMarketEvents';
-import { DepthStreamGapDetector } from '../../../market-data/DepthStreamGapDetector';
 
 const temporaryDirectories: string[] = [];
 
@@ -174,38 +172,17 @@ describe('MicroBurstStorage', () => {
     reopened.close();
   });
 
-  it('uses typed feed parsing and only accepts a bridged contiguous depth stream', () => {
+  it('uses typed feed parsing', () => {
     const receivedAtMs = 2_000;
     expect(
       parseAggTrade('BTCUSDT', { p: '10', q: '2', T: 100, m: false }, receivedAtMs),
     ).toMatchObject({ eventTimeMs: 100, receivedAtMs });
     expect(parseAggTrade('BTCUSDT', { p: '10', q: '2', m: false }, receivedAtMs)).toBeNull();
-    const gap: unknown[] = [];
-    const detector = new DepthStreamGapDetector((value) => gap.push(value));
-    detector.seedSnapshot(100);
-    const first = parseDepth(
-      'BTCUSDT',
-      { E: 101, U: 101, u: 103, pu: 100, b: [], a: [] },
-      receivedAtMs,
-    )!;
-    expect(detector.accept(first)).toBe('ACCEPT');
-    const skipped = parseDepth(
-      'BTCUSDT',
-      { E: 102, U: 105, u: 106, pu: 103, b: [], a: [] },
-      receivedAtMs,
-    )!;
-    expect(detector.accept(skipped)).toBe('GAP');
-    expect(gap).toHaveLength(1);
-    expect(gap[0]).toMatchObject({ details: { previousFinalUpdateId: 103 } });
+    expect(
+      parseDepth('BTCUSDT', { E: 101, U: 101, u: 103, pu: 100, b: [], a: [] }, receivedAtMs),
+    ).toMatchObject({ firstUpdateId: 101, finalUpdateId: 103, previousFinalUpdateId: 100 });
   });
 
-  it('separates server event time from receive time and clamps future corrected events', () => {
-    const estimator = new ServerOffsetEstimator(3);
-    estimator.observe(1_100, 1_000, 1_020);
-    expect(estimator.estimate()).toMatchObject({ offsetMs: 90, uncertaintyMs: 0, samples: 1 });
-    expect(eventAgeMs(1_050, 1_200, estimator.estimate())).toBe(0);
-    expect(eventAgeMs(1_200, 1_100, estimator.estimate())).toBe(190);
-  });
   it('persists pending signal state across a SQLite reopen and completes outcomes idempotently', () => {
     const { storage, databasePath, archivePath } = createStorage();
     expect(

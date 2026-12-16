@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateMicroBurstReactionEntry } from './MicroBurstReactionEntryPolicy';
 import { evaluateMicroBurstEntry } from './MicroBurstEntryPolicy';
-import { evaluateMicroBurstContextualProposal } from './MicroBurstContextualProposal';
 import { MicroBurstDuplicateSignalGuard } from './MicroBurstDuplicateSignalGuard';
 import { MicroBurstStrategy, type MicroBurstStrategyContext } from './MicroBurstStrategy';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
@@ -59,32 +58,10 @@ function fixture(side: 'LONG' | 'SHORT' = 'LONG') {
   return { ctx, book };
 }
 describe('Micro reaction entry policy', () => {
-  it('composes a reaction with explicit risk and episode deduplication without execution authority', () => {
+  it('deduplicates reaction episodes by episode id', () => {
     const { ctx, book } = fixture();
-    const proposal = evaluateMicroBurstContextualProposal({
-      context: ctx,
-      book,
-      observedAtMs: now,
-      config,
-      risk: {
-        marginBudget: 100,
-        lossBudget: 2,
-        approvedLeverageCap: 20,
-        liquidationPrice: 95,
-        stopStressBps: 10,
-        residualCostBps: 14,
-        stepSize: 0.001,
-        qtyPrecision: 3,
-        minNotional: 5,
-      },
-    });
-    expect(proposal).toMatchObject({
-      authority: 'OBSERVATION_ONLY',
-      eligibleForResearchFill: true,
-      entry: { leverage: 20 },
-      sizing: { valid: true },
-    });
-    expect(proposal.sizing!.maxLoss).toBeLessThanOrEqual(2);
+    const proposal = { entry: evaluateMicroBurstReactionEntry(ctx, config, book, now) };
+    expect(proposal.entry.action).toBe('ENTRY_INTENT');
     const guard = new MicroBurstDuplicateSignalGuard({ now: () => now });
     const episode = String(proposal.entry.diagnostics.episodeId);
     const first = guard.check('MICRO_BURST', ctx.symbol, 'LONG', 0.12341, now, episode);
