@@ -1,6 +1,5 @@
 import {
   createReadStream,
-  lstatSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -14,7 +13,6 @@ import { createInterface } from 'node:readline';
 import Database from 'better-sqlite3';
 import type { LocalCausalStateWatermark } from '../../src/market-data/LocalCausalWatermark';
 import {
-  hashTree,
   isVerifiedFrozenCollectorArtifact,
   verifyFrozenCollectorArtifact,
   type VerifiedFrozenCollectorArtifact,
@@ -917,22 +915,6 @@ function sameKnownBook(
   );
 }
 
-function hasSessionFeedGap(
-  session: VerifiedCaptureSession,
-  symbol: string,
-  feed: 'DEPTH' | 'AGG_TRADE',
-  fromEventTimeMs: number,
-  throughEventTimeMs: number,
-): boolean {
-  return session.gaps.some(
-    (gap) =>
-      gap.symbol === symbol &&
-      (gap.feed === feed || gap.feed === null) &&
-      gap.fromMs <= throughEventTimeMs &&
-      gap.throughMs >= fromEventTimeMs,
-  );
-}
-
 async function readDepthEventsInReceiveWindow(
   session: VerifiedCaptureSession,
   symbol: string,
@@ -1664,7 +1646,7 @@ export async function readVerifiedExecutionBookForDecision(
             candidate.archivePersistence?.checkpointSequence !== row.persistence_sequence ||
             !Number.isFinite(candidate.archivePersistence?.committedMonotonicAtMs) ||
             !Number.isFinite(context.inputCaptureTiming?.contextCaptureAtMonotonicMs) ||
-            candidate.archivePersistence?.committedMonotonicAtMs! >
+            candidate.archivePersistence!.committedMonotonicAtMs! >
               context.inputCaptureTiming!.contextCaptureAtMonotonicMs!
           )
             continue;

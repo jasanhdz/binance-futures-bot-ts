@@ -2,14 +2,14 @@ import {
   assessMicroBurstContinuation,
   captureMicroBurstExitBaseline,
   microBurstContinuationDiagnostics,
-  MicroBurstExitBaseline,
-  MicroBurstExitEvidenceSource,
-  MicroBurstExitStage,
+  type MicroBurstExitBaseline,
+  type MicroBurstExitEvidenceSource,
+  type MicroBurstExitStage,
 } from './MicroBurstExitIntelligence';
 import {
-  MicroBurstConfig,
-  MicroBurstExitContext,
-  MicroBurstExitDecision,
+  type MicroBurstConfig,
+  type MicroBurstExitContext,
+  type MicroBurstExitDecision,
   validMicroBurstContextualConfig,
 } from './MicroBurstTypes';
 

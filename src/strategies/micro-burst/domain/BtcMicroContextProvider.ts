@@ -1,8 +1,8 @@
-import { Side } from '../../../shared/types';
-import { Logger } from '../../../observability/Logger';
+import { type Side } from '../../../shared/types';
+import { type Logger } from '../../../observability/Logger';
 import type { BenchmarkMarketData } from '../../../market-data/BenchmarkMarketData';
 import { prepareClosedCandles } from '../../../market-data/CandleIntegrity';
-import { BtcContext } from './MicroBurstTypes';
+import { type BtcContext } from './MicroBurstTypes';
 import type { BtcCandleObservation, BtcReturnSet } from './MicroBurstBtcTypes';
 
 const MAX_CANDLE_BUFFER = 120;

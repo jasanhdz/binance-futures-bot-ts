@@ -1,4 +1,4 @@
-import { MicroBurstConfig, MicroBurstExitContext } from './MicroBurstTypes';
+import { type MicroBurstConfig, type MicroBurstExitContext } from './MicroBurstTypes';
 import { decimalReturnToBps } from './MicroBurstUnits';
 
 export type MicroBurstExitStage = 'PROVING' | 'RUNNING' | 'PROTECTING' | 'EXHAUSTED';

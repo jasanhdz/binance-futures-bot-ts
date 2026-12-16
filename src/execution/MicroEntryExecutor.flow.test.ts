@@ -16,12 +16,11 @@ import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroB
 import { sizeMicroBurstLiveEntry } from '../strategies/micro-burst/application/MicroBurstLiveSizing';
 import { validateMicroBurstEntryMarket } from '../strategies/micro-burst/domain/MicroBurstEntryMarketGuard';
 import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
-import type { TradingExchangePort } from '../exchange/Exchange';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitRuntime';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
 import { RuntimeTasks } from '../runtime/RuntimeTasks';
-import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
+import { type SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import { SettlementReconciler } from '../positions/SettlementReconciler';
 import { PositionSupervisor } from '../positions/PositionSupervisor';
 import { RiskEngine } from '../risk/RiskEngine';
@@ -80,7 +79,6 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
   };
   let ledger = new MicroBurstNetLossLedger(ledgerOptions);
   cleanups.push(() => ledger.close());
-  const now = Date.now();
   let quantity = 0,
     sequence = 100,
     price = 100,
@@ -382,8 +380,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     });
   let protection = makeProtection();
   const prospectiveBus = new MicroBurstProspectiveExitEventBus(prospective);
-  let prospectiveRuntime: any;
-  prospectiveRuntime = createMicroBurstProspectiveExitRuntime(
+  const prospectiveRuntime: any = createMicroBurstProspectiveExitRuntime(
     {
       enabled: prospective,
       journalPath: options.prospectiveJournalPath ?? path.join(dir, 'prospective.jsonl'),

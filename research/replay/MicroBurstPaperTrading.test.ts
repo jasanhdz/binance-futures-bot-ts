@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultMicroBurstConfig } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
-import { MicroBurstPaperQuote, MicroBurstPaperTrading } from './MicroBurstPaperTrading';
+import { type MicroBurstPaperQuote, MicroBurstPaperTrading } from './MicroBurstPaperTrading';
 import type { MicroBurstShadowEvaluationResult } from '../../src/strategies/micro-burst/application/MicroBurstShadowEvaluationTypes';
 
 const provenance = { cohortId: 'C', codeCommitSha: 'S', configHash: 'H' };

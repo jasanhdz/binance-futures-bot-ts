@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateMicroBurstEntryMarket } from './MicroBurstEntryMarketGuard';
 import { createMicroBurstExecutionIntent } from './MicroBurstExecutionIntentFactory';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
-import { defaultMicroBurstConfig, OrderBookSnapshot } from './MicroBurstTypes';
+import { defaultMicroBurstConfig, type OrderBookSnapshot } from './MicroBurstTypes';
 
 const now = 1_700_000_000_000;
 const config = defaultMicroBurstConfig();

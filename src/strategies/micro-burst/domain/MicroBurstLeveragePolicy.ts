@@ -1,4 +1,4 @@
-import { LeverageTier, MicroBurstConfig } from './MicroBurstTypes';
+import { type LeverageTier, type MicroBurstConfig } from './MicroBurstTypes';
 
 interface LeverageTierResult {
   tier: LeverageTier;

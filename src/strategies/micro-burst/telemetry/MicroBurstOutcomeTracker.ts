@@ -11,12 +11,12 @@
  * Separation: ENTRY PLANE ≠ OUTCOME PLANE.
  */
 
-import { Logger } from '../../../observability/Logger';
+import { type Logger } from '../../../observability/Logger';
 import {
-  ShadowSignalSnapshot,
-  PendingOutcome,
-  ProspectiveOutcomeRecord,
-  OutcomeTrackerHealth,
+  type ShadowSignalSnapshot,
+  type PendingOutcome,
+  type ProspectiveOutcomeRecord,
+  type OutcomeTrackerHealth,
 } from './MicroBurstOutcomeTypes';
 import {
   computeEntryModels,
@@ -29,13 +29,12 @@ import {
   sideAwareReturnBps,
   computeHorizonOutcome,
   computeEntryModelOutcomes,
-  OUTCOME_HORIZONS_MS,
 } from './MicroBurstOutcomeEngine';
 import { createMicroBurstEpisodeId } from '../domain/MicroBurstIdentity';
-import { MicroBurstConfig, defaultMicroBurstConfig } from '../domain/MicroBurstTypes';
-import { MicroBurstOutcomeJournal } from './MicroBurstOutcomeJournal';
+import { type MicroBurstConfig, defaultMicroBurstConfig } from '../domain/MicroBurstTypes';
+import { type MicroBurstOutcomeJournal } from './MicroBurstOutcomeJournal';
 import { MicroBurstTradeHistoryStore } from './MicroBurstTradeHistoryStore';
-import { MicroBurstStorage } from './MicroBurstStorage';
+import { type MicroBurstStorage } from './MicroBurstStorage';
 import { MICRO_BURST_OUTCOME_FEED_DEPENDENCIES } from '../application/MicroBurstFeedDependencies';
 
 interface Clock {
@@ -396,7 +395,7 @@ export class MicroBurstOutcomeTracker {
     return Array.from(this.pending.keys());
   }
 
-  private checkHorizonCompletions(id: string, pending: PendingOutcome, forceTime?: number): void {
+  private checkHorizonCompletions(id: string, pending: PendingOutcome, _forceTime?: number): void {
     const t0 = pending.signal.signalAtMs;
 
     for (const horizonMs of pending.pendingHorizons) {

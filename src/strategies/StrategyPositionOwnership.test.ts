@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BotState } from '../shared/types';
+import { type BotState } from '../shared/types';
 import { resolveStrategyOwnership } from './StrategyPositionOwnership';
 
 function state(overrides: Partial<BotState>): BotState {

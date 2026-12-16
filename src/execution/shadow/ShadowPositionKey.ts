@@ -1,4 +1,4 @@
-import { StrategyId } from '../../strategies/StrategyIdentity';
+import { type StrategyId } from '../../strategies/StrategyIdentity';
 
 export interface ShadowPositionKey {
   readonly strategyId: StrategyId;

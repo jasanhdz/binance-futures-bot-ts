@@ -5,9 +5,7 @@ import {
   assertVerifiedExecutionBook,
   isVerifiedFundingEvidence,
   assertVerifiedIntervalCoverage,
-  type VerifiedExecutionBook,
   type VerifiedFundingEvidence,
-  type VerifiedIntervalCoverage,
 } from '../record/MicroBurstCaptureSession';
 import { createHash } from 'node:crypto';
 import {

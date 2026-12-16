@@ -1,4 +1,4 @@
-import { ShadowCostScenario } from './ShadowTradingTypes';
+import { type ShadowCostScenario } from './ShadowTradingTypes';
 
 export function netBpsByScenario(
   grossBps: number,

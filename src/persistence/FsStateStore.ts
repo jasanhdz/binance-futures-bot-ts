@@ -1,8 +1,8 @@
 import fs from 'fs';
-import fsPromises, { FileHandle } from 'fs/promises';
+import fsPromises, { type FileHandle } from 'fs/promises';
 import path from 'path';
-import { StateStore } from './StateStore';
-import { BotState } from '../shared/types';
+import { type StateStore } from './StateStore';
+import { type BotState } from '../shared/types';
 
 import { defaultRuntimePaths } from '../config/paths';
 

@@ -1,11 +1,11 @@
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
-  MicroBurstProspectiveExitObserver,
-  ProspectiveExitEntrySnapshot,
-  ProspectiveExitIdentity,
-  ProspectiveExitObservation,
-  ProspectiveRealFill,
+  type MicroBurstProspectiveExitObserver,
+  type ProspectiveExitEntrySnapshot,
+  type ProspectiveExitIdentity,
+  type ProspectiveExitObservation,
+  type ProspectiveRealFill,
   isValidProspectiveExitEntrySnapshot,
 } from './MicroBurstProspectiveExitObserver';
 

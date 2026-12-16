@@ -1,4 +1,4 @@
-import { ShadowPosition, ShadowTradeEvent } from '../../src/execution/shadow/ShadowTradingTypes';
+import { type ShadowPosition, type ShadowTradeEvent } from '../../src/execution/shadow/ShadowTradingTypes';
 import { classifyEvidence, summarizeEvidence } from './EvidenceEligibility';
 
 export interface ShadowResearchReport {

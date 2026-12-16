@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultMicroBurstConfig, type MicroBurstExitContext } from '../domain/MicroBurstTypes';
 import {
   MicroBurstProspectiveExitObserver,
-  ProspectiveExitObservation,
+  type ProspectiveExitObservation,
 } from './MicroBurstProspectiveExitObserver';
 
 const config = defaultMicroBurstConfig();

@@ -1,5 +1,5 @@
-import { Side } from '../../shared/types';
-import { ShadowMarketQuote } from './ShadowTradingTypes';
+import { type Side } from '../../shared/types';
+import { type ShadowMarketQuote } from './ShadowTradingTypes';
 
 export function executableEntryPrice(
   side: Side,

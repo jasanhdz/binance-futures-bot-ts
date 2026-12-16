@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { MicroBurstOutcomeJournal } from './MicroBurstOutcomeJournal';
-import { ProspectiveOutcomeRecord } from './MicroBurstOutcomeTypes';
+import { type ProspectiveOutcomeRecord } from './MicroBurstOutcomeTypes';
 
 const TEST_DIR = fs.mkdtempSync(path.join(tmpdir(), 'micro-outcome-journal-'));
 

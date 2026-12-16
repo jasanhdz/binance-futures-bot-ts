@@ -1,6 +1,6 @@
-import { Candle, Side } from '../../../shared/types';
+import { type Candle, type Side } from '../../../shared/types';
 import type { LocalCausalStateWatermark } from '../../../market-data/LocalCausalWatermark';
-import { StrategyIdentity } from '../../StrategyIdentity';
+import { type StrategyIdentity } from '../../StrategyIdentity';
 export type { OrderBookDepthLevel } from '../../../market-data/MarketData';
 import type { OrderBookDepthLevel } from '../../../market-data/MarketData';
 

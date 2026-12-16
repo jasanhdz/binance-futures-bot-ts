@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { MicroBurstExitContext } from '../domain/MicroBurstTypes';
 import {
   MicroBurstProspectiveExitRuntime,
-  MicroBurstProspectiveExitRuntimeConfig,
-  MicroBurstProspectiveExitEventSource,
+  type MicroBurstProspectiveExitRuntimeConfig,
+  type MicroBurstProspectiveExitEventSource,
   createMicroBurstProspectiveExitRuntime,
 } from './MicroBurstProspectiveExitRuntime';
 import { MicroBurstProspectiveExitCapture } from './MicroBurstProspectiveExitCapture';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  StartupMessageInput,
+  type StartupMessageInput,
   formatConfigMessage,
   formatStartupMessage,
 } from './StatusMessageFormatter';

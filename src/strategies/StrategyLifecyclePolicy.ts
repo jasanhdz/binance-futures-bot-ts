@@ -1,4 +1,4 @@
-import { StrategyId } from './StrategyIdentity';
+import { type StrategyId } from './StrategyIdentity';
 
 export type StrategyLifecycleOwner = StrategyId | 'EXTERNAL';
 

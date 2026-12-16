@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { StrategyRiskLedger } from '../risk/StrategyRiskLedger';
-import { defaultStrategyExecutionAuthority, RiskLedgerContract } from './StrategyContracts';
-import { StrategyIdentity } from './StrategyIdentity';
+import { defaultStrategyExecutionAuthority, type RiskLedgerContract } from './StrategyContracts';
+import { type StrategyIdentity } from './StrategyIdentity';
 
 describe('StrategyContracts', () => {
   it('adapts the existing live-authority predicate without changing its semantics', () => {

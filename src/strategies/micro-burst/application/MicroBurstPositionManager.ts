@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { isMicroBurstPolicy } from '../../MicroBurstLegacy';
-import { PositionManagementResult } from '../../StrategyDecision';
-import { StrategyIdentity } from '../../StrategyIdentity';
+import { type PositionManagementResult } from '../../StrategyDecision';
+import { type StrategyIdentity } from '../../StrategyIdentity';
 import {
-  StrategyPositionLifecycleCore,
-  StrategyPositionLifecycleContext,
+  type StrategyPositionLifecycleCore,
+  type StrategyPositionLifecycleContext,
 } from '../../../positions/StrategyPositionLifecycleCore';
-import { StrategyPositionManager } from '../../PositionManagerRouter';
+import { type StrategyPositionManager } from '../../PositionManagerRouter';
 import {
-  MicroBurstConfig,
-  MicroBurstExitContext,
-  MicroBurstExitDecision,
+  type MicroBurstConfig,
+  type MicroBurstExitContext,
+  type MicroBurstExitDecision,
   defaultMicroBurstConfig,
 } from '../domain/MicroBurstTypes';
 import {
@@ -18,7 +18,7 @@ import {
   MicroBurstExitEngine,
   microBurstExitDeadline,
 } from '../domain/MicroBurstExitPolicy';
-import { MicroBurstExitObservation } from './MicroBurstExitObservation';
+import { type MicroBurstExitObservation } from './MicroBurstExitObservation';
 import { isMicroBurstTradePolicy } from '../domain/MicroBurstTradePolicy';
 
 export interface MicroBurstPositionManagementContext extends StrategyPositionLifecycleContext {

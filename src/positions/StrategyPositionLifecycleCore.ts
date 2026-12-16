@@ -1,16 +1,16 @@
 import {
   DEFAULT_GUARDIAN_CONFIG,
   evaluateGuardianAction,
-  GuardianConfig,
+  type GuardianConfig,
 } from './ProfitGuardian';
 import { calculateATR } from '../shared/TechnicalIndicators';
-import { StrategyLifecyclePolicy } from '../strategies/StrategyLifecyclePolicy';
-import { BotState, Side } from '../shared/types';
-import { PositionInfo, SymbolFilters, TradingExchangePort } from '../exchange/Exchange';
-import { Logger } from '../observability/Logger';
-import { Notifier } from '../notifications/Notifier';
-import { ProtectionConfig } from './ProtectionConfig';
-import { StateStore } from '../persistence/StateStore';
+import { type StrategyLifecyclePolicy } from '../strategies/StrategyLifecyclePolicy';
+import { type BotState, type Side } from '../shared/types';
+import { type PositionInfo, type SymbolFilters, type TradingExchangePort } from '../exchange/Exchange';
+import { type Logger } from '../observability/Logger';
+import { type Notifier } from '../notifications/Notifier';
+import { type ProtectionConfig } from './ProtectionConfig';
+import { type StateStore } from '../persistence/StateStore';
 
 const DEFAULT_MAX_HOLD_MS = 8 * 60 * 60 * 1000;
 const MANUAL_POSITION_DEFAULT_STOP_ROE = -0.4;

@@ -1,6 +1,6 @@
-import { Side } from '../../shared/types';
-import { StrategyId } from '../../strategies/StrategyIdentity';
-import { ShadowPositionKey } from './ShadowPositionKey';
+import { type Side } from '../../shared/types';
+import { type StrategyId } from '../../strategies/StrategyIdentity';
+import { type ShadowPositionKey } from './ShadowPositionKey';
 
 export type ShadowPositionState =
   | 'OPEN_SHADOW'

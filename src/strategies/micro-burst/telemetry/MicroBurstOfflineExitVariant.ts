@@ -1,21 +1,21 @@
 import {
   assessMicroBurstContinuation,
   captureMicroBurstExitBaseline,
-  MicroBurstExitBaseline,
-  MicroBurstExitEvidenceSource,
+  type MicroBurstExitBaseline,
+  type MicroBurstExitEvidenceSource,
 } from '../domain/MicroBurstExitIntelligence';
 import {
   defaultMicroBurstConfig,
-  MicroBurstConfig,
-  MicroBurstExitContext,
-  MicroBurstExitDecision,
+  type MicroBurstConfig,
+  type MicroBurstExitContext,
+  type MicroBurstExitDecision,
   validMicroBurstContextualConfig,
 } from '../domain/MicroBurstTypes';
 import {
   advanceMicroBurstExit,
   classifyMicroBurstStopExitReason,
   initialMicroBurstExitEngineState,
-  MicroBurstExitEngineState,
+  type MicroBurstExitEngineState,
 } from '../domain/MicroBurstExitPolicy';
 
 /** Research-only variant. It is not a runtime policy marker and has no LIVE adapter. */

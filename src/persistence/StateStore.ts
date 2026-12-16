@@ -1,4 +1,4 @@
-import { BotState } from '../shared/types';
+import { type BotState } from '../shared/types';
 export interface StateStore {
   get(): BotState;
   set(patch: Partial<BotState>): BotState;

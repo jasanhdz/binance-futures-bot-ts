@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Logger } from '../observability/Logger';
+import { type Logger } from '../observability/Logger';
 import { MARKET } from './MarketDataEndpoints';
 import { CombinedMarketDataHub, fullJitterBackoffMs } from './CombinedMarketDataHub';
-import { RawWebSocket } from './MarketDataHub';
+import { type RawWebSocket } from './MarketDataHub';
 
 class FakeWebSocket implements RawWebSocket {
   public onopen: ((event: unknown) => void) | null = null;

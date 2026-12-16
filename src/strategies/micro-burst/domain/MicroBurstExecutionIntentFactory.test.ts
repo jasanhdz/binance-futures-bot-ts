@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OrderExecutionService } from '../../../execution/OrderExecutionService';
-import { Exchange } from '../../../exchange/Exchange';
+import { type Exchange } from '../../../exchange/Exchange';
 import { createMicroBurstExecutionIntent } from './MicroBurstExecutionIntentFactory';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
-import { MicroBurstApprovedEntry } from './MicroBurstTypes';
+import { type MicroBurstApprovedEntry } from './MicroBurstTypes';
 
 describe('MicroBurstExecutionIntentFactory determinism', () => {
   it('produces the same intent for the same approved entry without reading a clock', () => {

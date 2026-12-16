@@ -1,5 +1,5 @@
-import { Candle } from '../../../shared/types';
-import { MicroRegime } from './MicroBurstTypes';
+import { type Candle } from '../../../shared/types';
+import { type MicroRegime } from './MicroBurstTypes';
 
 function averageTrueRange(candles: Candle[], period: number): number {
   if (candles.length < period + 1) return 0;

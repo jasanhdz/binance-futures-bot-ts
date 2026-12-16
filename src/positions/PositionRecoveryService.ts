@@ -274,7 +274,7 @@ export class PositionRecoveryService {
     };
     if (!canAdopt()) return false;
 
-    let hasPosition = false;
+    let hasPosition: boolean;
     try {
       hasPosition = await exchange.hasOpenPosition(symbol, 'ANY');
     } catch {

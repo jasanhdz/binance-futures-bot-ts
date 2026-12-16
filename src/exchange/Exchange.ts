@@ -5,8 +5,8 @@
  * on the narrowest capability they actually use.
  */
 
-import { Side } from '../shared/types';
-import { MarketDataPort } from '../market-data/MarketData';
+import { type Side } from '../shared/types';
+import { type MarketDataPort } from '../market-data/MarketData';
 import type {
   MicroBurstEconomicIdentity,
   MicroBurstSettlementEvidence,

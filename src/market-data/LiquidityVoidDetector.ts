@@ -1,4 +1,4 @@
-import { Logger } from '../observability/Logger';
+import { type Logger } from '../observability/Logger';
 
 export interface OrderBookLevel {
   price: number;

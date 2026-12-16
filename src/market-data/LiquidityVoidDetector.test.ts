@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { LiquidityVoidDetector, WsDepthUpdate } from './LiquidityVoidDetector';
+import { LiquidityVoidDetector, type WsDepthUpdate } from './LiquidityVoidDetector';
 
 describe('LiquidityVoidDetector', () => {
   it('computes bid and ask diagnostics from their respective sides', () => {

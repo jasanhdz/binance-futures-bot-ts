@@ -1,8 +1,8 @@
-import { StrategyRiskLedger, StrategyRiskSnapshot } from './StrategyRiskLedger';
-import { StrategyId } from '../strategies/StrategyIdentity';
+import { StrategyRiskLedger, type StrategyRiskSnapshot } from './StrategyRiskLedger';
+import { type StrategyId } from '../strategies/StrategyIdentity';
 import type { ClosedTradeOutcome } from './ConsecutiveLossTracker';
-import { Logger } from '../observability/Logger';
-import { StateStore } from '../persistence/StateStore';
+import { type Logger } from '../observability/Logger';
+import { type StateStore } from '../persistence/StateStore';
 
 export interface StrategyRiskSessionServiceDeps {
   state: StateStore;
@@ -129,7 +129,7 @@ export class StrategyRiskSessionService {
       this.deps.logger.error('strategy_risk_session_recovery_failed', {
         error: String(error),
       });
-      throw new Error('STRATEGY_RISK_SESSION_RECOVERY_FAILED');
+      throw new Error('STRATEGY_RISK_SESSION_RECOVERY_FAILED', { cause: error });
     }
   }
 

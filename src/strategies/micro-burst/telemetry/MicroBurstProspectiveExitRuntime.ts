@@ -4,10 +4,10 @@ import {
 } from './MicroBurstProspectiveExitCapture';
 import {
   MicroBurstProspectiveExitObserver,
-  ProspectiveExitEntrySnapshot,
-  ProspectiveExitIdentity,
-  ProspectiveExitObservation,
-  ProspectiveRealFill,
+  type ProspectiveExitEntrySnapshot,
+  type ProspectiveExitIdentity,
+  type ProspectiveExitObservation,
+  type ProspectiveRealFill,
 } from './MicroBurstProspectiveExitObserver';
 import type { MicroBurstProspectiveExitObserverOptions } from './MicroBurstProspectiveExitObserver';
 

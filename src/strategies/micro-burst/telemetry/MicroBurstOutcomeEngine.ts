@@ -3,25 +3,25 @@
 // All computations receive injected clock or explicit timestamps.
 // ───────────────────────────────────────────────────────────
 
-import { Side } from '../../../shared/types';
+import { type Side } from '../../../shared/types';
 import { calculateSignedReturnBps } from '../domain/MicroBurstEconomicContract';
 import {
-  ShadowSignalSnapshot,
-  EntryPriceModel,
-  EntryPriceAssumption,
-  CostScenario,
+  type ShadowSignalSnapshot,
+  type EntryPriceModel,
+  type EntryPriceAssumption,
+  type CostScenario,
   DEFAULT_COST_SCENARIOS,
-  HorizonOutcome,
-  BarrierOutcome,
-  DynamicExitOutcome,
-  CounterfactualExitReason,
-  PendingOutcome,
-  EntryModelOutcome,
-  CostComponents,
+  type HorizonOutcome,
+  type BarrierOutcome,
+  type DynamicExitOutcome,
+  type CounterfactualExitReason,
+  type PendingOutcome,
+  type EntryModelOutcome,
+  type CostComponents,
 } from './MicroBurstOutcomeTypes';
 import {
-  MicroBurstConfig,
-  MicroBurstExitDecision,
+  type MicroBurstConfig,
+  type MicroBurstExitDecision,
   defaultMicroBurstConfig,
 } from '../domain/MicroBurstTypes';
 import {

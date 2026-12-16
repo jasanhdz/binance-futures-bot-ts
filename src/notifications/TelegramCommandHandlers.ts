@@ -1,14 +1,14 @@
-import { Side } from '../shared/types';
+import { type Side } from '../shared/types';
 import {
-  AccountMessageInput,
-  PositionMessageInput,
+  type AccountMessageInput,
+  type PositionMessageInput,
   formatAccountMessage,
   formatConfigMessage,
   formatPositionsMessage,
 } from './StatusMessageFormatter';
 import type { RiskConfig } from '../config/views';
 import type { ProtectionConfig } from '../positions/ProtectionConfig';
-import { TelegramCommandHandlerDeps, TelegramCommandHandlersPort } from './TelegramCommandTypes';
+import { type TelegramCommandHandlerDeps, type TelegramCommandHandlersPort } from './TelegramCommandTypes';
 
 type CloseOrder = {
   type: 'STOP_MARKET' | 'STOP' | 'TAKE_PROFIT_MARKET' | 'TAKE_PROFIT';
@@ -307,7 +307,7 @@ export class TelegramCommandHandlers implements TelegramCommandHandlersPort {
 
   private async readActivePositions(): Promise<PositionMessageInput[]> {
     const rows = await this.readPositionsWithOrders();
-    return rows.map(({ position, markPrice, orders }) => {
+    return rows.map(({ position, orders }) => {
       const tp = orders.find((order) => order.type.includes('TAKE_PROFIT'));
       const sl = orders.find((order) => order.type.includes('STOP'));
       return {

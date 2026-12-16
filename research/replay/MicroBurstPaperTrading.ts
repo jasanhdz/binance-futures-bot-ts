@@ -1,7 +1,7 @@
 import {
-  MicroBurstExitContext,
-  MicroBurstExitDecision,
-  MicroBurstConfig,
+  type MicroBurstExitContext,
+  type MicroBurstExitDecision,
+  type MicroBurstConfig,
 } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstShadowEvaluationResult } from '../../src/strategies/micro-burst/application/MicroBurstShadowEvaluationTypes';
 import {
@@ -255,7 +255,7 @@ export class MicroBurstPaperTrading {
       side === 'LONG'
         ? observation.currentPrice <= position.currentStop
         : observation.currentPrice >= position.currentStop;
-    let decision: MicroBurstExitDecision | null = null;
+    let decision: MicroBurstExitDecision | null;
     if (stopTouched) {
       decision = {
         action: 'CLOSE_MARKET',

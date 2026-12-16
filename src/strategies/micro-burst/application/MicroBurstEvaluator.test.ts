@@ -3,7 +3,7 @@ import { MicroBurstEvaluator } from './MicroBurstEvaluator';
 import { MicroBurstDuplicateSignalGuard } from '../domain/MicroBurstDuplicateSignalGuard';
 import type { MicroBurstRuntimeConfig } from './MicroBurstRuntimeTypes';
 import { StrategyRouter } from '../../StrategyRouter';
-import { MicroBurstStrategy, MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
+import { MicroBurstStrategy, type MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
 
 const NOW_MS = 1_700_000_000_000;

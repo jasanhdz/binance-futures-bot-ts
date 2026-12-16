@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { minimalChildEnv } from '../../src/config/secrets';
 import { createWriteStream } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';

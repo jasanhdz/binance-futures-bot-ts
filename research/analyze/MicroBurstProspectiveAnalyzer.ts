@@ -1,11 +1,11 @@
 import {
   DEFAULT_COST_SCENARIOS,
-  EntryModelOutcome,
-  EntryPriceModel,
-  HorizonOutcome,
-  ProspectiveOutcomeRecord,
-  ShadowSignalSnapshot,
-  MicroBurstTradeRecord,
+  type EntryModelOutcome,
+  type EntryPriceModel,
+  type HorizonOutcome,
+  type ProspectiveOutcomeRecord,
+  type ShadowSignalSnapshot,
+  type MicroBurstTradeRecord,
 } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
 import {
   computeHorizonOutcome,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeShadow } from './ShadowTradeAnalyzer';
 import { shadowPositionKey } from '../../src/execution/shadow/ShadowPositionKey';
-import { ShadowPosition, ShadowTradeEvent } from '../../src/execution/shadow/ShadowTradingTypes';
+import { type ShadowPosition, type ShadowTradeEvent } from '../../src/execution/shadow/ShadowTradingTypes';
 
 const position = (strategyId: 'TEST_PROBE' | 'MICRO_BURST'): ShadowPosition => ({
   schemaVersion: 2,

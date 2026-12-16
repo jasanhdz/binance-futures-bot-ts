@@ -1,4 +1,4 @@
-import { Side } from '../../../shared/types';
+import { type Side } from '../../../shared/types';
 
 interface SignalRecord {
   shadowSignalId: string;

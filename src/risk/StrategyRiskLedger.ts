@@ -1,4 +1,4 @@
-import { StrategyId } from '../strategies/StrategyIdentity';
+import { type StrategyId } from '../strategies/StrategyIdentity';
 import type { RiskLedgerContract } from '../strategies/StrategyContracts';
 
 export interface StrategyRiskSnapshot {

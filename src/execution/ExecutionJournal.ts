@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TextDecoder } from 'node:util';
-import { Side } from '../shared/types';
+import { type Side } from '../shared/types';
 
 export type JournalEventType =
   | 'PREPARED'
@@ -44,7 +44,7 @@ export interface JournalEntry {
 }
 
 export type JournalInput = Omit<JournalEntry, 'schemaVersion' | 'version' | 'sequence'>;
-export interface InMemoryJournalEntry extends JournalEntry {}
+export type InMemoryJournalEntry = JournalEntry;
 
 export interface ExecutionJournal {
   append(entry: JournalInput): Promise<JournalEntry>;
@@ -390,8 +390,8 @@ export class FileBackedExecutionJournal extends InMemoryExecutionJournal {
       this.lockFd = this.io.openSync(this.lockPath, 'wx', 0o600);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-        throw new Error('JOURNAL_WRITER_LOCKED');
-      throw new Error(`JOURNAL_LOCK_FAILED:${String(error)}`);
+        throw new Error('JOURNAL_WRITER_LOCKED', { cause: error });
+      throw new Error(`JOURNAL_LOCK_FAILED:${String(error)}`, { cause: error });
     }
     try {
       this.lockIdentity = this.io.fstatSync(this.lockFd);

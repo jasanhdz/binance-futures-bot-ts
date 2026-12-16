@@ -1,6 +1,6 @@
-import { Side } from '../../../shared/types';
+import { type Side } from '../../../shared/types';
 import type { StrategyEvaluationStatus } from '../../EntryStrategy';
-import { BookDataStatus, BtcDataStatus } from '../domain/MicroBurstTypes';
+import { type BookDataStatus, type BtcDataStatus } from '../domain/MicroBurstTypes';
 
 export interface MicroBurstShadowEvaluationResult {
   strategyId: string;

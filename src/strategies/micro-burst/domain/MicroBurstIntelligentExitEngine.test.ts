@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { collectMicroBurstExitEvidence, MicroBurstExitEngine } from './MicroBurstExitPolicy';
 import {
-  BookPressureSignal,
+  type BookPressureSignal,
   defaultMicroBurstConfig,
-  MicroBurstExitContext,
-  MicroBurstExitMarketEvidence,
+  type MicroBurstExitContext,
+  type MicroBurstExitMarketEvidence,
 } from './MicroBurstTypes';
 
 const config = defaultMicroBurstConfig();

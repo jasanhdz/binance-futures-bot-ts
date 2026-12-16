@@ -1,8 +1,8 @@
 import {
-  BookDataStatus,
-  BookPressureSignal,
-  OrderBookDepthLevel,
-  OrderBookSnapshot,
+  type BookDataStatus,
+  type BookPressureSignal,
+  type OrderBookDepthLevel,
+  type OrderBookSnapshot,
 } from './MicroBurstTypes';
 import type { TemporalOrderBookObservation as TemporalBookSnapshot } from '../../../market-data/MarketData';
 import { priceDistanceToBps } from './MicroBurstUnits';

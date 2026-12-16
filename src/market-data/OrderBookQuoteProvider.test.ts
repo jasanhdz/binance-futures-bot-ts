@@ -89,7 +89,7 @@ describe('OrderBookQuoteProvider', () => {
 
   it('shares the same canonical book observation without another lifecycle', () => {
     const books: OrderBookPort[] = [];
-    const plane = new OrderBookDataPlane((symbol) => {
+    const plane = new OrderBookDataPlane((_symbol) => {
       const book = fakeBook({ observedAtMs: 1234 });
       books.push(book);
       return book;

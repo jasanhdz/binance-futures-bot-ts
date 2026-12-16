@@ -3,7 +3,7 @@ import {
   calculateMarginBudgetSizing,
   roundQuantityDown,
   calculateSizing,
-  SizingInput,
+  type SizingInput,
 } from './SizingEngine';
 
 function baseInput(overrides: Partial<SizingInput> = {}): SizingInput {

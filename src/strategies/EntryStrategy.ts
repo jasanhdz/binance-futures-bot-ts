@@ -1,5 +1,5 @@
-import { StrategyEvaluationResult } from './StrategyDecision';
-import { StrategyIdentity, StrategyMode } from './StrategyIdentity';
+import { type StrategyEvaluationResult } from './StrategyDecision';
+import { type StrategyIdentity, type StrategyMode } from './StrategyIdentity';
 
 export type StrategyEvaluationStatus = 'INTENT' | 'REJECTED' | 'WAIT' | 'NOT_EVALUABLE';
 

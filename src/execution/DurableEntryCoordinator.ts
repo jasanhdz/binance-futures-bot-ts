@@ -189,7 +189,7 @@ export class DurableEntryCoordinator {
       if (
         !Number.isFinite(quantity) ||
         quantity <= 0 ||
-        !/^[.A-Z\/:a-z0-9_-]{1,36}$/.test(clientOrderId)
+        !/^[.A-Z/:a-z0-9_-]{1,36}$/.test(clientOrderId)
       )
         throw new Error('ENTRY_REQUEST_INVALID');
       request = jsonSnapshot({

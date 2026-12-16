@@ -3,12 +3,12 @@ import {
   isMicroBurstExitEngineState,
   MicroBurstExitEngine,
 } from './MicroBurstExitPolicy';
-import { MicroBurstConfig, MicroBurstExitContext } from './MicroBurstTypes';
+import { type MicroBurstConfig, type MicroBurstExitContext } from './MicroBurstTypes';
 import {
-  ShadowManagementObservation,
-  ShadowPolicyDecision,
-  ShadowPosition,
-  ShadowStrategyPolicy,
+  type ShadowManagementObservation,
+  type ShadowPolicyDecision,
+  type ShadowPosition,
+  type ShadowStrategyPolicy,
 } from '../../../execution/shadow/ShadowTradingTypes';
 
 /** Adapts the shared Micro Burst exit engine to the generic SHADOW lifecycle. */

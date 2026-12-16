@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   MicroBurstRuntime as ProductionMicroBurstRuntime,
-  MicroBurstRuntimeDeps,
+  type MicroBurstRuntimeDeps,
 } from './MicroBurstRuntime';
 import type { MicroBurstRuntimeConfig } from './MicroBurstRuntimeTypes';
 import { StrategyRouter } from '../../StrategyRouter';
-import { MicroBurstStrategyContext, MicroBurstStrategy } from '../domain/MicroBurstStrategy';
+import { type MicroBurstStrategyContext, MicroBurstStrategy } from '../domain/MicroBurstStrategy';
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
-import { Exchange } from '../../../exchange/Exchange';
-import { ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
-import { ShadowPosition, ShadowTradeEvent } from '../../../execution/shadow/ShadowTradingTypes';
+import { type Exchange } from '../../../exchange/Exchange';
+import { type ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
+import { type ShadowPosition, type ShadowTradeEvent } from '../../../execution/shadow/ShadowTradingTypes';
 
 const temporaryJournals: string[] = [];
 class MicroBurstRuntime extends ProductionMicroBurstRuntime {

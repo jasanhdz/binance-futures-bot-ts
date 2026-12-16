@@ -1,20 +1,20 @@
 import Binance, { type QueryFuturesOrderResult } from 'binance-api-node';
 import { getCandleProvenance, setCandleProvenance } from '../market-data/CandleProvenance';
 import {
-  Exchange,
-  PositionInfo,
-  SymbolFilters,
-  TradeFill,
-  FundingSnapshot,
-  BasisSnapshot,
-  EntryRecoveryExpectation,
-  RecoverableEntryPosition,
-  MicroBurstEntryRiskEvidence,
-  IdentifiedStopRequest,
+  type Exchange,
+  type PositionInfo,
+  type SymbolFilters,
+  type TradeFill,
+  type FundingSnapshot,
+  type BasisSnapshot,
+  type EntryRecoveryExpectation,
+  type RecoverableEntryPosition,
+  type MicroBurstEntryRiskEvidence,
+  type IdentifiedStopRequest,
 } from './Exchange';
-import { Candle, Side } from '../shared/types';
+import { type Candle, type Side } from '../shared/types';
 import type { BinanceConnection } from '../config/views';
-import { Logger } from '../observability/Logger';
+import { type Logger } from '../observability/Logger';
 import {
   getRateLimitMetrics,
   isRateLimited,
@@ -1369,7 +1369,9 @@ export class BinanceExchange implements Exchange {
             marginType,
             error: msg,
           });
-          throw new Error(`Binance margin type change is ambiguous for ${symbol}: ${msg}`);
+          throw new Error(`Binance margin type change is ambiguous for ${symbol}: ${msg}`, {
+            cause: err,
+          });
         }
         throw err;
       } finally {

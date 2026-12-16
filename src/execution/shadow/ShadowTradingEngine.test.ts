@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ShadowTradingEngine } from './ShadowTradingEngine';
-import { ShadowJournal } from './ShadowTradeJournal';
+import { type ShadowJournal } from './ShadowTradeJournal';
 import {
-  ShadowPolicyDecision,
-  ShadowPosition,
-  ShadowStrategyPolicy,
-  ShadowTradeEvent,
+  type ShadowPolicyDecision,
+  type ShadowPosition,
+  type ShadowStrategyPolicy,
+  type ShadowTradeEvent,
 } from './ShadowTradingTypes';
 import { shadowPositionKey } from './ShadowPositionKey';
 

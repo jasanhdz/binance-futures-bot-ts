@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ProspectiveOutcomeRecord } from './MicroBurstOutcomeTypes';
+import { type ProspectiveOutcomeRecord } from './MicroBurstOutcomeTypes';
 
 const DEFAULT_OUTCOME_DIR = 'logs/micro-burst/shadow-outcomes';
 const MAX_ENTRIES_PER_FILE = 10_000;

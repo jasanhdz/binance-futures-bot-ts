@@ -4,7 +4,7 @@ import {
   isBookHealthy,
   validateOrderBookSnapshot,
 } from './MicroBurstBookPressureAnalyzer';
-import { OrderBookSnapshot } from './MicroBurstTypes';
+import { type OrderBookSnapshot } from './MicroBurstTypes';
 import type { TemporalOrderBookObservation as TemporalBookSnapshot } from '../../../market-data/MarketData';
 
 const SNAPSHOT_AT_MS = 1_700_000_000_000;

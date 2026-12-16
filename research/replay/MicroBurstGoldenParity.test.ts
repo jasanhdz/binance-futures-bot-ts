@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ShadowTradingEngine } from '../../src/execution/shadow/ShadowTradingEngine';
 import {
-  ShadowCostScenario,
-  ShadowMarketQuote,
-  ShadowPosition,
+  type ShadowCostScenario,
+  type ShadowMarketQuote,
+  type ShadowPosition,
 } from '../../src/execution/shadow/ShadowTradingTypes';
 import {
-  MicroBurstPaperPosition,
+  type MicroBurstPaperPosition,
   MicroBurstPaperTrading,
-  MicroBurstPaperQuote,
+  type MicroBurstPaperQuote,
 } from './MicroBurstPaperTrading';
 import { MicroBurstShadowPolicyAdapter } from '../../src/strategies/micro-burst/domain/MicroBurstShadowPolicyAdapter';
-import { defaultMicroBurstConfig, MicroBurstConfig } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
+import { defaultMicroBurstConfig, type MicroBurstConfig } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstShadowEvaluationResult } from '../../src/strategies/micro-burst/application/MicroBurstShadowEvaluationTypes';
 import { DEFAULT_COST_SCENARIOS } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
 

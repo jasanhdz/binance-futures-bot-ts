@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWsWebSocket, WsSocket } from './WsWebSocketFactory';
+import { createWsWebSocket, type WsSocket } from './WsWebSocketFactory';
 
 class FakeWsSocket implements WsSocket {
   private readonly listeners = new Map<string, (...args: any[]) => void>();

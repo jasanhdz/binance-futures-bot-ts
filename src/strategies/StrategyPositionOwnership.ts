@@ -1,6 +1,6 @@
 import { isMicroBurstStrategy, isMicroBurstTradeId } from './MicroBurstLegacy';
-import { BotState } from '../shared/types';
-import { StrategyId } from './StrategyIdentity';
+import { type BotState } from '../shared/types';
+import { type StrategyId } from './StrategyIdentity';
 
 /**
  * Persisted-state compatibility: positions opened by strategies retired from the

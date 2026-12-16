@@ -1,17 +1,17 @@
-import { StrategyId } from '../../strategies/StrategyIdentity';
+import { type StrategyId } from '../../strategies/StrategyIdentity';
 import { shadowPositionKey, serializeShadowPositionKey } from './ShadowPositionKey';
 import { executableEntryPrice, executableExitPrice } from './ShadowExecutionPricing';
 import { netBpsByScenario } from './ShadowCostAccounting';
 import {
-  ShadowCostScenario,
-  ShadowEntryIntent,
-  ShadowManagementObservation,
-  ShadowPosition,
-  ShadowPolicyDecision,
-  ShadowStrategyPolicy,
-  ShadowTradeEvent,
+  type ShadowCostScenario,
+  type ShadowEntryIntent,
+  type ShadowManagementObservation,
+  type ShadowPosition,
+  type ShadowPolicyDecision,
+  type ShadowStrategyPolicy,
+  type ShadowTradeEvent,
 } from './ShadowTradingTypes';
-import { ShadowJournal } from './ShadowTradeJournal';
+import { type ShadowJournal } from './ShadowTradeJournal';
 
 const HOLD_CHECKPOINT_INTERVAL_MS = 60_000;
 

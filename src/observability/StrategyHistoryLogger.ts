@@ -1,8 +1,8 @@
 import path from 'path';
 import { defaultRuntimePaths } from '../config/paths';
 import { promises as fs } from 'fs';
-import { Logger } from './Logger';
-import { LegacyStrategyId, StrategyId } from '../strategies/StrategyIdentity';
+import { type Logger } from './Logger';
+import { type LegacyStrategyId, type StrategyId } from '../strategies/StrategyIdentity';
 
 export type HistoryStrategy = StrategyId | LegacyStrategyId;
 

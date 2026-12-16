@@ -1,5 +1,5 @@
-import { Logger } from '../observability/Logger';
-import { TelegramCommandRouter } from './TelegramCommandRouter';
+import { type Logger } from '../observability/Logger';
+import { type TelegramCommandRouter } from './TelegramCommandRouter';
 import type { TelegramService } from './TelegramAdapter';
 
 type TelegramUpdate = {
@@ -34,7 +34,7 @@ export class TelegramBotCommandListener {
       return;
     }
     this.running = true;
-    this.pollOnce();
+    void this.pollOnce();
   }
 
   stop(): void {
@@ -45,7 +45,7 @@ export class TelegramBotCommandListener {
 
   private schedule(): void {
     if (!this.running) return;
-    this.timer = setTimeout(() => this.pollOnce(), this.options.pollIntervalMs ?? 1000);
+    this.timer = setTimeout(() => void this.pollOnce(), this.options.pollIntervalMs ?? 1000);
   }
 
   private async pollOnce(): Promise<void> {

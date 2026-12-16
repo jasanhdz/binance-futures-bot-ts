@@ -4,15 +4,15 @@ import {
 } from '../../src/strategies/micro-burst/domain/MicroBurstExitPolicy';
 import {
   defaultMicroBurstConfig,
-  MicroBurstConfig,
-  MicroBurstExitContext,
+  type MicroBurstConfig,
+  type MicroBurstExitContext,
 } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import {
   advanceMicroBurstOfflineExit,
   initialMicroBurstOfflineExitState,
   MICRO_BURST_OFFLINE_EXIT_VARIANT,
 } from '../../src/strategies/micro-burst/telemetry/MicroBurstOfflineExitVariant';
-import { DynamicExitOutcome, CounterfactualExitReason } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
+import { type DynamicExitOutcome, type CounterfactualExitReason } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
 import { calculateSignedReturnBps } from '../../src/strategies/micro-burst/domain/MicroBurstEconomicContract';
 
 export interface MicroBurstOfflineExitObservation {

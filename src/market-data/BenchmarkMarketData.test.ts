@@ -13,7 +13,7 @@ describe('ComposedBenchmarkMarketDataPort', () => {
       symbol: 'ETHUSDT',
     });
     expect(benchmark.candles).not.toBe(candles);
-    benchmark.candles.getSeries('1m', 1);
+    void benchmark.candles.getSeries('1m', 1);
     expect(candles.getSeries).toHaveBeenCalledWith('ETHUSDT', '1m', 1);
     expect(Object.isFrozen(benchmark)).toBe(true);
     expect(Object.isFrozen(benchmark.descriptor)).toBe(true);

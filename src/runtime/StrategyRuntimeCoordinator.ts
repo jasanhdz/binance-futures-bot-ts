@@ -2,7 +2,6 @@ import type {
   DecisionEvidenceSink,
   MarketSnapshotEvidenceSink,
 } from '../observability/StrategyDecisionBlackBox';
-import type { MarketSnapshotV1 } from '../market-data/MarketSnapshotProvider';
 import type { StrategyExecutionIntent } from '../strategies/StrategyExecution';
 import type { StrategyRouter } from '../strategies/StrategyRouter';
 import { createReadOnlyAuditedExchange } from '../exchange/ReadOnlyAuditedExchange';
@@ -24,7 +23,6 @@ import { MicroBurstStorage } from '../strategies/micro-burst/telemetry/MicroBurs
 import type { Exchange } from '../exchange/Exchange';
 import type { Logger } from '../observability/Logger';
 import type {
-  LiquidityVoidDetector,
   LiquidityStressStatus,
 } from '../market-data/LiquidityVoidDetector';
 import { SharedMarketDataRuntime } from '../market-data/SharedMarketDataRuntime';

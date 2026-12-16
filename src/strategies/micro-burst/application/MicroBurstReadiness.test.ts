@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assessMicroBurstReadiness,
-  MicroBurstReadinessInput,
+  type MicroBurstReadinessInput,
 } from './MicroBurstReadiness';
 
 const complete: MicroBurstReadinessInput = {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateMicroBurstExit } from './MicroBurstExitPolicy';
 import { makeBtcContext } from './MicroBurst.test-support';
-import { defaultMicroBurstConfig, MicroBurstExitContext } from './MicroBurstTypes';
+import { defaultMicroBurstConfig, type MicroBurstExitContext } from './MicroBurstTypes';
 
 const config = defaultMicroBurstConfig();
 

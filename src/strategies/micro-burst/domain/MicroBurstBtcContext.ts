@@ -1,5 +1,5 @@
-import { Side } from '../../../shared/types';
-import { BtcContext } from './MicroBurstTypes';
+import { type Side } from '../../../shared/types';
+import { type BtcContext } from './MicroBurstTypes';
 import { decimalReturnToBps } from './MicroBurstUnits';
 
 export function hasBtcConflict(

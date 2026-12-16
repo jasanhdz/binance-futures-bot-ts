@@ -1,9 +1,9 @@
-import { Side } from '../shared/types';
-import { StrategyIdentity } from '../strategies/StrategyIdentity';
-import { Logger } from './Logger';
+import { type Side } from '../shared/types';
+import { type StrategyIdentity } from '../strategies/StrategyIdentity';
+import { type Logger } from './Logger';
 import {
-  HistoryStrategy,
-  TradeHistoryLogger,
+  type HistoryStrategy,
+  type TradeHistoryLogger,
   getPortfolioSessionId,
 } from '../persistence/TradeHistoryLogger';
 

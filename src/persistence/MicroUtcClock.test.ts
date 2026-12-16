@@ -43,7 +43,7 @@ describe('Micro Binance UTC authority', () => {
 
   it('rejects a slow initial authority without poisoning the clock', async () => {
     let monotonic = 0;
-    let slow = true;
+    const slow = true;
     const read = vi.fn(async () => {
       if (slow) monotonic = 2_001;
       return 100_000;
@@ -57,7 +57,7 @@ describe('Micro Binance UTC authority', () => {
   });
 
   it('retries ready after an initial transport failure', async () => {
-    let monotonic = 0;
+    const monotonic = 0;
     const read = vi
       .fn<(signal: AbortSignal) => Promise<number>>()
       .mockRejectedValueOnce(new Error('network unavailable'))

@@ -1,4 +1,4 @@
-import { AggTradeEvent } from './MarketData';
+import { type AggTradeEvent } from './MarketData';
 import type { LocalCausalStateWatermark } from './LocalCausalWatermark';
 
 // Time retention is authoritative; this only prevents unbounded memory use during a feed failure.

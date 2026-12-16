@@ -5,7 +5,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { MicroBurstOutcomeTracker } from './MicroBurstOutcomeTracker';
 import { MicroBurstOutcomeJournal } from './MicroBurstOutcomeJournal';
 import { MicroBurstStorage } from './MicroBurstStorage';
-import { ShadowSignalSnapshot } from './MicroBurstOutcomeTypes';
+import { type ShadowSignalSnapshot } from './MicroBurstOutcomeTypes';
 import { freezeSignalSnapshot } from './MicroBurstOutcomeEngine';
 
 const TEST_DIR = fs.mkdtempSync(path.join(tmpdir(), 'micro-outcome-tracker-'));
@@ -110,7 +110,7 @@ describe('MicroBurstOutcomeTracker', () => {
   });
 
   it('processes trade events and updates price history', () => {
-    const { tracker, clock } = createTracker(TEST_DIR);
+    const { tracker } = createTracker(TEST_DIR);
     const signal = makeSignal({ symbol: 'BTCUSDT', signalAtMs: 1_000_000 });
     tracker.trackSignal(signal);
 
@@ -266,7 +266,6 @@ describe('MicroBurstOutcomeTracker', () => {
   });
 
   it('evicts oldest pending when over limit', () => {
-    const { tracker } = createTracker(TEST_DIR);
     const tracker2 = new MicroBurstOutcomeTracker({
       logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
       clock: { now: () => 1_000_000 },

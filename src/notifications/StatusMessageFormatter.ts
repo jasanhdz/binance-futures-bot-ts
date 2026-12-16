@@ -1,4 +1,4 @@
-import { Side } from '../shared/types';
+import { type Side } from '../shared/types';
 import type { StartupIdentity } from '../runtime/StartupIdentity';
 
 export interface AccountMessageInput {
@@ -76,10 +76,6 @@ function formatPct(value?: number, signed = false): string {
 
 function formatBool(value?: boolean): string {
   return value ? 'Sí' : 'No';
-}
-
-function formatStartupMode(value: string): string {
-  return value.replace(/_/g, '-');
 }
 
 function baseAssetFromSymbol(symbol: string): string {

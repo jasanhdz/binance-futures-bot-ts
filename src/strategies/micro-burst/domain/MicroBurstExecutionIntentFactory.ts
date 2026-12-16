@@ -1,5 +1,5 @@
-import { StrategyExecutionIntent } from '../../StrategyExecution';
-import { MicroBurstApprovedEntry } from './MicroBurstTypes';
+import { type StrategyExecutionIntent } from '../../StrategyExecution';
+import { type MicroBurstApprovedEntry } from './MicroBurstTypes';
 import { isMicroBurstTradePolicy } from './MicroBurstTradePolicy';
 
 export function createMicroBurstExecutionIntent(

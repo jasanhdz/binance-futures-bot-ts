@@ -25,7 +25,7 @@ function fakeBook(): OrderBookPort {
 describe('OrderBookDataPlane', () => {
   it('shares one canonical book and one lifecycle across same-symbol leases', () => {
     const books: OrderBookPort[] = [];
-    const plane = new OrderBookDataPlane((symbol) => {
+    const plane = new OrderBookDataPlane((_symbol) => {
       const book = fakeBook();
       books.push(book);
       return book;

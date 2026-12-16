@@ -30,7 +30,7 @@ export function staticAuditSafetyReport(root: string): {
   for (const relative of AUDIT_ENTRY_FILES) {
     const source = readFileSync(resolve(root, relative), 'utf8');
     const imports = [
-      ...source.matchAll(/(?:import[^'\"]+from\s+|require\()['\"]([^'\"]+)['\"]/g),
+      ...source.matchAll(/(?:import[^'"]+from\s+|require\()['"]([^'"]+)['"]/g),
     ].map((match) => match[1]);
     for (const imported of imports) {
       if (FORBIDDEN_IMPORT_FRAGMENTS.some((fragment) => imported.includes(fragment))) {

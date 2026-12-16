@@ -37,7 +37,7 @@ export function compileOfflineReaction(source: string, episode?: PatternEpisode)
   };
   if (episode) {
     replaceOnce(
-      /const candidates = \[\.\.\.defensePool[\s\S]*?\n    \/\/ Pick the closest/,
+      /const candidates = \[\.\.\.defensePool[\s\S]*?\n {4}\/\/ Pick the closest/,
       'const candidates = side === researchEpisode.side ? [researchEpisode.level] : [];\n    // Pick the closest',
     );
     replaceOnce(
@@ -49,11 +49,11 @@ export function compileOfflineReaction(source: string, episode?: PatternEpisode)
       ': Math.max(level.availableAtMs, researchEpisode.levelVersionAsOfMs);',
     );
     replaceOnce(
-      /if \(\n        !touchesNow \|\|[\s\S]*?\(!reclaim && !retest\)\n      \)/,
+      /if \(\n {8}!touchesNow \|\|[\s\S]*?\(!reclaim && !retest\)\n {6}\)/,
       'if (!lastVisit)',
     );
     replaceOnce(
-      /setup =\n        roleReversed && retest[\s\S]*?: 'TREND_RETEST_CONTINUATION';/,
+      /setup =\n {8}roleReversed && retest[\s\S]*?: 'TREND_RETEST_CONTINUATION';/,
       'setup = researchEpisode.pattern;',
     );
   }

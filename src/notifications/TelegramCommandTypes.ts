@@ -1,6 +1,6 @@
-import { Exchange } from '../exchange/Exchange';
-import { Logger } from '../observability/Logger';
-import { StateStore } from '../persistence/StateStore';
+import { type Exchange } from '../exchange/Exchange';
+import { type Logger } from '../observability/Logger';
+import { type StateStore } from '../persistence/StateStore';
 import type { TradingSettings } from '../config/TradingSettings';
 
 export type TelegramCommandName =

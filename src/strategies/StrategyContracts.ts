@@ -1,5 +1,5 @@
 import type { StrategyRiskSnapshot } from '../risk/StrategyRiskLedger';
-import { hasLiveAuthority, StrategyIdentity, StrategyMode } from './StrategyIdentity';
+import { hasLiveAuthority, type StrategyIdentity, type StrategyMode } from './StrategyIdentity';
 import type { StrategyOwnershipResolution } from './StrategyPositionOwnership';
 
 /** Generic authority contract; the existing predicate remains the runtime implementation. */

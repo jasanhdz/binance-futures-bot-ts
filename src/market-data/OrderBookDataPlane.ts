@@ -1,4 +1,4 @@
-import { OrderBookPort } from './MarketData';
+import { type OrderBookPort } from './MarketData';
 
 export interface OrderBookLease<T extends OrderBookPort> {
   readonly book: T;

@@ -1,6 +1,6 @@
-import { Binance, Candle } from 'binance-api-node';
-import { Logger } from '../observability/Logger';
-import { BinanceDepthDiffEvent } from './MarketData';
+import { type Binance, type Candle } from 'binance-api-node';
+import { type Logger } from '../observability/Logger';
+import { type BinanceDepthDiffEvent } from './MarketData';
 import { parseAggTrade, parseDepth } from './NormalizedMarketEvents';
 import { MarketDataHub } from './MarketDataHub';
 import { CombinedMarketDataHub, type ReconnectPolicy } from './CombinedMarketDataHub';

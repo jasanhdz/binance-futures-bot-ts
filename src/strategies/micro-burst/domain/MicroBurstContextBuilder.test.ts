@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { Candle } from '../../../shared/types';
+import { type Candle } from '../../../shared/types';
 import {
-  MicroBurstContextBuilderDeps,
+  type MicroBurstContextBuilderDeps,
   buildMicroBurstContext,
   filterClosedCandles,
 } from './MicroBurstContextBuilder';
-import { BtcContext, OrderBookSnapshot } from './MicroBurstTypes';
+import { type BtcContext, type OrderBookSnapshot } from './MicroBurstTypes';
 import { MarketDataCandleProvider } from '../../../market-data/MarketDataCandleProvider';
 
 const SNAPSHOT_AT_MS = 1_700_000_000_000;

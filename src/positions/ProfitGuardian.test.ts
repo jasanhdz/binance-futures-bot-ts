@@ -1,4 +1,4 @@
-import { evaluateGuardianAction, GuardianConfig, GuardianContext } from './ProfitGuardian';
+import { evaluateGuardianAction, type GuardianConfig, type GuardianContext } from './ProfitGuardian';
 import { describe, it, expect } from 'vitest';
 
 describe('ProfitGuardian safety logic verification', () => {

@@ -1,9 +1,9 @@
-import { Candle } from '../../../shared/types';
+import { type Candle } from '../../../shared/types';
 import {
-  NearestLevels,
-  SupportResistanceLevel,
-  SupportResistanceResult,
-  StructuralPosition,
+  type NearestLevels,
+  type SupportResistanceLevel,
+  type SupportResistanceResult,
+  type StructuralPosition,
 } from './MicroBurstTypes';
 import { priceDistanceToBps } from './MicroBurstUnits';
 

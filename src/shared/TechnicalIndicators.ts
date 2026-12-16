@@ -1,4 +1,4 @@
-import { Candle } from './types';
+import { type Candle } from './types';
 
 /**
  * Calculates the Average True Range (ATR) over a given period.

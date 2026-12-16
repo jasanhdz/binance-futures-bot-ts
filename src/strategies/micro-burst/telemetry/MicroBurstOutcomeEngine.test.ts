@@ -12,7 +12,7 @@ import {
   freezeSignalSnapshot,
   OUTCOME_HORIZONS_MS,
 } from './MicroBurstOutcomeEngine';
-import { ShadowSignalSnapshot, CostScenario } from './MicroBurstOutcomeTypes';
+import { type ShadowSignalSnapshot, type CostScenario } from './MicroBurstOutcomeTypes';
 import { defaultMicroBurstConfig } from '../domain/MicroBurstTypes';
 
 // ── Fixtures ───────────────────────────────────────────────

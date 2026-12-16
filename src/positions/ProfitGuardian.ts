@@ -68,7 +68,7 @@ export function evaluateGuardianAction(
   const currentPeakRoe = peakRoe ?? roe;
 
   if (currentPeakRoe >= activationRoe) {
-    let triggerPrice = 0;
+    let triggerPrice: number;
 
     // Si tenemos ATR habilitado y un valor de ATR válido, calculamos el Trailing dinámicamente
     if (config.useAtrTrailing && config.atrMultiplier && atrValue && atrValue > 0) {
@@ -154,7 +154,7 @@ export function evaluateGuardianAction(
 
   // PARITY FIX: Only trail if BE has been triggered (ROE > 10%)
   if (isInProfit && (isBeTriggered || slIsAtBe) && !config.trailingActivationRoe) {
-    let trailingSlPrice = 0;
+    let trailingSlPrice: number;
     if (config.useAtrTrailing && config.atrMultiplier && atrValue && atrValue > 0) {
       const trailingDistance = atrValue * config.atrMultiplier;
       trailingSlPrice =

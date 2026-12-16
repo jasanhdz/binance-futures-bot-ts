@@ -700,7 +700,7 @@ export function replayCausalDepthFromBufferedRestSnapshot(
     appliedBufferedEvents++;
   };
   const firstBuffered = orderedBuffered.filter((event) => Number(event.payload.u) >= last);
-  let bridgeFound = false;
+  let bridgeFound: boolean;
   if (firstBuffered.length) {
     const first = firstBuffered[0];
     if (!(Number(first.payload.U) <= last && last <= Number(first.payload.u)))

@@ -1,4 +1,4 @@
-import { Candle, Side } from '../../../shared/types';
+import { type Candle, type Side } from '../../../shared/types';
 import type { MarketDataPort } from '../../../market-data/MarketData';
 import { getCandleProvenance } from '../../../market-data/CandleProvenance';
 import {
@@ -6,15 +6,15 @@ import {
   validateCandleSequence,
 } from '../../../market-data/CandleIntegrity';
 import {
-  BtcContext,
-  BtcDataStatus,
-  DataQualityDiagnostics,
-  MicroBurstCandleSet,
-  MicroBurstConfig,
-  MicroBurstContext,
-  MicroBurstDecisionPrice,
-  MicroRegime,
-  OrderBookSnapshot,
+  type BtcContext,
+  type BtcDataStatus,
+  type DataQualityDiagnostics,
+  type MicroBurstCandleSet,
+  type MicroBurstConfig,
+  type MicroBurstContext,
+  type MicroBurstDecisionPrice,
+  type MicroRegime,
+  type OrderBookSnapshot,
   defaultMicroBurstConfig,
 } from './MicroBurstTypes';
 import type { MicroBurstReferencePrice } from './MicroBurstReferencePrice';
@@ -25,7 +25,6 @@ import { classifyMicroRegime } from './MicroBurstMicroRegime';
 import { detectSupportResistance } from './MicroBurstSupportResistance';
 import { copyObservation } from '../../../observability/BoundedObservationQueue';
 import type {
-  LocalCausalContextEvidence,
   LocalCausalStateWatermark,
 } from '../../../market-data/LocalCausalWatermark';
 

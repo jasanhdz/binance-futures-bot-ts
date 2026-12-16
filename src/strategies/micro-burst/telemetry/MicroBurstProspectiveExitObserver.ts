@@ -1,18 +1,18 @@
 import {
   advanceMicroBurstExit,
   initialMicroBurstExitEngineState,
-  MicroBurstExitEngineState,
+  type MicroBurstExitEngineState,
 } from '../domain/MicroBurstExitPolicy';
 import {
   defaultMicroBurstConfig,
-  MicroBurstConfig,
-  MicroBurstExitContext,
-  MicroBurstExitDecision,
+  type MicroBurstConfig,
+  type MicroBurstExitContext,
+  type MicroBurstExitDecision,
 } from '../domain/MicroBurstTypes';
 import {
   advanceMicroBurstOfflineExit,
   initialMicroBurstOfflineExitState,
-  MicroBurstOfflineExitState,
+  type MicroBurstOfflineExitState,
   MICRO_BURST_OFFLINE_EXIT_VARIANT,
   isMicroBurstOfflineExitState,
 } from './MicroBurstOfflineExitVariant';

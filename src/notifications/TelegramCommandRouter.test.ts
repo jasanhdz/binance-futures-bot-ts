@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TelegramCommandRouter } from './TelegramCommandRouter';
-import { TelegramCommandHandlersPort } from './TelegramCommandTypes';
+import { type TelegramCommandHandlersPort } from './TelegramCommandTypes';
 
 function handlers(): TelegramCommandHandlersPort {
   return {

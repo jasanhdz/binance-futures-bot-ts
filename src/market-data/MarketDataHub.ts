@@ -1,8 +1,8 @@
-import { Logger } from '../observability/Logger';
+import { type Logger } from '../observability/Logger';
 import { processLocalCausalSequence } from './LocalCausalWatermark';
 import {
-  MarketDataEndpointConfig,
-  MarketDataEndpointDescriptor,
+  type MarketDataEndpointConfig,
+  type MarketDataEndpointDescriptor,
   resolveMarketDataEndpoint,
   streamWebSocketUrl,
 } from './MarketDataEndpoints';

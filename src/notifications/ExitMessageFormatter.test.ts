@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Side } from '../shared/types';
+import { type Side } from '../shared/types';
 import { describeExit, formatRoe, formatSignedUsd } from './ExitMessageFormatter';
 
 const state = {

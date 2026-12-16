@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultMicroBurstConfig } from './MicroBurstTypes';
 import { evaluateMicroBurstExit } from './MicroBurstExitPolicy';
 import { MicroBurstShadowPolicyAdapter } from './MicroBurstShadowPolicyAdapter';
-import { ShadowPosition } from '../../../execution/shadow/ShadowTradingTypes';
+import { type ShadowPosition } from '../../../execution/shadow/ShadowTradingTypes';
 import { shadowPositionKey } from '../../../execution/shadow/ShadowPositionKey';
 
 describe('MicroBurstShadowPolicyAdapter', () => {

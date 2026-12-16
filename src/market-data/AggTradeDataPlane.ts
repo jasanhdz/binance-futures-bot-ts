@@ -1,5 +1,5 @@
 import type { AggTradeEvent } from './MarketData';
-import { RollingAggTradeBuffer } from './RollingAggTradeBuffer';
+import { type RollingAggTradeBuffer } from './RollingAggTradeBuffer';
 import { processLocalCausalSequence } from './LocalCausalWatermark';
 
 export type AggTradeStreamStatus = 'connecting' | 'open' | 'reconnecting';

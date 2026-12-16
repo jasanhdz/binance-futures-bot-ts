@@ -94,7 +94,7 @@ export class DepthSnapshotCoordinator<T> {
     };
   }
 
-  request(symbol: string, levels = 1_000): Promise<T> {
+  request(symbol: string, _levels = 1_000): Promise<T> {
     const key = symbol.toUpperCase();
     this.metrics.requests++;
     const symbolMetrics = (this.metrics.symbols[key] ??= {

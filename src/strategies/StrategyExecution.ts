@@ -1,5 +1,5 @@
-import { Side } from '../shared/types';
-import { StrategyIdentity } from './StrategyIdentity';
+import { type Side } from '../shared/types';
+import { type StrategyIdentity } from './StrategyIdentity';
 
 /**
  * Strategy-owned request handed to the shared execution plane.

@@ -1,6 +1,6 @@
 /** Neutral exchange market-data payloads and capability shared by consumers. */
 
-import { Candle } from '../shared/types';
+import { type Candle } from '../shared/types';
 import type {
   LocalCausalEventStamp,
   LocalCausalStateWatermark,

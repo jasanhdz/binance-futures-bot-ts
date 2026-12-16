@@ -3,7 +3,7 @@ import { evaluateMicroBurstReactionEntry } from './MicroBurstReactionEntryPolicy
 import { evaluateMicroBurstEntry } from './MicroBurstEntryPolicy';
 import { evaluateMicroBurstContextualProposal } from './MicroBurstContextualProposal';
 import { MicroBurstDuplicateSignalGuard } from './MicroBurstDuplicateSignalGuard';
-import { MicroBurstStrategy, MicroBurstStrategyContext } from './MicroBurstStrategy';
+import { MicroBurstStrategy, type MicroBurstStrategyContext } from './MicroBurstStrategy';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
 import { StrategyRouter } from '../../StrategyRouter';
 import {
@@ -11,7 +11,7 @@ import {
   makeLevel,
   TEST_SNAPSHOT_AT_MS as now,
 } from './MicroBurst.test-support';
-import { defaultMicroBurstConfig, OrderBookSnapshot } from './MicroBurstTypes';
+import { defaultMicroBurstConfig, type OrderBookSnapshot } from './MicroBurstTypes';
 
 const config = defaultMicroBurstConfig();
 function fixture(side: 'LONG' | 'SHORT' = 'LONG') {

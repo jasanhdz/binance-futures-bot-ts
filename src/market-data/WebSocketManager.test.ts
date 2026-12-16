@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Logger } from '../observability/Logger';
-import { MarketDataHub, RawWebSocket } from './MarketDataHub';
+import { type Logger } from '../observability/Logger';
+import { MarketDataHub, type RawWebSocket } from './MarketDataHub';
 import { WebSocketManager } from './WebSocketManager';
 
 class FakeWebSocket implements RawWebSocket {

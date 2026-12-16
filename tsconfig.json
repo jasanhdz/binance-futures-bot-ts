@@ -3,6 +3,7 @@
   // tsconfig.build.json; research/ has its own tsconfig.json for tooling.
   "compilerOptions": {
     "target": "ES2020",
+    "lib": ["ES2022"],
     "module": "CommonJS",
     "rootDir": ".",
     "outDir": "./dist",

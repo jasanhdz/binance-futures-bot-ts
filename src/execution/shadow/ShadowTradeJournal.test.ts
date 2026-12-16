@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ShadowTradingEngine } from './ShadowTradingEngine';
 import { FileShadowTradeJournal } from './ShadowTradeJournal';
-import { ShadowStrategyPolicy } from './ShadowTradingTypes';
+import { type ShadowStrategyPolicy } from './ShadowTradingTypes';
 import { shadowPositionKey } from './ShadowPositionKey';
 
 const roots: string[] = [];

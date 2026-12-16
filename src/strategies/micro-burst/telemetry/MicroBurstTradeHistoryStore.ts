@@ -1,4 +1,4 @@
-import { MicroBurstTradeRecord } from './MicroBurstOutcomeTypes';
+import { type MicroBurstTradeRecord } from './MicroBurstOutcomeTypes';
 
 const DEFAULT_RETENTION_MS = 10 * 60_000;
 

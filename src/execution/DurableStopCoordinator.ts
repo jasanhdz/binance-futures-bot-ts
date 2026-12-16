@@ -316,7 +316,7 @@ export class DurableStopCoordinator {
           )
             return false;
           this.pending.add(request.operationId);
-          latest = await this.appendCancel(request, 'PREPARED');
+          await this.appendCancel(request, 'PREPARED');
           // PREPARED recovered on another call is observation-only, even if no send occurred.
           if (!samePosition() || this.closing || !this.deps.exchange.readFreshActivePosition)
             return false;
@@ -488,7 +488,7 @@ export class DurableStopCoordinator {
       observedAt: Date.now(),
     };
     if (latest.event !== 'CLOSE_PENDING')
-      latest = await this.appendCancel(request, 'CLOSE_PENDING', confirmation);
+      await this.appendCancel(request, 'CLOSE_PENDING', confirmation);
     await this.appendCancel(request, 'CLOSED', confirmation);
     this.pending.delete(request.operationId);
     return true;
@@ -828,7 +828,7 @@ export class DurableStopCoordinator {
           };
           this.pending.add(operationId);
           this.validateCoverage(request);
-          latest = await this.append(request, 'PREPARED');
+          await this.append(request, 'PREPARED');
           // Only the owner that created this durable PREPARED may submit, once.
           if (!samePosition() || this.closing) return false;
           const beforeSend = await (

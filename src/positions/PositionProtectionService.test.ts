@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BotState } from '../shared/types';
-import { StateStore } from '../persistence/StateStore';
+import { type BotState } from '../shared/types';
+import { type StateStore } from '../persistence/StateStore';
 import { PositionProtectionService } from './PositionProtectionService';
 
 function stateStore(initial: Partial<BotState> = {}): StateStore {

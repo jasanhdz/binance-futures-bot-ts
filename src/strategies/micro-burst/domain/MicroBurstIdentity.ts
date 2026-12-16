@@ -1,4 +1,4 @@
-import { StrategyIdentity } from '../../StrategyIdentity';
+import { type StrategyIdentity } from '../../StrategyIdentity';
 import * as crypto from 'crypto';
 
 export const MICRO_BURST_VERSION = 'MICRO';

@@ -1,15 +1,15 @@
-import { Logger } from '../observability/Logger';
+import { type Logger } from '../observability/Logger';
 import {
-  BinanceDepthDiffEvent,
-  BinanceDepthSnapshot,
-  OrderBookDepthLevel,
-  OrderBookHealth,
-  OrderBookPort,
-  OrderBookSnapshot,
-  OrderBookState,
+  type BinanceDepthDiffEvent,
+  type BinanceDepthSnapshot,
+  type OrderBookDepthLevel,
+  type OrderBookHealth,
+  type OrderBookPort,
+  type OrderBookSnapshot,
+  type OrderBookState,
   ORDER_BOOK_FEATURE_DEPTH,
   ORDER_BOOK_SNAPSHOT_DEPTH,
-  TemporalOrderBookObservation,
+  type TemporalOrderBookObservation,
 } from './MarketData';
 
 const MAX_FEATURE_DEPTH_LEVELS = ORDER_BOOK_FEATURE_DEPTH;
@@ -141,7 +141,7 @@ export class SynchronizedOrderBook implements OrderBookPort {
     this.diffUnsubscribe = this.deps.diffSource.onDiff(this.symbol, (event) =>
       this.handleDiff(event),
     );
-    this.syncFromSnapshot();
+    void this.syncFromSnapshot();
   }
 
   stop(): void {
@@ -181,7 +181,7 @@ export class SynchronizedOrderBook implements OrderBookPort {
       this.deps.clock.now() - this.observedAtMs > this.staleThresholdMs
     ) {
       this.health = 'STALE';
-      this.syncFromSnapshot();
+      void this.syncFromSnapshot();
     }
     return this.health;
   }
@@ -242,7 +242,7 @@ export class SynchronizedOrderBook implements OrderBookPort {
         return;
       }
       this.buffer(event);
-      if (!this.resyncTimer) this.syncFromSnapshot();
+      if (!this.resyncTimer) void this.syncFromSnapshot();
       return;
     }
     if (this.health !== 'HEALTHY') return;
@@ -363,6 +363,9 @@ export class SynchronizedOrderBook implements OrderBookPort {
         error: String(error),
       });
     } finally {
+      // A superseded sync must leave the newer generation's state alone (and its
+      // errors are moot), so returning from finally is intentional here.
+      // eslint-disable-next-line no-unsafe-finally
       if (generation !== this.lifecycleGeneration) return;
       this.isSyncing = false;
       if (this.resyncRequested) {

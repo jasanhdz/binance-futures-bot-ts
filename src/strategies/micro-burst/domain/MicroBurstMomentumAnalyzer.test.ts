@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Candle } from '../../../shared/types';
+import { type Candle } from '../../../shared/types';
 import { analyzeMicroMomentum } from './MicroBurstMomentumAnalyzer';
 
 function makeCandle(overrides: Partial<Candle> & { index?: number }): Candle {

@@ -1,18 +1,18 @@
 import path from 'node:path';
 import { defaultRuntimePaths } from '../../../config/paths';
-import { Logger } from '../../../observability/Logger';
-import { MarketDataPort } from '../../../market-data/MarketData';
-import { StrategyRouter } from '../../StrategyRouter';
+import { type Logger } from '../../../observability/Logger';
+import { type MarketDataPort } from '../../../market-data/MarketData';
+import { type StrategyRouter } from '../../StrategyRouter';
 import {
   SynchronizedOrderBook,
-  SynchronizedOrderBookDeps,
+  type SynchronizedOrderBookDeps,
 } from '../../../market-data/SynchronizedOrderBook';
-import { BtcMicroContextProvider, BtcMicroContextDeps } from '../domain/BtcMicroContextProvider';
+import { BtcMicroContextProvider, type BtcMicroContextDeps } from '../domain/BtcMicroContextProvider';
 import { RollingAggTradeBuffer } from '../../../market-data/RollingAggTradeBuffer';
 import type { AggTradeContinuityDiagnostics } from '../../../market-data/RollingAggTradeBuffer';
 import {
   MicroBurstReferencePriceProvider,
-  MicroBurstReferencePriceDeps,
+  type MicroBurstReferencePriceDeps,
 } from '../domain/MicroBurstReferencePrice';
 import { MicroBurstEvaluator } from './MicroBurstEvaluator';
 import { MicroBurstDuplicateSignalGuard } from '../domain/MicroBurstDuplicateSignalGuard';
@@ -24,24 +24,23 @@ import type {
 import type { MicroBurstShadowEvaluationResult } from './MicroBurstShadowEvaluationTypes';
 import type {
   AggTradeEvent,
-  OrderBookState as SynchronizedOrderBookState,
 } from '../../../market-data/MarketData';
-import { MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
-import { MicroBurstContextBuilderDeps } from '../domain/MicroBurstContextBuilder';
+import { type MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
+import { type MicroBurstContextBuilderDeps } from '../domain/MicroBurstContextBuilder';
 import { MicroBurstSignalJournal } from '../telemetry/MicroBurstSignalJournal';
-import { ShadowSignalSnapshot } from '../telemetry/MicroBurstOutcomeTypes';
+import { type ShadowSignalSnapshot } from '../telemetry/MicroBurstOutcomeTypes';
 import { freezeSignalSnapshot } from '../telemetry/MicroBurstOutcomeEngine';
-import { assessMicroBurstReadiness, MicroBurstReadinessResult } from './MicroBurstReadiness';
-import { GapKind, MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
+import { assessMicroBurstReadiness, type MicroBurstReadinessResult } from './MicroBurstReadiness';
+import { type GapKind, type MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
 import {
   defaultMicroBurstConfig,
-  MicroBurstConfig,
-  MicroBurstExitMarketEvidence,
+  type MicroBurstConfig,
+  type MicroBurstExitMarketEvidence,
 } from '../domain/MicroBurstTypes';
 import { analyzeBookPressure } from '../domain/MicroBurstBookPressureAnalyzer';
-import { FileShadowTradeJournal, ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
+import { FileShadowTradeJournal, type ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
 import { ShadowTradingEngine } from '../../../execution/shadow/ShadowTradingEngine';
-import { ShadowMarketQuote, ShadowPosition } from '../../../execution/shadow/ShadowTradingTypes';
+import { type ShadowMarketQuote } from '../../../execution/shadow/ShadowTradingTypes';
 import { MicroBurstShadowPolicyAdapter } from '../domain/MicroBurstShadowPolicyAdapter';
 import { DEFAULT_COST_SCENARIOS } from '../telemetry/MicroBurstOutcomeTypes';
 import { OrderBookDataPlane } from '../../../market-data/OrderBookDataPlane';
@@ -1366,14 +1365,18 @@ export class MicroBurstRuntime {
   }
 
   private startEvaluationLoop(): void {
-    this.evaluationTimer = setInterval(async () => {
-      if (!this.running) return;
-      for (const symbol of this.symbolStates.keys()) {
-        if (!this.running) break;
-        this.persistBookCheckpoint(symbol);
-        await this.evaluateSymbol(symbol);
-      }
+    this.evaluationTimer = setInterval(() => {
+      void this.runEvaluationPass();
     }, this.evaluationIntervalMs);
+  }
+
+  private async runEvaluationPass(): Promise<void> {
+    if (!this.running) return;
+    for (const symbol of this.symbolStates.keys()) {
+      if (!this.running) break;
+      this.persistBookCheckpoint(symbol);
+      await this.evaluateSymbol(symbol);
+    }
   }
 
   private persistBookCheckpoint(symbol: string): void {

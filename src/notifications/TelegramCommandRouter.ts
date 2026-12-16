@@ -1,10 +1,10 @@
 import {
-  ParsedTelegramCommand,
-  TelegramCommandHandlersPort,
-  TelegramCommandName,
-  TelegramCommandResponse,
-  TelegramCommandRouterOptions,
-  TelegramInboundMessage,
+  type ParsedTelegramCommand,
+  type TelegramCommandHandlersPort,
+  type TelegramCommandName,
+  type TelegramCommandResponse,
+  type TelegramCommandRouterOptions,
+  type TelegramInboundMessage,
 } from './TelegramCommandTypes';
 
 const KNOWN_COMMANDS: TelegramCommandName[] = [

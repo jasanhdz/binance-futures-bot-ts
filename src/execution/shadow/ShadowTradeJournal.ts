@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ShadowPositionKey, serializeShadowPositionKey } from './ShadowPositionKey';
-import { ShadowPosition, ShadowTradeEvent } from './ShadowTradingTypes';
+import { type ShadowPositionKey, serializeShadowPositionKey } from './ShadowPositionKey';
+import { type ShadowPosition, type ShadowTradeEvent } from './ShadowTradingTypes';
 
 export interface ShadowJournal {
   appendPosition(position: ShadowPosition): void;
