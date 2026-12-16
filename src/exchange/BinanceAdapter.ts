@@ -23,6 +23,7 @@ import {
   parseRateLimitError,
 } from './rate-limit';
 import { SharedBinanceRateLimiter } from './shared-binance-rate-limit';
+import { RequestQueue } from './RequestQueue';
 import { createHmac, randomBytes } from 'node:crypto';
 import { ServerClock, withTimestampRecovery } from './ServerClock';
 import { withSignedRequestPolicy } from './SignedClient';
@@ -42,6 +43,8 @@ import {
 } from '../strategies/micro-burst/domain/MicroBurstSettlement';
 
 type SharedRequestPriority = 'normal' | 'critical';
+/** 'order' = order placement/cancel: priority lane, critical rate-limit reserve. */
+type RequestPriority = SharedRequestPriority | 'order';
 
 function validIdentifiedStop(request: IdentifiedStopRequest): boolean {
   return (
@@ -272,7 +275,7 @@ export class BinanceExchange implements Exchange {
   private leverageInflight = new Map<string, Promise<void>>();
   private accountInfoCache?: { data: any; ts: number };
   private wsCandleCache: Record<string, Candle> = {}; // Real-time cache
-  private requestQueue: Promise<void> = Promise.resolve();
+  private readonly requestQueue = new RequestQueue();
   private nextRequestAt = 0;
   private readonly minReqGapMs = Math.max(0, DEFAULT_MIN_REQ_GAP_MS);
   private readonly recentRequestWeights: Array<{ at: number; weight: number }> = [];
@@ -394,6 +397,7 @@ export class BinanceExchange implements Exchange {
   public getRequestMetrics() {
     return {
       ...this.requestMetrics,
+      lanes: this.requestQueue.getMetrics(),
       weightUsed: this.getRequestWeightUsed(),
       maxWeightPerMinute: MAX_REQUEST_WEIGHT_PER_MINUTE,
       shared: this.sharedRateLimiter.getMetrics(),
@@ -404,9 +408,10 @@ export class BinanceExchange implements Exchange {
     task: () => Promise<T>,
     weight = DEFAULT_REQUEST_WEIGHT,
     endpoint = 'unknown',
-    priority: SharedRequestPriority = 'normal',
+    priority: RequestPriority = 'normal',
   ): Promise<T> {
     const enqueuedAt = performance.now();
+    const limiterPriority: SharedRequestPriority = priority === 'normal' ? 'normal' : 'critical';
     const run = async () => {
       const queueWaitMs = performance.now() - enqueuedAt;
       this.requestMetrics.totalQueueWaitMs += queueWaitMs;
@@ -414,7 +419,7 @@ export class BinanceExchange implements Exchange {
         this.requestMetrics.maxQueueWaitMs,
         queueWaitMs,
       );
-      await this.sharedRateLimiter.acquire(weight, endpoint, priority);
+      await this.sharedRateLimiter.acquire(weight, endpoint, limiterPriority);
       while (isRateLimited()) {
         noteRateLimitBlockedRequest();
         this.requestMetrics.cooldownBlocked++;
@@ -426,7 +431,8 @@ export class BinanceExchange implements Exchange {
         const oldest = this.recentRequestWeights[0];
         await sleep(Math.max(25, oldest.at + REQUEST_WEIGHT_WINDOW_MS - Date.now()));
       }
-      const wait = Math.max(0, this.nextRequestAt - Date.now());
+      // Request spacing paces reads; orders skip it (they still hold the rate budget above).
+      const wait = priority === 'order' ? 0 : Math.max(0, this.nextRequestAt - Date.now());
       if (wait > 0) await sleep(wait);
       try {
         const at = Date.now();
@@ -453,12 +459,7 @@ export class BinanceExchange implements Exchange {
       }
     };
 
-    const chained = this.requestQueue.then(run, run);
-    this.requestQueue = chained.then(
-      () => undefined,
-      () => undefined,
-    );
-    return chained;
+    return this.requestQueue.schedule(run, priority === 'order' ? 'order' : 'normal');
   }
 
   private getRequestWeightUsed(now = Date.now()): number {
@@ -1393,7 +1394,7 @@ export class BinanceExchange implements Exchange {
         },
         DEFAULT_REQUEST_WEIGHT,
         'order_mutation',
-        'critical',
+        'order',
       );
       this.log.debug('api_market_open', {
         ms: Date.now() - t0,
@@ -1612,7 +1613,7 @@ export class BinanceExchange implements Exchange {
       () => this.placeAlgoOrderRaw(params),
       DEFAULT_REQUEST_WEIGHT,
       'protection_algo_mutation',
-      'critical',
+      'order',
     );
     if (
       receipt?.clientAlgoId !== request.clientOrderId ||
@@ -1785,7 +1786,7 @@ export class BinanceExchange implements Exchange {
         () => this.cli.futuresOrder(standardParams),
         DEFAULT_REQUEST_WEIGHT,
         'protection_order_mutation',
-        'critical',
+        'order',
       );
       this.log.debug('api_stop_upsert', {
         ms: Date.now() - t0,
@@ -1804,7 +1805,7 @@ export class BinanceExchange implements Exchange {
           () => this.cli.futuresOrder(fallbackParams),
           DEFAULT_REQUEST_WEIGHT,
           'protection_order_mutation',
-          'critical',
+          'order',
         );
         this.hedgeCache = undefined;
         this.log.warn('api_stop_upsert_fallback', {
@@ -1841,7 +1842,7 @@ export class BinanceExchange implements Exchange {
         () => this.placeAlgoOrderRaw(algoParams),
         DEFAULT_REQUEST_WEIGHT,
         'protection_algo_mutation',
-        'critical',
+        'order',
       );
       this.log.warn('api_stop_upsert_algo', {
         ms: Date.now() - startedAt,
@@ -1858,7 +1859,7 @@ export class BinanceExchange implements Exchange {
           () => this.placeAlgoOrderRaw(algoParams),
           DEFAULT_REQUEST_WEIGHT,
           'protection_algo_mutation',
-          'critical',
+          'order',
         );
         this.hedgeCache = undefined;
         this.log.warn('api_stop_upsert_algo_without_position_side', { symbol, side, stopPrice });
@@ -1915,7 +1916,7 @@ export class BinanceExchange implements Exchange {
         () => this.cli.futuresOrder(standardParams),
         DEFAULT_REQUEST_WEIGHT,
         'protection_order_mutation',
-        'critical',
+        'order',
       );
       this.log.debug('api_tp_upsert', {
         ms: Date.now() - t0,
@@ -1934,7 +1935,7 @@ export class BinanceExchange implements Exchange {
           () => this.cli.futuresOrder(fallbackParams),
           DEFAULT_REQUEST_WEIGHT,
           'protection_order_mutation',
-          'critical',
+          'order',
         );
         this.hedgeCache = undefined;
         this.log.warn('api_tp_upsert_fallback', {
@@ -1995,7 +1996,7 @@ export class BinanceExchange implements Exchange {
         () => this.placeAlgoOrderRaw(algoParams),
         DEFAULT_REQUEST_WEIGHT,
         'protection_algo_mutation',
-        'critical',
+        'order',
       );
       this.log.warn('api_tp_upsert_algo', {
         ms: Date.now() - startedAt,
@@ -2012,7 +2013,7 @@ export class BinanceExchange implements Exchange {
           () => this.placeAlgoOrderRaw(algoParams),
           DEFAULT_REQUEST_WEIGHT,
           'protection_algo_mutation',
-          'critical',
+          'order',
         );
         this.hedgeCache = undefined;
         this.log.warn('api_tp_upsert_algo_without_position_side', {
@@ -2068,7 +2069,7 @@ export class BinanceExchange implements Exchange {
           }),
         DEFAULT_REQUEST_WEIGHT,
         'protection_order_mutation',
-        'critical',
+        'order',
       );
     } finally {
       // Even a lost ACK may have changed the account. Never retry or infer a fill here.
@@ -2159,7 +2160,7 @@ export class BinanceExchange implements Exchange {
         () => this.cli.futuresOrder(payload),
         DEFAULT_REQUEST_WEIGHT,
         'protection_order_mutation',
-        'critical',
+        'order',
       );
       this.invalidateAccountInfo();
     } catch (e: any) {
@@ -2192,7 +2193,7 @@ export class BinanceExchange implements Exchange {
         ),
       DEFAULT_REQUEST_WEIGHT,
       'protection_algo_cancel',
-      'critical',
+      'order',
     );
     return true;
   }
@@ -2255,7 +2256,12 @@ export class BinanceExchange implements Exchange {
         await this.cancelAlgoOrderRaw(symbol, orderId.replace('ALGO_', ''));
         return;
       }
-      await this.enqueue(() => this.cli.futuresCancelOrder({ symbol, orderId: Number(orderId) }));
+      await this.enqueue(
+        () => this.cli.futuresCancelOrder({ symbol, orderId: Number(orderId) }),
+        DEFAULT_REQUEST_WEIGHT,
+        'order_cancel',
+        'order',
+      );
     } catch (err) {
       noteRateLimitFromError(err);
       throw err;
@@ -3006,7 +3012,12 @@ export class BinanceExchange implements Exchange {
         if (idStr.startsWith('ALGO_')) {
           await this.cancelAlgoOrderRaw(symbol, idStr.replace('ALGO_', ''));
         } else {
-          await this.enqueue(() => this.cli.futuresCancelOrder({ symbol, orderId: Number(id) }));
+          await this.enqueue(
+            () => this.cli.futuresCancelOrder({ symbol, orderId: Number(id) }),
+            DEFAULT_REQUEST_WEIGHT,
+            'order_cancel',
+            'order',
+          );
         }
       } catch (e) {
         noteRateLimitFromError(e);

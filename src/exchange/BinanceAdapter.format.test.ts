@@ -74,4 +74,24 @@ describe('BinanceExchange order parameter formatting', () => {
       expect.objectContaining({ quantity: '0.0000001' }),
     );
   });
+
+  it('sends an order ahead of queued reads (priority lane)', async () => {
+    const exchange = withFilters(new BinanceExchange(logger, publicBinanceConnection('mainnet')));
+    (exchange as any).hedgeCache = { value: false, at: Date.now() };
+    let release!: () => void;
+    const blocking = (exchange as any).enqueue(
+      () => new Promise<void>((resolve) => (release = resolve)),
+      1,
+      'slow_read',
+    );
+    const queuedRead = vi.fn(async () => 'read');
+    const waiting = (exchange as any).enqueue(queuedRead, 1, 'queued_read');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await exchange.marketOpen('BTCUSDT', 'LONG', 0.01, 'se_priority_test');
+    expect(mockClient.futuresOrder).toHaveBeenCalledTimes(1);
+    expect(queuedRead).not.toHaveBeenCalled();
+    release();
+    await blocking;
+    await expect(waiting).resolves.toBe('read');
+  });
 });
