@@ -21,6 +21,8 @@ function offlineExchange(): Exchange {
   return new Proxy({} as Exchange, {
     get(_target, property) {
       if (property === 'then') return undefined;
+      // Subscribing to account events is wiring, not exchange access.
+      if (property === 'onAccountEvent') return () => () => undefined;
       return () => {
         throw new Error(`OFFLINE_CHECK: exchange.${String(property)} is not available`);
       };

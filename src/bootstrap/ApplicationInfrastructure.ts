@@ -60,6 +60,11 @@ export function createApplicationInfrastructure(ctx: AppContext) {
       metadataCacheTtlMs: config.execution.metadata_cache_ttl_ms,
       positionLeverageFallback: config.protection.leverage,
       prewarm: config.bot.mode === 'live',
+      userDataStream: {
+        enabled: config.user_data_stream.enabled,
+        keepaliveIntervalMs: config.user_data_stream.keepalive_interval_ms,
+      },
+      accountStateMaxAgeMs: config.execution.account_state_max_age_ms,
       reconnect: {
         baseDelayMs: config.market_data.reconnect_base_delay_ms,
         maxDelayMs: config.market_data.reconnect_max_delay_ms,

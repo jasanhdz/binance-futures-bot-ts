@@ -25,6 +25,9 @@ import {
 import { SharedBinanceRateLimiter } from './shared-binance-rate-limit';
 import { RequestQueue } from './RequestQueue';
 import { invalidationFor } from './MetadataCache';
+import { AccountState, type AccountStateEvent } from './AccountState';
+import { UserDataStream } from './UserDataStream';
+import { createWsWebSocket } from '../market-data/WsWebSocketFactory';
 import { createHmac, randomBytes } from 'node:crypto';
 import { ServerClock, withTimestampRecovery } from './ServerClock';
 import { withSignedRequestPolicy } from './SignedClient';
@@ -241,6 +244,10 @@ export interface BinanceExchangeOptions {
   prewarm?: boolean;
   /** WebSocket reconnect backoff and proactive rotation (YAML `market_data:`). */
   reconnect?: Partial<ReconnectPolicy>;
+  /** User-data stream (live mode): `user_data_stream.enabled` / `keepalive_interval_ms`. */
+  userDataStream?: { enabled: boolean; keepaliveIntervalMs?: number };
+  /** `execution.account_state_max_age_ms`: stream-backed reads younger than this skip REST. */
+  accountStateMaxAgeMs?: number;
 }
 
 export class BinanceExchange implements Exchange {
@@ -289,6 +296,10 @@ export class BinanceExchange implements Exchange {
   private accountInfoCache?: { data: any; ts: number };
   private wsCandleCache: Record<string, Candle> = {}; // Real-time cache
   private readonly requestQueue = new RequestQueue();
+  /** Live balances/positions from the user-data stream (REST-seeded; see AccountState). */
+  readonly accountState = new AccountState(() => this.nowMs());
+  private userStream?: UserDataStream;
+  private accountReseedTimer?: NodeJS.Timeout;
   private nextRequestAt = 0;
   private readonly minReqGapMs = Math.max(0, DEFAULT_MIN_REQ_GAP_MS);
   private readonly recentRequestWeights: Array<{ at: number; weight: number }> = [];
@@ -352,10 +363,131 @@ export class BinanceExchange implements Exchange {
   async startSession(symbols: readonly string[]): Promise<void> {
     await this.startClock();
     if (this.options.prewarm) await this.prewarm(symbols);
+    if (this.options.prewarm && this.options.userDataStream?.enabled)
+      await this.startAccountSync().catch((error) =>
+        this.log.error('user_data_stream_start_failed', { error: String(error) }),
+      );
   }
 
   async stopSession(): Promise<void> {
     this.stopClock();
+    if (this.accountReseedTimer) clearInterval(this.accountReseedTimer);
+    this.accountReseedTimer = undefined;
+    await this.userStream?.stop();
+    this.userStream = undefined;
+    this.accountState?.setStreamHealthy(false);
+  }
+
+  /** Stream-driven account signals (position closed, protective fill) for supervision. */
+  onAccountEvent(listener: (event: AccountStateEvent) => void): () => void {
+    return this.accountState.onEvent(listener);
+  }
+
+  private get accountStateMaxAgeMs(): number {
+    return this.options?.accountStateMaxAgeMs ?? 30_000;
+  }
+
+  /** The account state when it may answer reads (seeded, stream connected, recent). */
+  private freshAccount(): AccountState | undefined {
+    const state = this.accountState;
+    return state?.isFresh(this.accountStateMaxAgeMs) ? state : undefined;
+  }
+
+  /**
+   * REST seed (source of truth) + user-data stream. The seed is refreshed every
+   * half max-age so a quiet account stays fresh, and after every reconnect because
+   * events may have been missed while disconnected.
+   */
+  private async startAccountSync(): Promise<void> {
+    await this.seedAccountState();
+    this.userStream = new UserDataStream({
+      createListenKey: async () => {
+        const response: any = await this.enqueue(
+          () => (this.cli as any).futuresGetDataStream(),
+          1,
+          'listen_key_create',
+        );
+        return String(response?.listenKey ?? '');
+      },
+      keepAliveListenKey: async (listenKey) => {
+        await this.enqueue(
+          () => (this.cli as any).futuresKeepDataStream({ listenKey } as any),
+          1,
+          'listen_key_keepalive',
+        );
+      },
+      closeListenKey: async (listenKey) => {
+        await this.enqueue(
+          () => (this.cli as any).futuresCloseDataStream({ listenKey } as any),
+          1,
+          'listen_key_close',
+        );
+      },
+      wsBaseUrl: this.connection.wsBaseUrl,
+      webSocketFactory: createWsWebSocket,
+      onEvent: (event) => this.accountState.apply(event),
+      onStatus: (status) => {
+        this.accountState.setStreamHealthy(status === 'open');
+        if (status === 'open')
+          void this.seedAccountState().catch((error) =>
+            this.log.warn('account_state_reseed_failed', { error: String(error) }),
+          );
+      },
+      logger: this.log,
+      keepaliveIntervalMs: this.options.userDataStream?.keepaliveIntervalMs,
+      reconnect: this.options.reconnect,
+    });
+    await this.userStream.start();
+    const every = Math.max(5_000, Math.floor(this.accountStateMaxAgeMs / 2));
+    this.accountReseedTimer = setInterval(
+      () =>
+        void this.seedAccountState().catch((error) =>
+          this.log.warn('account_state_reseed_failed', { error: String(error) }),
+        ),
+      every,
+    );
+    this.accountReseedTimer.unref?.();
+  }
+
+  /** GET /fapi/v2/account → AccountState (positions of every symbol, USDT balances). */
+  private async seedAccountState(): Promise<void> {
+    const observedAtMs = this.nowMs();
+    const info: any = await this.enqueue(
+      () => this.cli.futuresAccountInfo(),
+      DEFAULT_REQUEST_WEIGHT,
+      'account_state_seed',
+    );
+    const usdt = Array.isArray(info?.assets)
+      ? info.assets.find((asset: any) => asset.asset === 'USDT')
+      : undefined;
+    const leverage: Record<string, number> = {};
+    for (const [symbol, entry] of this.leverageCache ?? new Map())
+      leverage[symbol] = entry.leverage;
+    this.accountState.seed({
+      observedAtMs,
+      canTrade: info?.canTrade,
+      multiAssetsMargin: info?.multiAssetsMargin,
+      usdt: {
+        walletBalance: Number(usdt?.walletBalance),
+        availableBalance: Number(usdt?.availableBalance),
+        marginBalance: Number(usdt?.marginBalance),
+      },
+      positions: (Array.isArray(info?.positions) ? info.positions : []).map((p: any) => ({
+        symbol: p.symbol,
+        positionSide: p.positionSide ?? 'BOTH',
+        positionAmt: Number(p.positionAmt),
+        entryPrice: Number(p.entryPrice),
+        unrealizedPnl: Number(p.unrealizedProfit ?? 0),
+        marginType: p.isolated === true || p.isolated === 'true' ? 'isolated' : 'cross',
+        isolatedWallet: Number(p.isolatedWallet ?? 0),
+      })),
+      leverage,
+    });
+    for (const p of Array.isArray(info?.positions) ? info.positions : []) {
+      const value = Number(p.leverage);
+      if (Number.isInteger(value) && value > 0 && this.leverageCache)
+        this.leverageCache.set(p.symbol, { leverage: value, ts: Date.now() });
+    }
   }
 
   stopClock(): void {
@@ -1086,6 +1218,8 @@ export class BinanceExchange implements Exchange {
   }
 
   async getUSDTBalance() {
+    const streamed = this.freshAccount()?.usdt()?.availableBalance;
+    if (streamed !== undefined && Number.isFinite(streamed)) return streamed;
     const now = Date.now();
     if (this.usdtCache && now - this.usdtCache.ts < 5_000) {
       return this.usdtCache.value;
@@ -1109,6 +1243,8 @@ export class BinanceExchange implements Exchange {
   }
 
   async getUSDTAccountSnapshot() {
+    const streamed = this.freshAccount()?.usdt();
+    if (streamed) return streamed;
     const info = await this.getAccountInfo();
     const usdtAsset = Array.isArray(info.assets)
       ? info.assets.find((asset: any) => asset.asset === 'USDT')
@@ -1391,6 +1527,16 @@ export class BinanceExchange implements Exchange {
   }
 
   async hasOpenPosition(symbol: string, side: 'LONG' | 'SHORT' | 'ANY') {
+    const fresh = this.freshAccount();
+    if (fresh) {
+      const answer =
+        side === 'ANY'
+          ? fresh.hasPosition(symbol)
+          : ((position) => (position === undefined ? undefined : position !== null))(
+              fresh.position(symbol, side),
+            );
+      if (answer !== undefined) return answer;
+    }
     const info = await this.getAccountInfo();
     const ps = info.positions || [];
     if (side === 'ANY')
@@ -1404,6 +1550,14 @@ export class BinanceExchange implements Exchange {
   }
 
   async readActivePosition(symbol: string, sideHint: Side): Promise<PositionInfo | null> {
+    const streamed = this.freshAccount()?.position(symbol, sideHint);
+    if (streamed !== undefined)
+      return (
+        streamed && {
+          ...streamed,
+          leverage: this.positionLeverage(symbol, streamed.leverage),
+        }
+      );
     const info = await this.getAccountInfo();
     const pos = info.positions.find((p: any) => {
       if (p.symbol !== symbol) return false;
@@ -1500,6 +1654,8 @@ export class BinanceExchange implements Exchange {
     const payload = hedge ? { ...base, positionSide: side } : base;
 
     const t0 = Date.now();
+    // The stream cannot answer for this symbol until it reports the order's effect.
+    this.accountState?.markDirty(symbol, this.nowMs());
     try {
       const res = await this.enqueue(
         async () => {
@@ -2185,6 +2341,7 @@ export class BinanceExchange implements Exchange {
       request.notBeforeMs < 0
     )
       throw new Error('CLOSE_REQUEST_INVALID');
+    this.accountState?.markDirty(request.symbol, this.nowMs());
     try {
       await this.enqueue(
         () =>
@@ -2286,6 +2443,7 @@ export class BinanceExchange implements Exchange {
         ? { ...base, reduceOnly: 'true' as const }
         : { ...base, positionSide: side };
 
+    this.accountState?.markDirty(symbol, this.nowMs());
     try {
       await this.enqueue(
         () => this.cli.futuresOrder(payload),
@@ -2447,13 +2605,16 @@ export class BinanceExchange implements Exchange {
     const observedAtMs = await this.getServerTime();
     // Position mode, tiers and commission come from the metadata cache (pre-warmed);
     // only the account snapshot is read per entry.
+    // Account snapshot from the user-data stream when fresh, else one REST read.
+    const streamed = this.freshAccount()?.accountView(symbol);
     const [account, hedge] = await Promise.all([
-      this.runIndependentRead(
-        () => this.cli.futuresAccountInfo(),
-        5,
-        'micro_entry_account',
-        'critical',
-      ),
+      streamed ??
+        this.runIndependentRead(
+          () => this.cli.futuresAccountInfo(),
+          5,
+          'micro_entry_account',
+          'critical',
+        ),
       this.isHedgeMode(),
     ]);
     const accountData = account as unknown as {

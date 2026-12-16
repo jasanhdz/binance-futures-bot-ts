@@ -1,0 +1,150 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RawWebSocket } from '../market-data/MarketDataHub';
+import { UserDataStream } from './UserDataStream';
+import { ACCOUNT_UPDATE_OPEN, LISTEN_KEY_EXPIRED } from './fixtures/userDataEvents';
+
+class FakeWebSocket implements RawWebSocket {
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onclose: ((event: unknown) => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) {}
+  close() {
+    this.closed = true;
+    this.onclose?.({ code: 1000 });
+  }
+  open() {
+    this.onopen?.({});
+  }
+  send(value: unknown) {
+    this.onmessage?.({ data: JSON.stringify(value) });
+  }
+}
+
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+function harness(overrides: Partial<ConstructorParameters<typeof UserDataStream>[0]> = {}) {
+  const sockets: FakeWebSocket[] = [];
+  let keys = 0;
+  const createListenKey = vi.fn(async () => `key-${++keys}`);
+  const keepAliveListenKey = vi.fn(async (_key: string) => undefined);
+  const closeListenKey = vi.fn(async (_key: string) => undefined);
+  const events: unknown[] = [];
+  const statuses: string[] = [];
+  const stream = new UserDataStream({
+    createListenKey,
+    keepAliveListenKey,
+    closeListenKey,
+    wsBaseUrl: 'wss://fstream.example/ws',
+    webSocketFactory: (url) => {
+      const socket = new FakeWebSocket(url);
+      sockets.push(socket);
+      return socket;
+    },
+    onEvent: (event) => events.push(event),
+    onStatus: (status) => statuses.push(status),
+    logger,
+    keepaliveIntervalMs: 30 * 60_000,
+    reconnect: { baseDelayMs: 500, maxDelayMs: 30_000, stableConnectionMs: 60_000 },
+    random: () => 0.5,
+    ...overrides,
+  });
+  return { stream, sockets, createListenKey, keepAliveListenKey, closeListenKey, events, statuses };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('UserDataStream', () => {
+  it('creates a listenKey, connects to <ws>/<key> and forwards parsed events', async () => {
+    const h = harness();
+    await h.stream.start();
+    expect(h.sockets[0].url).toBe('wss://fstream.example/ws/key-1');
+    h.sockets[0].open();
+    h.sockets[0].send(ACCOUNT_UPDATE_OPEN);
+    expect(h.events).toEqual([{ type: 'ACCOUNT_UPDATE', raw: ACCOUNT_UPDATE_OPEN }]);
+    expect(h.statuses).toEqual(['connecting', 'open']);
+    await h.stream.stop();
+    expect(h.closeListenKey).toHaveBeenCalledWith('key-1');
+    expect(h.stream.getStatus()).toBe('stopped');
+  });
+
+  it('sends a keepalive every 30 minutes', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await h.stream.start();
+    h.sockets[0].open();
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
+    expect(h.keepAliveListenKey).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.keepAliveListenKey).toHaveBeenCalledExactlyOnceWith('key-1');
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(h.keepAliveListenKey).toHaveBeenCalledTimes(2);
+    await h.stream.stop();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(h.keepAliveListenKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('recreates the listenKey and reconnects on listenKeyExpired', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await h.stream.start();
+    h.sockets[0].open();
+    h.sockets[0].send(LISTEN_KEY_EXPIRED);
+    expect(h.sockets[0].closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.createListenKey).toHaveBeenCalledTimes(2);
+    expect(h.sockets[1].url).toBe('wss://fstream.example/ws/key-2');
+    expect(h.events).toEqual([]);
+    await h.stream.stop();
+  });
+
+  it('recreates the key when a keepalive reports -1125 (key does not exist)', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.keepAliveListenKey.mockRejectedValueOnce(
+      Object.assign(new Error('This listenKey does not exist.'), { code: -1125 }),
+    );
+    await h.stream.start();
+    h.sockets[0].open();
+    await vi.advanceTimersByTimeAsync(30 * 60_000 + 1);
+    expect(h.createListenKey).toHaveBeenCalledTimes(2);
+    expect(h.sockets).toHaveLength(2);
+    await h.stream.stop();
+  });
+
+  it('reconnects with exponential full-jitter backoff and resets it after a stable connection', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await h.stream.start();
+    const delays = () =>
+      logger.info.mock.calls
+        .filter(([message]) => message === 'user_data_ws_reconnect_scheduled')
+        .map(([, context]) => (context as { delayMs: number }).delayMs);
+    logger.info.mockClear();
+    for (let i = 0; i < 3; i++) {
+      h.sockets[h.sockets.length - 1].onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(delays()[delays().length - 1]);
+    }
+    expect(delays()).toEqual([250, 500, 1_000]);
+    h.sockets[3].open();
+    await vi.advanceTimersByTimeAsync(60_000);
+    h.sockets[3].onclose?.({ code: 1006 });
+    expect(delays()[delays().length - 1]).toBe(250);
+    await h.stream.stop();
+  });
+
+  it('retries listenKey creation failures with backoff', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.createListenKey.mockRejectedValueOnce(new Error('418'));
+    await h.stream.start();
+    expect(h.sockets).toHaveLength(0);
+    expect(h.stream.getStatus()).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.sockets).toHaveLength(1);
+    await h.stream.stop();
+  });
+});

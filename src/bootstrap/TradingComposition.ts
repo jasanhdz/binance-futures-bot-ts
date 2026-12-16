@@ -482,6 +482,16 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
       runtime.recordLoopTick();
     },
   });
+  // A stop fill / position close seen on the user-data stream is supervised at once.
+  exchange.onAccountEvent?.((event) => {
+    if (event.kind === 'POSITION_CLOSED' || event.kind === 'PROTECTIVE_FILL') {
+      logger.info('account_event_supervision_requested', {
+        symbol: event.symbol,
+        kind: event.kind,
+      });
+      loop.requestSupervision(event.symbol);
+    }
+  });
   runtime = new BotRuntime({
     exchange,
     logger,

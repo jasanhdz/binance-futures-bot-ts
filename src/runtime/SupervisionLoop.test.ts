@@ -109,4 +109,21 @@ describe('SupervisionLoop', () => {
     await running;
     expect(onTick.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('supervises a symbol immediately on a stream signal, or at the next tick when busy', async () => {
+    const { loop: subject, deps, locks } = loop();
+    expect(subject.requestSupervision('ETHUSDT')).toBe(true);
+    await flush();
+    expect(deps.supervise).toHaveBeenCalledExactlyOnceWith('ETHUSDT');
+    const release = locks.tryAcquire('SOLUSDT')!;
+    expect(subject.requestSupervision('SOLUSDT')).toBe(false);
+    release();
+    subject.tick();
+    await flush();
+    expect(deps.supervise).toHaveBeenLastCalledWith('SOLUSDT');
+    // Delivered once: not repeated on later ticks once it ran.
+    subject.tick();
+    await flush();
+    expect(vi.mocked(deps.supervise).mock.calls.filter(([s]) => s === 'SOLUSDT')).toHaveLength(1);
+  });
 });

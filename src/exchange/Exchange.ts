@@ -240,6 +240,8 @@ export interface TradingExchangePort
 export interface ExchangeSessionPort {
   startSession?(symbols: readonly string[]): Promise<void>;
   stopSession?(): Promise<void>;
+  /** User-data-stream signals (position closed, protective fill) for immediate supervision. */
+  onAccountEvent?(listener: (event: { kind: string; symbol: string }) => void): () => void;
 }
 
 export interface Exchange extends MarketDataPort, TradingExchangePort, ExchangeSessionPort {}

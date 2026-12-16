@@ -46,6 +46,8 @@ export class SupervisionLoop {
   private running = false;
   private readonly inFlight = new Map<string, number>();
   private pendingAdoption: string[] = [];
+  /** Symbols signalled by the user-data stream that could not start immediately. */
+  private readonly urgent = new Set<string>();
   private lastAdoptionScanAtMs = Number.NEGATIVE_INFINITY;
   private lastTickAtMs?: number;
   private wake?: () => void;
@@ -83,6 +85,18 @@ export class SupervisionLoop {
     };
   }
 
+  /**
+   * Supervise `symbol` now instead of at the next tick (user-data stream: a stop
+   * filled or the position closed). If the symbol is busy or the concurrency limit
+   * is reached it is retried at the next tick. Returns true when started now.
+   */
+  requestSupervision(symbol: string): boolean {
+    if (this.deps.tasks.stopping) return false;
+    if (this.launch(symbol, () => this.deps.supervise(symbol))) return true;
+    this.urgent.add(symbol);
+    return false;
+  }
+
   /** One dispatch round; returns the symbols started (tests and diagnostics). */
   tick(): { supervised: string[]; adopted: string[] } {
     const now = this.now();
@@ -90,9 +104,12 @@ export class SupervisionLoop {
     this.deps.onTick?.();
     const supervised: string[] = [];
     const adopted: string[] = [];
-    const due = new Set(this.deps.dueSymbols());
+    const urgent = [...this.urgent];
+    this.urgent.clear();
+    const due = new Set([...this.deps.dueSymbols(), ...urgent]);
     for (const symbol of due) {
       if (this.launch(symbol, () => this.deps.supervise(symbol))) supervised.push(symbol);
+      else if (urgent.includes(symbol)) this.urgent.add(symbol);
     }
     if (now - this.lastAdoptionScanAtMs >= this.deps.adoptionScanIntervalMs) {
       this.lastAdoptionScanAtMs = now;
