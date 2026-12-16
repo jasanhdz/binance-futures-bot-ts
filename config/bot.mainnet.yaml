@@ -50,8 +50,8 @@ strategies:
       enabled: false
     market_archive:
       enabled: false
-      root_dir: data/micro-burst/market-data
-      sqlite_path: data/micro-burst/micro_burst_research.sqlite
+      root_dir: micro-burst/market-data # relative to runtime.data_dir
+      sqlite_path: micro-burst/micro_burst_research.sqlite # relative to runtime.data_dir
       book_checkpoint_interval_ms: 60000
       compression: gzip
 

@@ -289,7 +289,7 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `logs/aegis/turbo_signals_*.jsonl`, `turbo_trades_*.jsonl`, `turbo_trade_events_*.jsonl` | Historial de operaciones (aperturas, cierres, eventos). Se relee al arrancar para cooldown y pérdida diaria. |
 | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/trades/`, `…/trade-events/` | Señales y operaciones simuladas de shadow. |
 | `logs/micro-burst/prospective-exits.jsonl` | Captura prospectiva de salidas (si `prospective_validation.enabled`). |
-| `market_archive.root_dir`, `market_archive.sqlite_path` | Archivo de mercado para investigación (si `market_archive.enabled`); rutas relativas al directorio de trabajo, no a `data_dir`. |
+| `data/micro-burst/market-data/`, `data/micro-burst/micro_burst_research.sqlite` | Archivo de mercado para investigación (si `market_archive.enabled`); `market_archive.root_dir` / `sqlite_path`, relativas a `runtime.data_dir`. |
 | `$TMPDIR/trading_system-binance-shared-rate-limit.sqlite3` | Presupuesto de rate-limit compartido entre procesos. |
 
 **Nombres heredados.** `state_PROD_AEGIS_STATE_JSON_*` (clave `aegis_state.json`),

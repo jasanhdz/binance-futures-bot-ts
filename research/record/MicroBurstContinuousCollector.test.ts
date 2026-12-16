@@ -120,6 +120,7 @@ it('composes the capture runtime with the real read-only factory and a simulated
     configHash: 'sha256:offline-test',
     signalJournalDir: '/tmp/micro-capture-composition-test-signals',
     runtimeDeps: {
+      logsDir: '/tmp/micro-capture-composition-test-logs',
       exchange,
       logger,
       clock: { now: Date.now },

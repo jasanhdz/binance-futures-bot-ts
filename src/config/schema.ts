@@ -155,8 +155,9 @@ export const MicroBurstProspectiveValidationSchema = z
 export const MicroBurstMarketArchiveSchema = z
   .object({
     enabled: z.boolean().default(false),
-    root_dir: z.string().min(1).default('data/micro-burst/market-data'),
-    sqlite_path: z.string().min(1).default('data/micro-burst/micro_burst_research.sqlite'),
+    /** Relative paths resolve against runtime.data_dir. */
+    root_dir: z.string().min(1).default('micro-burst/market-data'),
+    sqlite_path: z.string().min(1).default('micro-burst/micro_burst_research.sqlite'),
     book_checkpoint_interval_ms: positiveInt().default(60_000),
     compression: z.literal('gzip').default('gzip'),
     max_active_segment_records: positiveInt().optional(),

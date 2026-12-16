@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { defaultRuntimePaths } from '../../../config/paths';
 import { type Logger } from '../../../observability/Logger';
 import { type MarketDataPort } from '../../../market-data/MarketData';
 import { type StrategyRouter } from '../../StrategyRouter';
@@ -172,8 +171,8 @@ export interface MicroBurstRuntimeDeps {
   exchange: MarketDataPort;
   logger: Logger;
   clock: Clock;
-  /** Absolute `logging.dir` for shadow journals (defaults to the schema default). */
-  logsDir?: string;
+  /** Absolute `logging.dir` for shadow journals. */
+  logsDir: string;
   strategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   outcomeTracker?: {
     trackSignal(snapshot: ShadowSignalSnapshot): void;
@@ -326,7 +325,7 @@ export class MicroBurstRuntime {
     journalDir?: string,
   ) {
     this.evaluationIntervalMs = evaluationIntervalMs;
-    const logsDir = deps.logsDir ?? defaultRuntimePaths().logsDir;
+    const logsDir = deps.logsDir;
     this.journal = new MicroBurstSignalJournal(
       journalDir ?? path.join(logsDir, 'micro-burst/shadow-signals'),
     );

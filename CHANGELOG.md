@@ -118,3 +118,9 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   este host (warning `journal_stale_lock_taken_over`) en vez de fallar con
   `JOURNAL_WRITER_LOCKED` y entrar en bucle de reinicios. Si el dueño sigue vivo, falla
   como antes.
+- Todas las rutas de runtime salen de la config: `market_archive.root_dir` y
+  `market_archive.sqlite_path` se resuelven contra `runtime.data_dir` (defaults
+  `micro-burst/market-data` y `micro-burst/micro_burst_research.sqlite`), y
+  `StrategyRuntimeCoordinator` / `MicroBurstRuntime` reciben `data_dir` y `logging.dir`
+  obligatoriamente (sin fallback a los defaults del esquema). **Incompatible:** un YAML
+  propio con `root_dir: data/micro-burst/...` debe quitar el prefijo `data/`.

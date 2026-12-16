@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StrategyRouter } from '../strategies/StrategyRouter';
 import type { MicroBurstStrategyContext } from '../strategies/micro-burst/domain/MicroBurstStrategy';
 import type { MicroBurstRuntime } from '../strategies/micro-burst/application/MicroBurstRuntime';
@@ -14,6 +15,11 @@ import {
   type StrategyRuntimeCoordinatorFactories,
 } from './StrategyRuntimeCoordinator';
 
+const temporaryDirs: string[] = [];
+afterEach(() => {
+  for (const dir of temporaryDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
 interface RuntimeHarness {
   coordinator: StrategyRuntimeCoordinator;
   events: string[];
@@ -24,7 +30,9 @@ interface RuntimeHarness {
 function runtimeHarness(
   exchange: Exchange = {} as never,
   prospectiveBus?: MicroBurstProspectiveExitEventBus,
+  root: string = mkdtempSync(join(tmpdir(), 'strategy-runtime-')),
 ): RuntimeHarness {
+  temporaryDirs.push(root);
   const events: string[] = [];
   let now = 1_700_000_000_000;
   const sharedMarketData = {
@@ -75,6 +83,8 @@ function runtimeHarness(
         error: vi.fn(),
       },
       clock: { now: () => now },
+      dataDir: join(root, 'data'),
+      logsDir: join(root, 'logs'),
       microBurstStrategyRouter: new StrategyRouter<MicroBurstStrategyContext>(),
       decisionSink: { append: vi.fn(async () => undefined) },
       marketSnapshotSink: {
@@ -594,6 +604,28 @@ describe('StrategyRuntimeCoordinator', () => {
       }
     },
   );
+
+  it('resolves relative market-archive paths against runtime.data_dir', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'strategy-runtime-archive-'));
+    const { coordinator } = runtimeHarness({} as never, undefined, root);
+    await coordinator.start({
+      symbols: ['ETHUSDT'],
+      microBurstConfig: {
+        enabled: true,
+        mode: 'SHADOW',
+        symbols: { ETHUSDT: { enabled: true } },
+        marketArchive: {
+          enabled: true,
+          rootDir: 'micro-burst/market-data',
+          sqlitePath: 'micro-burst/research.sqlite',
+        },
+      },
+    });
+    expect(existsSync(join(root, 'data/micro-burst/research.sqlite'))).toBe(true);
+    expect(existsSync(join(root, 'data/micro-burst/market-data'))).toBe(true);
+    expect(existsSync(join(process.cwd(), 'micro-burst'))).toBe(false);
+    await coordinator.stop();
+  });
 
   it('keeps Micro Burst startup failures isolated from the bot startup', async () => {
     const { coordinator } = runtimeHarness();

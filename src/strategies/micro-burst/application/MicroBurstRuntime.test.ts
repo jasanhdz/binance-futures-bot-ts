@@ -55,7 +55,10 @@ function makeConfig(overrides: Partial<MicroBurstRuntimeConfig> = {}): MicroBurs
 function makeDeps(): MicroBurstRuntimeDeps {
   const router = new StrategyRouter<MicroBurstStrategyContext>();
   router.register(new MicroBurstStrategy(createMicroBurstIdentity(), 'SHADOW'));
+  const logsDir = mkdtempSync(join(tmpdir(), 'micro-runtime-logs-'));
+  temporaryJournals.push(logsDir);
   return {
+    logsDir,
     exchange: {
       getServerTime: async () => Date.now(),
       getCandles: async () => [],

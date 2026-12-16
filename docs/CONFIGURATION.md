@@ -188,13 +188,13 @@ investigación):
 | `cohort_id` | string, opcional | — | Id de cohorte; sin él: `MB-COHORT-<commit12>-<hash12>`. | |
 
 `strategies.micro_burst.market_archive` (archivo de datos de mercado para investigación;
-rutas relativas al directorio de trabajo):
+las rutas relativas se resuelven contra `runtime.data_dir`; las absolutas se respetan):
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
 | `enabled` | booleano | `false` | Archiva depth/aggTrades en disco + SQLite. | |
-| `root_dir` | string | `data/micro-burst/market-data` | Directorio de segmentos `.ndjson.gz`. | |
-| `sqlite_path` | string | `data/micro-burst/micro_burst_research.sqlite` | Índice SQLite. | |
+| `root_dir` | string | `micro-burst/market-data` | Directorio de segmentos `.ndjson.gz`. | |
+| `sqlite_path` | string | `micro-burst/micro_burst_research.sqlite` | Índice SQLite. | |
 | `book_checkpoint_interval_ms` | entero > 0 | `60000` | Intervalo de checkpoints del libro (mínimo efectivo 1000). | |
 | `compression` | `gzip` | `gzip` | Único valor admitido. | |
 | `max_active_segment_records` | entero > 0, opcional | — | Rotación de segmento por registros. | |

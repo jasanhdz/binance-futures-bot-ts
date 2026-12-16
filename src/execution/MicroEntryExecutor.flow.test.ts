@@ -694,6 +694,8 @@ function prospectiveCoordinatorFixture(
       exchange,
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
       clock: { now: () => nowOverride ?? Date.now() },
+      dataDir: path.join(os.tmpdir(), 'micro-flow-coordinator-unused', 'data'),
+      logsDir: path.join(os.tmpdir(), 'micro-flow-coordinator-unused', 'logs'),
       microBurstStrategyRouter: new StrategyRouter<MicroBurstStrategyContext>(),
       decisionSink: { append: vi.fn(async () => undefined) },
       marketSnapshotSink: {

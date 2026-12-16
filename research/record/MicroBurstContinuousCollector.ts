@@ -443,6 +443,7 @@ export async function runContinuousCollector(
     configHash,
     signalJournalDir: join(output, 'signals'),
     runtimeDeps: {
+      logsDir: output,
       exchange,
       logger,
       clock: { now: Date.now },

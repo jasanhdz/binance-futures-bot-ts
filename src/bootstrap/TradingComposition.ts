@@ -274,6 +274,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     exchange,
     logger,
     clock: { now: () => Date.now() },
+    dataDir,
     logsDir,
     snapshotResyncSpacingMs: config.snapshotResyncSpacingMs,
     microBurstStrategyRouter: microBurstRouter,

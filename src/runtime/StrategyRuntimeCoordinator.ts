@@ -38,7 +38,6 @@ import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroB
 import type { MicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import { microBurstExecutableExitEconomics } from '../strategies/micro-burst/domain/MicroBurstExecutableExitEconomics';
 import path from 'node:path';
-import { defaultRuntimePaths } from '../config/paths';
 
 export type MicroBurstRuntimeProvenance = NonNullable<MicroBurstRuntimeDeps['provenance']>;
 
@@ -46,8 +45,10 @@ export interface StrategyRuntimeCoordinatorDeps {
   exchange: Exchange;
   logger: Logger;
   clock: { now(): number };
-  /** Absolute `logging.dir` (shadow and prospective journals). Defaults to the schema default. */
-  logsDir?: string;
+  /** Absolute `runtime.data_dir`; relative market-archive paths resolve against it. */
+  dataDir: string;
+  /** Absolute `logging.dir` (shadow and prospective journals). */
+  logsDir: string;
   /** `market_data.snapshot_resync_spacing_ms`. */
   snapshotResyncSpacingMs?: number;
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
@@ -226,7 +227,7 @@ export class StrategyRuntimeCoordinator {
   }
 
   private logsDir(): string {
-    return this.deps.logsDir ?? defaultRuntimePaths().logsDir;
+    return this.deps.logsDir;
   }
 
   async stop(): Promise<void> {
@@ -264,12 +265,14 @@ export class StrategyRuntimeCoordinator {
       const archiveConfig = config.marketArchive;
       const storage = archiveConfig?.enabled
         ? new MicroBurstStorage({
-            databasePath:
-              archiveConfig.sqlitePath ??
-              path.join(defaultRuntimePaths().dataDir, 'micro-burst/micro_burst_research.sqlite'),
-            archivePath:
-              archiveConfig.rootDir ??
-              path.join(defaultRuntimePaths().dataDir, 'micro-burst/market-data'),
+            databasePath: path.resolve(
+              this.deps.dataDir,
+              archiveConfig.sqlitePath ?? 'micro-burst/micro_burst_research.sqlite',
+            ),
+            archivePath: path.resolve(
+              this.deps.dataDir,
+              archiveConfig.rootDir ?? 'micro-burst/market-data',
+            ),
             maxActiveSegmentRecords: archiveConfig.maxActiveSegmentRecords,
             maxActiveSegmentBytes: archiveConfig.maxActiveSegmentBytes,
             maxActiveSegmentDurationMs: archiveConfig.maxActiveSegmentDurationMs,
