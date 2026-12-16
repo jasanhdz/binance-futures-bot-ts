@@ -2,6 +2,7 @@
 node_modules/
 dist/
 coverage/
+.eslintcache
 
 # Environment and local secrets
 .env
@@ -27,8 +28,8 @@ logs/*
 *.log
 *.log.*
 
-# Generated reports, charts, and exports
-reports/*
+# Generated reports, charts, and exports (small evidence lives in docs/history/evidence/)
+reports/
 analysis/*.png
 analysis/*.csv
 *.csv

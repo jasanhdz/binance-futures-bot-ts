@@ -57,8 +57,8 @@ The short run showed `gaps=true`, `books=true`, and `AggTrade=true`; it did not 
 
 ## Files
 
-- `reports/micro-burst/m3_2_6_5_aggtrade_gap_forensics.csv`
-- `reports/micro-burst/m3_2_6_5_aggtrade_gap_forensics.md`
+- `reports/micro-burst/m3_2_6_5_aggtrade_gap_forensics.csv` (generated, not tracked; see archive tag `archive/pre-micro-core-20261216`)
+- `docs/history/evidence/m3_2_6_5_aggtrade_gap_forensics.md`
 - `scripts/micro-burst-m3_2_6_5-forensic.ts`
 - `src/domain/strategies/micro-burst/MicroBurstAggTradeBuffer.ts`
 - `src/domain/strategies/micro-burst/MicroBurstAggTradeBuffer.test.ts`
