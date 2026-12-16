@@ -66,6 +66,8 @@ export interface MicroEntryExecutorDeps {
   risk: RiskEngine;
   settlement: {
     blockedReason(): string | undefined;
+    /** Extra denial details (e.g. loss count and threshold of a latched halt). */
+    blockedDetails?(): Record<string, unknown> | undefined;
     hasPendingSafety(): boolean;
     reconciling: boolean;
   };
@@ -130,7 +132,7 @@ export class MicroEntryExecutor {
     const { deps } = this;
     if (!deps.tasks.acceptingEntries) return this.deny(request, 'ENTRY_ADMISSION_CLOSED');
     const blocked = deps.settlement.blockedReason();
-    if (blocked) return this.deny(request, blocked);
+    if (blocked) return this.deny(request, blocked, deps.settlement.blockedDetails?.() ?? {});
     const config = deps.settings.getMicroBurstConfig();
     const exchange = deps.exchange;
     if (

@@ -124,3 +124,8 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   `StrategyRuntimeCoordinator` / `MicroBurstRuntime` reciben `data_dir` y `logging.dir`
   obligatoriamente (sin fallback a los defaults del esquema). **Incompatible:** un YAML
   propio con `root_dir: data/micro-burst/...` debe quitar el prefijo `data/`.
+- El motivo del halt por pérdidas pasa de `MICRO_THREE_NET_LOSSES_LATCHED` a
+  `CONSECUTIVE_NET_LOSSES_LATCHED`, con la racha y el umbral
+  (`risk.max_consecutive_losses`) en los detalles de la denegación. El ledger no guarda
+  el motivo, solo el flag `halted`: los ledgers existentes siguen valiendo. Actualiza
+  alertas o búsquedas en logs que usen el nombre antiguo.

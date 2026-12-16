@@ -161,7 +161,7 @@ Marca cada punto y guarda los logs.
 | `bot.mode is "live" but no Binance ... API key` | Faltan claves del entorno | Rellena `.env` o vuelve a `shadow`. |
 | Entradas denegadas `MICRO_NET_LOSS_LEDGER_UNAVAILABLE` | Sin clave API o ledger inaccesible | Revisa claves y permisos de `data/runtime/micro-net-loss`. |
 | `MICRO_NET_LOSS_STORAGE_NOT_OWNED` / `_NOT_PRIVATE` | Directorio del ledger de otro usuario o con permisos > 0700 | `chown` al usuario del proceso y `chmod 700`. |
-| Entradas denegadas `MICRO_THREE_NET_LOSSES_LATCHED` | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
+| Entradas denegadas `CONSECUTIVE_NET_LOSSES_LATCHED` (antes `MICRO_THREE_NET_LOSSES_LATCHED`) | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
 | `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
 | `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
 | Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso vivo usa el mismo `data_dir`, o el `.lock` no se puede verificar (otro host, formato desconocido, `.lock.takeover` huérfano) | Ver "Locks de journal tras un crash". |

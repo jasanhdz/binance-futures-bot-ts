@@ -1010,7 +1010,7 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       expect(f.ledger().snapshot().consecutiveLosses).toBe(i);
       await f.restart();
     }
-    expect(f.service.microNetLossBlockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(f.service.microNetLossBlockedReason()).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
     expect(await f.service.openMicroBurstLivePosition(f.request(4))).toBe(false);
     expect(f.sendOpen).toHaveBeenCalledTimes(3);
   }, 30_000);

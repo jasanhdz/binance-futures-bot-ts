@@ -67,7 +67,7 @@ deniega la entrada y queda registrado con su motivo.
 | Límite | Origen | Motivo de denegación |
 | ------ | ------ | -------------------- |
 | Modo distinto de `live` o símbolo deshabilitado | `bot.mode`, `symbol_overrides` | `MICRO_BURST_LIVE_MODE_NOT_ENABLED` |
-| Halt por pérdidas consecutivas latcheado | ledger | `MICRO_THREE_NET_LOSSES_LATCHED` |
+| Halt por pérdidas consecutivas latcheado | ledger | `CONSECUTIVE_NET_LOSSES_LATCHED` (detalles: `consecutiveLosses`, `maxConsecutiveLosses`) |
 | Ledger no disponible (sin clave API, error de almacenamiento, reloj) | ledger | `MICRO_NET_LOSS_LEDGER_UNAVAILABLE`, `MICRO_NET_LOSS_*` |
 | Liquidación de un cierre pendiente de registrar | ledger / settlement | `MICRO_NET_SETTLEMENT_PENDING`, `MICRO_NET_SETTLEMENT_RECONCILING` |
 | Reconciliación de seguridad pendiente en algún símbolo | estado por símbolo | `MICRO_SAFETY_RECONCILIATION_PENDING` |
@@ -103,7 +103,10 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
 - El halt **persiste tras la medianoche UTC y tras reinicios**: solo lo libera una acción
   explícita del operador. Una ganancia posterior tampoco lo libera.
 - Sin clave API no hay ledger y las entradas live se rechazan.
-- El motivo se llama `MICRO_THREE_NET_LOSSES_LATCHED` aunque el umbral sea configurable.
+- El motivo es `CONSECUTIVE_NET_LOSSES_LATCHED`; la denegación incluye la racha
+  (`consecutiveLosses`) y el umbral configurado (`maxConsecutiveLosses`). Versiones
+  anteriores lo llamaban `MICRO_THREE_NET_LOSSES_LATCHED`; el ledger solo guarda el
+  flag `halted`, así que los ledgers existentes se leen igual.
 
 ## Stop de pérdida diaria
 

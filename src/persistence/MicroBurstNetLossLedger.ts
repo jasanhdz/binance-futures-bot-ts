@@ -29,7 +29,16 @@ export interface MicroBurstNetLossSnapshot {
   halted: boolean;
   pendingSettlements: number;
   blockedReason: string | null;
+  /** Configured threshold (`risk.max_consecutive_losses`) that latches the halt. */
+  maxConsecutiveLosses: number;
 }
+
+/**
+ * Reason reported while the consecutive-net-loss halt is latched. Derived from the
+ * persisted `halted` flag (never stored), so ledgers written by builds that reported
+ * `MICRO_THREE_NET_LOSSES_LATCHED` read back unchanged.
+ */
+export const CONSECUTIVE_NET_LOSSES_LATCHED = 'CONSECUTIVE_NET_LOSSES_LATCHED';
 
 interface StateRow {
   initialized: number;
@@ -184,12 +193,13 @@ export class MicroBurstNetLossLedger implements SymbolEntryBlocks {
         consecutiveLosses: state.streak,
         halted: state.halted === 1,
         pendingSettlements: count,
+        maxConsecutiveLosses: this.maxConsecutiveLosses,
         blockedReason:
           this.failure ??
           (!state.initialized
             ? 'MICRO_NET_LOSS_NOT_INITIALIZED'
             : state.halted
-              ? 'MICRO_THREE_NET_LOSSES_LATCHED'
+              ? CONSECUTIVE_NET_LOSSES_LATCHED
               : count
                 ? 'MICRO_NET_SETTLEMENT_PENDING'
                 : null),
@@ -209,6 +219,7 @@ export class MicroBurstNetLossLedger implements SymbolEntryBlocks {
         consecutiveLosses: 0,
         halted: true,
         pendingSettlements: 0,
+        maxConsecutiveLosses: this.maxConsecutiveLosses,
         blockedReason: this.failure ?? 'MICRO_NET_LOSS_CLOCK_UNAVAILABLE',
       };
     }

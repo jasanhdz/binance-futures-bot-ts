@@ -199,7 +199,7 @@ describe('Micro durable three-net-loss latch', () => {
       const restored = f.reopen();
       expect(restored.snapshot()).toEqual(before);
       if (losses === 3)
-        expect(restored.snapshot().blockedReason).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+        expect(restored.snapshot().blockedReason).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
       restored.close();
       const observed = new Database(f.options.databasePath, { readonly: true });
       expect(observed.prepare('SELECT identity FROM micro_loss_meta WHERE id = 1').get()).toEqual({
@@ -222,7 +222,7 @@ describe('Micro durable three-net-loss latch', () => {
     expect(f.ledger.snapshot()).toMatchObject({ consecutiveLosses: 3, halted: true });
     f.ledger.close();
     const restored = f.reopen();
-    expect(restored.snapshot().blockedReason).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(restored.snapshot().blockedReason).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
     const win = settlement(4, 1);
     restored.observe(win.identity, win.evidence);
     expect(restored.snapshot()).toMatchObject({ consecutiveLosses: 0, halted: true });
@@ -296,7 +296,7 @@ describe('Micro durable three-net-loss latch', () => {
     expect(nextDay.snapshot()).toMatchObject({
       consecutiveLosses: 0,
       halted: true,
-      blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED',
+      blockedReason: 'CONSECUTIVE_NET_LOSSES_LATCHED',
     });
     expect(f.reset(nextDay).cleared).toBe(true);
     expect(nextDay.snapshot()).toMatchObject({ halted: false, blockedReason: null });
@@ -383,7 +383,7 @@ describe('Micro durable three-net-loss latch', () => {
       halted: true,
       consecutiveLosses: 0,
       pendingSettlements: 1,
-      blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED',
+      blockedReason: 'CONSECUTIVE_NET_LOSSES_LATCHED',
     });
     migrated.close();
     const audit = new Database(f.options.databasePath, { readonly: true });
@@ -409,7 +409,7 @@ describe('Micro durable three-net-loss latch', () => {
     running.close();
     const restored = new MicroBurstNetLossLedger({ ...f.options, now: () => clock });
     ledgers.push(restored);
-    expect(restored.snapshot().blockedReason).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(restored.snapshot().blockedReason).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
   });
 
   it.each(['identity', 'cashflows', 'reuse'])('durably quarantines %s conflicts', (fault) => {

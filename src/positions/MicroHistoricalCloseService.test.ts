@@ -484,6 +484,6 @@ it('does not let a historical close release an unrelated current-day three-loss 
   expect(f.ledger.snapshot()).toMatchObject({
     consecutiveLosses: 3,
     halted: true,
-    blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED',
+    blockedReason: 'CONSECUTIVE_NET_LOSSES_LATCHED',
   });
 });

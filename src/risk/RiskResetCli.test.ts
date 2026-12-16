@@ -52,7 +52,7 @@ describe('npm run risk:reset', () => {
     });
     expect(outcome).toMatchObject({
       action: 'RESET',
-      before: { halted: true, blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED' },
+      before: { halted: true, blockedReason: 'CONSECUTIVE_NET_LOSSES_LATCHED' },
       after: { halted: false, blockedReason: null },
     });
     expect(

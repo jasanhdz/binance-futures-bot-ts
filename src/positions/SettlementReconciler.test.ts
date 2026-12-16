@@ -173,12 +173,23 @@ describe('SettlementReconciler -> Binance accounting -> durable net-loss ledger'
       expect(f.ledger().snapshot().consecutiveLosses).toBe(i);
       if (i === 2) f.reopen();
     }
-    expect(f.service.blockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(f.service.blockedReason()).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
+    expect(f.service.blockedDetails()).toEqual({ consecutiveLosses: 3, maxConsecutiveLosses: 3 });
     f.reopen();
     await f.prepare(4, 1);
     await f.service.reconcile();
-    expect(f.service.blockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(f.service.blockedReason()).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
     expect(f.ledger().snapshot().pendingSettlements).toBe(0);
+  });
+
+  it('reports the configured threshold, not a hard-coded three', async () => {
+    const f = fixture(2);
+    for (let i = 1; i <= 2; i++) {
+      await f.prepare(i);
+      await f.service.reconcile();
+    }
+    expect(f.service.blockedReason()).toBe('CONSECUTIVE_NET_LOSSES_LATCHED');
+    expect(f.service.blockedDetails()).toEqual({ consecutiveLosses: 2, maxConsecutiveLosses: 2 });
   });
 
   it('does not count an exact tie as a win and resets the pre-halt streak only for a net win', async () => {

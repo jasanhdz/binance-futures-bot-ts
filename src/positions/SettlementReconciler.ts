@@ -1,6 +1,9 @@
 import type { Logger } from '../observability/Logger';
 import type { TradingExchangePort } from '../exchange/Exchange';
-import type { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
+import {
+  CONSECUTIVE_NET_LOSSES_LATCHED,
+  type MicroBurstNetLossLedger,
+} from '../persistence/MicroBurstNetLossLedger';
 import type { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import type { StateStore } from '../persistence/StateStore';
 import type { RuntimeTasks } from '../runtime/RuntimeTasks';
@@ -46,6 +49,17 @@ export class SettlementReconciler {
     return ledger
       ? (ledger.snapshot().blockedReason ?? undefined)
       : 'MICRO_NET_LOSS_LEDGER_UNAVAILABLE';
+  }
+
+  /** Count and threshold behind a latched consecutive-net-loss halt (for denial details). */
+  blockedDetails(): Record<string, unknown> | undefined {
+    if (this.task) return undefined;
+    const snapshot = this.deps.ledger()?.snapshot();
+    if (!snapshot || snapshot.blockedReason !== CONSECUTIVE_NET_LOSSES_LATCHED) return undefined;
+    return {
+      consecutiveLosses: snapshot.consecutiveLosses,
+      maxConsecutiveLosses: snapshot.maxConsecutiveLosses,
+    };
   }
 
   /** Any symbol still needing protection/stop/settlement reconciliation blocks new entries. */
