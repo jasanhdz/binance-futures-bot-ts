@@ -147,6 +147,11 @@ export class StrategyRuntimeCoordinator {
     return this.microBurstRuntime?.readExecutionBook(symbol) ?? undefined;
   }
 
+  /** Live input watermarks for an operator-built entry (testnet forced-entry tool). */
+  readMicroBurstInputWatermarks(symbol: string) {
+    return this.microBurstRuntime?.readInputWatermarks(symbol);
+  }
+
   readMicroBurstExitMarket(symbol: string, sinceMs?: number): MicroBurstExitMarketSnapshot | null {
     return this.microBurstRuntime?.readExitMarketSnapshot(symbol, sinceMs) ?? null;
   }
