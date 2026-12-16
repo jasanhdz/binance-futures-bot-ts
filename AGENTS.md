@@ -1,27 +1,101 @@
-# Repository Guidelines
+# AGENTS.md
 
-## Project Structure & Module Organization
+Instructions for AI coding agents working in this repository. Human-facing docs are in
+Spanish: start at [README.md](README.md) and [docs/README.md](docs/README.md).
 
-The trading runtime starts in `src/main.ts` (argument parsing, config load, signals) and is wired in `src/bootstrap/` (composition root, no logic). Each top-level folder under `src/` owns one responsibility: `config/` (YAML schema/loader/secrets), `runtime/` (bot lifecycle and supervision loop), `strategies/` (strategy contracts; `micro-burst/` with pure `domain/` and `application/` adapters), `risk/` (admission and position sizing), `execution/` (order execution and durable entry/stop/close journals), `positions/` (supervision, protection, recovery, settlement), `market-data/` (websocket hub, order books, trades, candles), `exchange/` (Binance REST adapter and the Exchange port), `persistence/` (state stores, ledgers, trade history), `notifications/` (Telegram), `observability/` (logging, telemetry, black box, diagnostics server), `shared/` (cross-cutting types and utilities), `testing/` (test helpers) and `tooling/` (research CLIs). Datasets go to `data/`, documentation to `docs/`, and runtime logs to `logs/`.
+## What this is
 
-## Build, Test, and Development Commands
+A TypeScript/Node.js 22 bot for Binance USDT-M futures that runs a single strategy,
+**micro-burst** (short-horizon reactions at support/resistance confirmed by momentum,
+taker flow and the order book). **Profitability has not been demonstrated** — the
+evidence is negative after fees (see `docs/strategies/micro-burst.md`, "Evidencia y
+estado"). The default configuration is testnet + shadow (no orders).
 
-Configuration: trading and operational decisions live in `config/bot.yaml` (testnet, shadow by default); `config/bot.mainnet.yaml` holds the mainnet values (also shadow until you set `bot.mode: live`). `.env` holds secrets only (see `.env.example`). Validate with `npm run config:check [-- --config <file>]`.
+## Safety rules (non-negotiable)
 
-Run `npm run dev` (watch mode, `config/bot.yaml`) or `BOT_CONFIG=config/bot.mainnet.yaml npm run dev`. Compile with `npm run build`, then `npm start -- --config <file>` (or `npm run start:mainnet`). Clear a latched consecutive-loss halt with `npm run risk:reset -- --reason "<why>"` (`--status` to inspect). Execute unit suites via `npm run test`.
+- **Never run the bot in `live` mode or against mainnet**, and never contact Binance with
+  signed requests. Do not change `bot.mode` to `live` or `bot.environment` to `mainnet`
+  in committed configs.
+- **Never read, print, copy or commit `.env`** (or any secret). Use
+  `--env-file /dev/null` for every command that loads config:
+  `npm run config:check -- --env-file /dev/null`, `node dist/main.js --check --env-file /dev/null`.
+- Shadow by default. Offline checks (`--check`, `config:check`, tests) are the way to
+  validate changes.
+- **Do not loosen risk limits** (`risk.*`, `execution.max_unprotected_ms`,
+  `execution.block_symbol_after_stop_failure_ms`, sizing/liquidation checks, the
+  net-loss halt) unless the owner explicitly asks for that specific change.
+- Do not delete or rewrite files under `data/` or `logs/`, durable journals, or the
+  net-loss ledger. Do not reset the risk halt.
+- Do not push, tag or deploy unless asked.
+- **Keep docs in sync**: a change to behaviour, config keys, commands or persisted state
+  must update the matching doc (`docs/CONFIGURATION.md`, `docs/ARCHITECTURE.md`,
+  `docs/RISK_POLICY.md`, `docs/RUNBOOK.md`, `CHANGELOG.md`) in the same change.
 
-## Coding Style & Naming Conventions
+## Layout
 
-Write TypeScript with ES modules, keeping 2-space indentation. Exported members should declare explicit types, functions use `camelCase`, classes `PascalCase`, and environment keys `UPPER_CASE`. Run `npm run format` before committing to enforce Prettier spacing, quote style, and import ordering.
+| Path | Responsibility |
+| ---- | -------------- |
+| `src/main.ts` | Entry point: args (`--config`, `--env-file`, `--check`, `--help`), config + secrets, signals. |
+| `src/bootstrap/` | Composition root; wires everything, no logic. |
+| `src/config/` | zod schema (`schema.ts`, single source of keys/defaults), loader, `secrets.ts` (only `process.env` reader), views. |
+| `src/runtime/` | Lifecycle (`BotRuntime`), `SupervisionLoop`, strategy runtime coordinator. |
+| `src/strategies/` | Strategy contracts; `micro-burst/domain` (pure), `application` (adapters), `telemetry`. |
+| `src/risk/` | `RiskEngine` (admission), `PositionSizing` (pure risk-based sizing), `risk:reset` CLI. |
+| `src/execution/` | `MicroEntryExecutor`, `OrderExecutionService`, durable entry/stop/close journals, `shadow/` paper trading. |
+| `src/positions/` | Supervision, protection, recovery, settlement into the net-loss ledger. |
+| `src/market-data/` | WebSocket hub, synchronized order books, aggTrades, candles, liquidity. |
+| `src/exchange/` | Exchange ports (`Exchange.ts`) and the Binance adapter, clock, request queue, user-data stream. |
+| `src/persistence/` | State store, net-loss ledger (SQLite), trade history. |
+| `src/notifications/` | Telegram. |
+| `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
+| `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
+| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |
+| `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow). |
+| `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
-## Testing Guidelines
+## Commands
 
-Vitest drives unit and integration coverage; place specs next to features and name them `*.test.ts`. Prefer deterministic fixtures from `data/` to emulate markets.
+```bash
+npm ci
+npm run check                      # typecheck + lint + format:check + test (run before every commit)
+npm run build                      # dist/ from src/
+node dist/main.js --check --env-file /dev/null           # offline composition check
+npm run config:check -- --env-file /dev/null --config config/bot.yaml
+npm test                           # vitest, offline (credentials stripped)
+npm run lint:fix && npm run format # auto-fixes
+npm run research:<name> -- --help  # research tooling (see research/README.md)
+```
 
-## Commit & Pull Request Guidelines
+Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset` or
+`research:audit:account` / `research:record:*` unless explicitly asked (they open network
+connections or touch persisted state).
 
-Commit messages stay short and imperative, e.g., `add momentum scanner`. Pull requests must describe strategy changes, risk impacts, supporting commands, and link issues when available. Include backtest outputs or screenshots for new trading logic and highlight any required `.env` updates.
+## Conventions
 
-## Security & Configuration Tips
+- One folder per responsibility; dependencies via constructors, created only in
+  `src/bootstrap/`. No singletons or global state.
+- Strategy `domain/` code is pure: no I/O, no clock/config globals, no imports from other
+  strategies.
+- Talk to Binance only through the ports in `src/exchange/Exchange.ts`.
+- Every tunable value is a key in `src/config/schema.ts` with a default, added to both
+  YAML files when relevant and documented in `docs/CONFIGURATION.md`. Config is read once;
+  no hot reload.
+- Disk paths come from `runtime.data_dir` / `logging.dir` passed from the composition root.
+- Log through the injected `Logger` (`no-console` in `src/`); no floating promises.
+- Tests live next to the code as `*.test.ts`; behaviour changes need tests.
+- Prettier formats code and config; `docs/` and root `*.md` are hand-edited.
+- Commits: short imperative English subject (`Add ...`, `Remove ...`), body explaining
+  why. One logical change per commit.
+- Adding a config key or a strategy: follow `CONTRIBUTING.md`.
+- Persisted legacy names (`state_PROD_AEGIS_STATE_JSON_*`, `logs/aegis/turbo_*`,
+  `AEGIS_TURBO`/`MOMENTUM_RIDE` ids) are intentional; do not rename them without a
+  migration.
 
-Never commit real API keys. `.env` contains only Binance/Telegram credentials and Telegram identities; every other setting belongs in the YAML config, which is validated strictly at startup (unknown keys are errors). Rotate secrets if accidental exposure occurs.
+## Where to read more
+
+- `docs/ARCHITECTURE.md` — data/decision flow, trade lifecycle, concurrency, persistence, failure handling.
+- `docs/CONFIGURATION.md` — every config key.
+- `docs/RISK_POLICY.md` — sizing formula and all risk limits.
+- `docs/RUNBOOK.md` — operations (humans only).
+- `docs/RESEARCH.md` — evaluation method and go-live criteria.
+- `docs/decisions/` — ADRs.
