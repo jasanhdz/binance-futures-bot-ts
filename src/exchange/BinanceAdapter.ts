@@ -24,6 +24,7 @@ import {
 } from './rate-limit';
 import { SharedBinanceRateLimiter } from './shared-binance-rate-limit';
 import { RequestQueue } from './RequestQueue';
+import { invalidationFor } from './MetadataCache';
 import { createHmac, randomBytes } from 'node:crypto';
 import { ServerClock, withTimestampRecovery } from './ServerClock';
 import { withSignedRequestPolicy } from './SignedClient';
@@ -102,9 +103,8 @@ function quantityUnits(value: string | number): bigint | undefined {
 
 // Request pacing and cache lifetimes (implementation details, not trading decisions).
 const DEFAULT_MIN_REQ_GAP_MS = 40;
-const EXCHANGE_INFO_TTL_MS = 5 * 60_000;
-const LEVERAGE_BRACKET_TTL_MS = 2 * 60_000;
-const LEVERAGE_CACHE_TTL_MS = 30_000;
+/** Default `execution.metadata_cache_ttl_ms` (6 h). */
+const DEFAULT_METADATA_TTL_MS = 6 * 3_600_000;
 const ACCOUNT_INFO_TTL_MS = 250;
 const DEFAULT_REQUEST_WEIGHT = 5;
 const REQUEST_WEIGHT_WINDOW_MS = 60_000;
@@ -112,7 +112,6 @@ const REQUEST_WEIGHT_WINDOW_MS = 60_000;
 const MAX_REQUEST_WEIGHT_PER_MINUTE = 2_000;
 const CANDLE_REQUEST_TIMEOUT_MS = 15_000;
 /** Shown only if Binance omits a position's leverage. */
-const FALLBACK_POSITION_LEVERAGE = 10;
 
 type CandleCacheEntry = {
   candles: Candle[];
@@ -229,6 +228,16 @@ import type {
 export interface BinanceExchangeOptions {
   /** `execution.clock_sync_interval_ms`; 0 disables periodic re-sync. */
   clockSyncIntervalMs?: number;
+  /** `execution.metadata_cache_ttl_ms`: exchangeInfo, brackets, commission, position mode, leverage. */
+  metadataCacheTtlMs?: number;
+  /**
+   * Leverage reported for a position whose account row carries none and whose
+   * symbol leverage is not cached (a non-universe symbol). Composition passes
+   * `protection.leverage`, the profile used for positions micro-burst does not own.
+   */
+  positionLeverageFallback?: number;
+  /** Live trading: pre-warm leverage cache, ISOLATED margin, one-way mode and metadata at session start. */
+  prewarm?: boolean;
 }
 
 export class BinanceExchange implements Exchange {
@@ -271,6 +280,7 @@ export class BinanceExchange implements Exchange {
   private leverageBracketCache = new Map<string, { data: any; ts: number }>();
   private marginTypeCache = new Map<string, { type: 'ISOLATED' | 'CROSSED'; ts: number }>();
   private leverageCache = new Map<string, { leverage: number; ts: number }>();
+  private commissionCache = new Map<string, { rate: number; ts: number }>();
   private marginInflight = new Map<string, Promise<void>>();
   private leverageInflight = new Map<string, Promise<void>>();
   private accountInfoCache?: { data: any; ts: number };
@@ -333,8 +343,9 @@ export class BinanceExchange implements Exchange {
   }
 
   /** Session start: clock first (every signed request depends on it). */
-  async startSession(_symbols: readonly string[]): Promise<void> {
+  async startSession(symbols: readonly string[]): Promise<void> {
     await this.startClock();
+    if (this.options.prewarm) await this.prewarm(symbols);
   }
 
   async stopSession(): Promise<void> {
@@ -452,6 +463,7 @@ export class BinanceExchange implements Exchange {
       } catch (err) {
         this.nextRequestAt = Date.now() + this.minReqGapMs;
         noteRateLimitFromError(err);
+        this.invalidateMetadataFor(err);
         const details = parseRateLimitError(err);
         if (details?.banUntil)
           this.sharedRateLimiter.noteRateLimit(details.banUntil, details.status);
@@ -581,18 +593,46 @@ export class BinanceExchange implements Exchange {
     return basisSnapshot;
   }
 
-  private async getExchangeInfoSnapshot(): Promise<any> {
-    const now = Date.now();
-    if (this.exchangeInfoCache && now - this.exchangeInfoCache.ts < EXCHANGE_INFO_TTL_MS) {
-      return this.exchangeInfoCache.data;
+  private get metadataTtlMs(): number {
+    return this.options?.metadataCacheTtlMs ?? DEFAULT_METADATA_TTL_MS;
+  }
+
+  private fresh(entry: { ts?: number; at?: number } | undefined): boolean {
+    const at = entry?.ts ?? entry?.at;
+    return at !== undefined && Date.now() - at < this.metadataTtlMs;
+  }
+
+  /**
+   * Drops cached metadata that a Binance rejection proves stale (see
+   * MetadataCache.invalidationFor). Cheap: the next caller reloads it once.
+   */
+  private invalidateMetadataFor(error: unknown): void {
+    for (const kind of invalidationFor(error)) {
+      if (kind === 'filters') {
+        this.exchangeInfoCache = undefined;
+        this.filtersCache?.clear();
+      } else if (kind === 'brackets') {
+        this.leverageBracketCache?.clear();
+        this.filtersCache?.clear();
+      } else if (kind === 'leverage') this.leverageCache?.clear();
+      else if (kind === 'positionMode') this.hedgeCache = undefined;
+      else if (kind === 'marginType') this.marginTypeCache?.clear();
+      this.log?.warn?.('binance_metadata_invalidated', {
+        kind,
+        code: (error as { code?: unknown })?.code,
+      });
     }
+  }
+
+  private async getExchangeInfoSnapshot(): Promise<any> {
+    if (this.fresh(this.exchangeInfoCache)) return this.exchangeInfoCache!.data;
     try {
       const data = await this.enqueue(
         () => this.cli.futuresExchangeInfo(),
         DEFAULT_REQUEST_WEIGHT,
         'exchange_info',
       );
-      this.exchangeInfoCache = { data, ts: now };
+      this.exchangeInfoCache = { data, ts: Date.now() };
       return data;
     } catch (err) {
       noteRateLimitFromError(err);
@@ -601,18 +641,16 @@ export class BinanceExchange implements Exchange {
   }
 
   private async getLeverageBrackets(symbol: string): Promise<any[]> {
-    const now = Date.now();
+    this.leverageBracketCache ??= new Map();
     const cached = this.leverageBracketCache.get(symbol);
-    if (cached && now - cached.ts < LEVERAGE_BRACKET_TTL_MS) {
-      return cached.data;
-    }
+    if (this.fresh(cached)) return cached!.data;
     try {
       const data = await this.enqueue(
         () => this.cli.futuresLeverageBracket({ symbol, recvWindow: this.connection.recvWindowMs }),
         DEFAULT_REQUEST_WEIGHT,
         'leverage_bracket',
       );
-      this.leverageBracketCache.set(symbol, { data, ts: now });
+      this.leverageBracketCache.set(symbol, { data, ts: Date.now() });
       return data;
     } catch (err) {
       noteRateLimitFromError(err);
@@ -621,9 +659,7 @@ export class BinanceExchange implements Exchange {
   }
 
   private async isHedgeMode(): Promise<HedgeMode> {
-    if (this.hedgeCache && Date.now() - this.hedgeCache.at < 60_000) {
-      return this.hedgeCache.value;
-    }
+    if (this.hedgeCache && this.fresh(this.hedgeCache)) return this.hedgeCache.value;
     try {
       const pm: any = await this.enqueue(
         () => (this.cli as any).futuresPositionMode(),
@@ -755,6 +791,7 @@ export class BinanceExchange implements Exchange {
       return await task();
     } catch (error) {
       noteRateLimitFromError(error);
+      this.invalidateMetadataFor(error);
       const details = parseRateLimitError(error);
       if (details?.banUntil) this.sharedRateLimiter.noteRateLimit(details.banUntil, details.status);
       throw error;
@@ -1091,50 +1128,42 @@ export class BinanceExchange implements Exchange {
     return Number.isFinite(parsed) ? parsed : undefined;
   }
 
+  /**
+   * Leverage policy: sizing picks the smallest integer leverage per trade, so the
+   * per-symbol leverage on Binance changes only when a trade needs a different
+   * one. The current value of every universe symbol is read once at session start
+   * (prewarm) and kept in `leverageCache`; this call is a no-op (no REST) when the
+   * cached value already matches, and otherwise one POST /fapi/v1/leverage whose
+   * response is the verification. Related rejections (-2027/-4028) drop the cache.
+   */
   async setLeverage(symbol: string, leverage: number): Promise<void> {
+    this.leverageCache ??= new Map();
+    this.leverageInflight ??= new Map();
     const cached = this.leverageCache.get(symbol);
-    if (cached && Date.now() - cached.ts < LEVERAGE_CACHE_TTL_MS && cached.leverage === leverage) {
+    if (cached && this.fresh(cached) && cached.leverage === leverage) {
       this.log.debug('binance_leverage_already_desired', { symbol, leverage });
       return;
     }
     const existing = this.leverageInflight.get(symbol);
     if (existing) {
-      await existing;
+      await existing.catch(() => undefined);
       return this.setLeverage(symbol, leverage);
     }
     const operation = (async () => {
       try {
-        const before: any[] = await this.enqueue(
-          () => this.cli.futuresPositionRisk({ symbol }),
-          DEFAULT_REQUEST_WEIGHT,
-          'position_risk',
-        );
-        const beforeRow = before.find((item) => item.symbol === symbol);
-        if (beforeRow && Number(beforeRow.leverage) === leverage) {
-          this.leverageCache.set(symbol, { leverage, ts: Date.now() });
-          this.log.debug('binance_leverage_already_desired', { symbol, leverage });
-          return;
-        }
         const response: any = await this.enqueue(
           () => this.cli.futuresLeverage({ symbol, leverage }),
           DEFAULT_REQUEST_WEIGHT,
           'leverage_mutation',
           'critical',
         );
-        if (Number(response?.leverage) !== leverage) {
+        if (
+          Number(response?.leverage) !== leverage ||
+          (response?.symbol && response.symbol !== symbol)
+        )
           throw new Error(`Binance leverage response mismatch: requested ${leverage}`);
-        }
-        const risk: any[] = await this.enqueue(
-          () => this.cli.futuresPositionRisk({ symbol }),
-          DEFAULT_REQUEST_WEIGHT,
-          'position_risk',
-        );
-        const row = risk.find((item) => item.symbol === symbol);
-        if (!row || Number(row.leverage) !== leverage) {
-          throw new Error(`Binance leverage readback mismatch or unavailable for ${symbol}`);
-        }
         this.leverageCache.set(symbol, { leverage, ts: Date.now() });
-        this.log.info('binance_leverage_changed_and_verified', { symbol, leverage });
+        this.log.info('binance_leverage_changed', { symbol, leverage, previous: cached?.leverage });
       } catch (err) {
         noteRateLimitFromError(err);
         this.leverageCache.delete(symbol);
@@ -1147,51 +1176,37 @@ export class BinanceExchange implements Exchange {
     return operation;
   }
 
+  /** ISOLATED/CROSSED once per symbol; cached from the session pre-warm, no REST when already set. */
   async ensureMarginType(
     symbol: string,
     marginType: 'ISOLATED' | 'CROSSED' = 'ISOLATED',
   ): Promise<void> {
+    this.marginTypeCache ??= new Map();
+    this.marginInflight ??= new Map();
     const cached = this.marginTypeCache.get(symbol);
-    if (cached && cached.type === marginType && Date.now() - cached.ts < LEVERAGE_CACHE_TTL_MS) {
+    if (cached && cached.type === marginType && this.fresh(cached)) {
       this.log.debug('binance_margin_already_desired', { symbol, marginType });
       return;
     }
     const existing = this.marginInflight.get(symbol);
     if (existing) {
-      await existing;
+      await existing.catch(() => undefined);
       return this.ensureMarginType(symbol, marginType);
     }
     const operation = (async () => {
-      const verify = async () => {
-        const info: any = await this.getAccountInfo(true);
-        const rows = (info.positions || []).filter((p: any) => p.symbol === symbol);
-        const values = rows
-          .map((p: any) => canonicalMarginType(p.marginType))
-          .filter(
-            (value: string | undefined): value is 'ISOLATED' | 'CROSSED' => value !== undefined,
-          );
-        return values.length > 0 && values.every((value: string) => value === marginType);
-      };
       try {
-        if (await verify()) {
-          this.marginTypeCache.set(symbol, { type: marginType, ts: Date.now() });
-          this.log.debug('binance_margin_already_desired', { symbol, marginType });
-          return;
-        }
         await this.enqueue(
           () => this.cli.futuresMarginType({ symbol, marginType }),
           DEFAULT_REQUEST_WEIGHT,
           'margin_mutation',
           'critical',
         );
-        if (!(await verify()))
-          throw new Error(`Binance margin type readback mismatch for ${symbol}`);
         this.marginTypeCache.set(symbol, { type: marginType, ts: Date.now() });
-        this.log.info('binance_margin_changed_and_verified', { symbol, marginType });
+        this.log.info('binance_margin_changed', { symbol, marginType });
       } catch (err: any) {
         noteRateLimitFromError(err);
         const msg = (err?.message || err?.msg || '').toString();
-        if (/No need to change margin type|margin type cannot be changed/i.test(msg)) {
+        if (err?.code === -4046 || /No need to change margin type/i.test(msg)) {
           this.marginTypeCache.set(symbol, { type: marginType, ts: Date.now() });
           this.log.debug('binance_margin_already_desired', { symbol, marginType });
           return;
@@ -1218,12 +1233,95 @@ export class BinanceExchange implements Exchange {
     return operation;
   }
 
+  /**
+   * Session pre-warm (live mode): one-way position mode, ISOLATED margin and the
+   * current leverage of every symbol, plus exchangeInfo, leverage brackets and
+   * commission rates in the metadata cache — so the per-entry path does no
+   * metadata REST reads. Failures are logged per step; the entry path still
+   * re-checks everything it needs and fails closed.
+   */
+  async prewarm(symbols: readonly string[]): Promise<void> {
+    const step = async (name: string, work: () => Promise<void>) => {
+      try {
+        await work();
+      } catch (error) {
+        this.log.error('binance_prewarm_step_failed', { step: name, error: String(error) });
+      }
+    };
+    await step('exchange_info', async () => void (await this.getExchangeInfoSnapshot()));
+    await step('leverage_brackets', async () => {
+      const rows: any[] = await this.enqueue(
+        () => this.cli.futuresLeverageBracket({ recvWindow: this.connection.recvWindowMs }),
+        DEFAULT_REQUEST_WEIGHT,
+        'leverage_bracket_all',
+      );
+      this.leverageBracketCache ??= new Map();
+      for (const row of Array.isArray(rows) ? rows : [])
+        if (symbols.includes(row?.symbol))
+          this.leverageBracketCache.set(row.symbol, { data: [row], ts: Date.now() });
+    });
+    await step('position_mode', async () => {
+      this.hedgeCache = undefined;
+      if ((await this.isHedgeMode()) !== true) return;
+      await this.enqueue(
+        () => this.cli.futuresPositionModeChange({ dualSidePosition: 'false' } as any),
+        DEFAULT_REQUEST_WEIGHT,
+        'position_mode_mutation',
+        'critical',
+      );
+      this.hedgeCache = { value: false, at: Date.now() };
+      this.log.warn('binance_position_mode_set_one_way');
+    });
+    await step('position_risk', async () => {
+      const rows: any[] = await this.enqueue(
+        () => this.cli.futuresPositionRisk({ recvWindow: this.connection.recvWindowMs } as any),
+        DEFAULT_REQUEST_WEIGHT,
+        'position_risk_all',
+      );
+      this.leverageCache ??= new Map();
+      this.marginTypeCache ??= new Map();
+      for (const symbol of symbols) {
+        const symbolRows = (Array.isArray(rows) ? rows : []).filter((r) => r?.symbol === symbol);
+        const leverage = Number(symbolRows[0]?.leverage);
+        if (Number.isInteger(leverage) && leverage > 0)
+          this.leverageCache.set(symbol, { leverage, ts: Date.now() });
+        const type = canonicalMarginType(symbolRows[0]?.marginType);
+        if (type) this.marginTypeCache.set(symbol, { type, ts: Date.now() });
+        const flat = symbolRows.every((r) => Number(r.positionAmt) === 0);
+        if (type === 'CROSSED' && flat)
+          await step(`margin_type_${symbol}`, () => this.ensureMarginType(symbol, 'ISOLATED'));
+        else if (type === 'CROSSED')
+          this.log.warn('binance_prewarm_cross_margin_with_open_position', { symbol });
+      }
+    });
+    for (const symbol of symbols)
+      await step(
+        `commission_${symbol}`,
+        async () => void (await this.cachedCommissionRate(symbol)),
+      );
+    this.log.info('binance_prewarm_completed', {
+      symbols: symbols.length,
+      leverage: Object.fromEntries(
+        symbols.map((symbol) => [symbol, this.leverageCache?.get(symbol)?.leverage ?? null]),
+      ),
+    });
+  }
+
+  /** Taker commission from the metadata cache (GET /fapi/v1/commissionRate on miss/expiry). */
+  private async cachedCommissionRate(symbol: string): Promise<number | null> {
+    this.commissionCache ??= new Map();
+    const cached = this.commissionCache.get(symbol);
+    if (this.fresh(cached)) return cached!.rate;
+    const rate = await this.microCommissionRate(symbol);
+    if (rate !== null) this.commissionCache.set(symbol, { rate, ts: Date.now() });
+    return rate;
+  }
+
   async getSymbolFilters(symbol: string, leverage: number): Promise<SymbolFilters> {
     const now = Date.now();
+    this.filtersCache ??= new Map();
     const cached = this.filtersCache.get(symbol);
-    if (cached && now - cached.ts < 60_000 && cached.leverage === leverage) {
-      return cached.filters;
-    }
+    if (cached && this.fresh(cached) && cached.leverage === leverage) return cached.filters;
     try {
       const [bracketsResponse, exchangeInfo] = await Promise.all([
         this.getLeverageBrackets(symbol),
@@ -1307,7 +1405,7 @@ export class BinanceExchange implements Exchange {
       sideMode: (pos.positionSide as any) || 'BOTH',
       qtyAbs: Math.abs(+pos.positionAmt),
       entryPrice: +pos.entryPrice,
-      leverage: +(pos.leverage || FALLBACK_POSITION_LEVERAGE),
+      leverage: this.positionLeverage(symbol, pos.leverage),
       isolatedMargin: pos.isolatedWallet
         ? Number(pos.isolatedWallet)
         : pos.positionInitialMargin
@@ -1315,6 +1413,21 @@ export class BinanceExchange implements Exchange {
           : undefined,
       unrealizedPnl: pos.unrealizedProfit !== undefined ? Number(pos.unrealizedProfit) : undefined,
     };
+  }
+
+  /**
+   * Account rows normally carry leverage. Otherwise use the symbol's cached
+   * leverage (known for every universe symbol after the pre-warm) and, last, the
+   * explicit `positionLeverageFallback` (protection.leverage) — never a silent constant.
+   */
+  private positionLeverage(symbol: string, reported: unknown): number {
+    const value = Number(reported);
+    if (Number.isFinite(value) && value > 0) return value;
+    const cached = this.leverageCache?.get(symbol)?.leverage;
+    if (cached) return cached;
+    const fallback = this.options?.positionLeverageFallback;
+    this.log.warn('binance_position_leverage_unknown', { symbol, fallback: fallback ?? null });
+    return fallback ?? NaN;
   }
 
   async readFreshActivePosition(symbol: string, sideHint: Side): Promise<PositionInfo | null> {
@@ -2314,19 +2427,16 @@ export class BinanceExchange implements Exchange {
     )
       return null;
     const observedAtMs = await this.getServerTime();
-    const [account, mode] = await Promise.all([
+    // Position mode, tiers and commission come from the metadata cache (pre-warmed);
+    // only the account snapshot is read per entry.
+    const [account, hedge] = await Promise.all([
       this.runIndependentRead(
         () => this.cli.futuresAccountInfo(),
         5,
         'micro_entry_account',
         'critical',
       ),
-      this.runIndependentRead(
-        () => this.cli.futuresPositionMode(),
-        30,
-        'micro_entry_position_mode',
-        'critical',
-      ),
+      this.isHedgeMode(),
     ]);
     const accountData = account as unknown as {
       canTrade?: unknown;
@@ -2350,7 +2460,7 @@ export class BinanceExchange implements Exchange {
     if (
       accountData.canTrade !== true ||
       accountData.multiAssetsMargin !== false ||
-      mode.dualSidePosition !== false ||
+      hedge !== false ||
       !Array.isArray(accountData.positions) ||
       !Array.isArray(accountData.assets) ||
       accountData.positions.some((p) => !Number.isFinite(num(p.positionAmt)))
@@ -2375,14 +2485,9 @@ export class BinanceExchange implements Exchange {
     const equity = Number.isFinite(marginBalance) ? marginBalance : num(asset[0].walletBalance);
     if (!Number.isFinite(equity) || equity <= 0) return null;
     const [tiers, info, takerFeeRate] = await Promise.all([
-      this.runIndependentRead(
-        () => this.cli.futuresLeverageBracket({ symbol, recvWindow: this.connection.recvWindowMs }),
-        1,
-        'micro_entry_tiers',
-        'normal',
-      ),
+      this.getLeverageBrackets(symbol),
       this.getExchangeInfoSnapshot(),
-      this.microCommissionRate(symbol),
+      this.cachedCommissionRate(symbol),
     ]);
     const rows = (
       tiers as unknown as { symbol: string; brackets: MicroBurstEntryRiskEvidence['brackets'] }[]

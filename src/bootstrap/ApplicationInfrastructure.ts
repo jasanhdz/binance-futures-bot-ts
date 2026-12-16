@@ -57,6 +57,9 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     telegram,
     exchange: new BinanceExchange(logger, binanceConnection(config, secrets), {
       clockSyncIntervalMs: config.execution.clock_sync_interval_ms,
+      metadataCacheTtlMs: config.execution.metadata_cache_ttl_ms,
+      positionLeverageFallback: config.protection.leverage,
+      prewarm: config.bot.mode === 'live',
     }),
     stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
