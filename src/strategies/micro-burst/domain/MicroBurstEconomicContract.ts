@@ -1,5 +1,5 @@
-import type { OrderBookDepthLevel } from '../../../app/ports/MarketData';
-import type { Side } from '../../../core/types';
+import type { OrderBookDepthLevel } from '../../../market-data/MarketData';
+import type { Side } from '../../../shared/types';
 
 export type EconomicDataQuality = 'ACTUAL' | 'ESTIMATED' | 'DERIVED';
 

@@ -1,4 +1,4 @@
-import { StrategyExecutionIntent } from '../../../core/strategy/StrategyExecution';
+import { StrategyExecutionIntent } from '../../StrategyExecution';
 import { MicroBurstApprovedEntry } from './MicroBurstTypes';
 import { isMicroBurstTradePolicy } from './MicroBurstTradePolicy';
 

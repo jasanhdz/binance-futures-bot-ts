@@ -2,19 +2,19 @@ import {
   EntryStrategy,
   freezeStrategyRuntimeContract,
   StrategyRuntimeContract,
-} from '../../../core/strategy/EntryStrategy';
-import { StrategyEvaluationResult } from '../../../core/strategy/StrategyDecision';
+} from '../../EntryStrategy';
+import { StrategyEvaluationResult } from '../../StrategyDecision';
 import {
   StrategyIdentity,
   StrategyMode,
   hasLiveAuthority,
-} from '../../../core/strategy/StrategyIdentity';
+} from '../../StrategyIdentity';
 import { MicroBurstConfig, MicroBurstContext, defaultMicroBurstConfig } from './MicroBurstTypes';
 import { evaluateMicroBurstReactionEntry } from './MicroBurstReactionEntryPolicy';
 import type { OrderBookSnapshot } from './MicroBurstTypes';
 import { captureMicroBurstReplay } from './MicroBurstExactReplay';
 import { validateMicroBurstInputFreshness } from './MicroBurstInputFreshness';
-import type { LocalCausalContextEvidence } from '../../../core/market-data/LocalCausalWatermark';
+import type { LocalCausalContextEvidence } from '../../../market-data/LocalCausalWatermark';
 
 export interface MicroBurstStrategyContext extends MicroBurstContext {
   config?: Partial<MicroBurstConfig>;

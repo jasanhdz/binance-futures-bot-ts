@@ -2,12 +2,12 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { Side } from '../../core/types';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { Side } from '../../shared/types';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import type {
   LocalCausalContextEvidence,
   LocalCausalStateWatermark,
-} from '../../core/market-data/LocalCausalWatermark';
+} from '../../market-data/LocalCausalWatermark';
 import { hashTree, verifyFrozenCollectorArtifact } from './MicroBurstCollectorFreeze';
 import {
   openVerifiedCaptureSession,

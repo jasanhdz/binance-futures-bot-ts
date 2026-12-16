@@ -1,6 +1,6 @@
-import type { MarketDataPort } from '../../../app/ports/MarketData';
-import { prepareClosedCandles } from '../../../core/market-data/CandleIntegrity';
-import type { Side } from '../../../core/types';
+import type { MarketDataPort } from '../../../market-data/MarketData';
+import { prepareClosedCandles } from '../../../market-data/CandleIntegrity';
+import type { Side } from '../../../shared/types';
 import { detectSupportResistance } from '../domain/MicroBurstSupportResistance';
 import type { MicroBurstConfig, MicroBurstExitContext } from '../domain/MicroBurstTypes';
 

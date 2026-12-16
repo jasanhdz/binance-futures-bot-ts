@@ -4,8 +4,8 @@ import { createGunzip } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Candle, Side } from '../../core/types';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { Candle, Side } from '../../shared/types';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import type { MicroBurstExactReplay } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 import { decodeValidatedPatternReplay } from './MicroBurstPatternComparison';
 import { RESEARCH_ROOT } from './MicroBurstPatternEvaluator';
@@ -350,9 +350,9 @@ export async function investigateMicroBurstInputs(
       );
     }
   const paths = [
-    'src/infra/adapters/BinanceAdapter.ts',
-    'src/core/market-data/CandleIntegrity.ts',
-    'src/core/market-data/MarketDataCandleProvider.ts',
+    'src/exchange/BinanceAdapter.ts',
+    'src/market-data/CandleIntegrity.ts',
+    'src/market-data/MarketDataCandleProvider.ts',
     'src/strategies/micro-burst/domain/BtcMicroContextProvider.ts',
     'src/strategies/micro-burst/domain/MicroBurstContextBuilder.ts',
     'src/strategies/micro-burst/application/MicroBurstEvaluator.ts',

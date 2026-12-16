@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createGunzip } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import type { MicroBurstExactReplay } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 
 interface Bucket {

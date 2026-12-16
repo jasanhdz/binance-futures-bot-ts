@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import { auditCaptureReadiness, classifyReadiness } from './MicroBurstCaptureReadinessAudit';
 import { MicroBurstEpisodeCapture } from './MicroBurstEpisodeCapture';
 

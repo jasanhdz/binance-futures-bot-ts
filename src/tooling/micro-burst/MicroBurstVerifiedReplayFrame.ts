@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import type {
   MicroBurstConfig,
   MicroBurstExitContext,

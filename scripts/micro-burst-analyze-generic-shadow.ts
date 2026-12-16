@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
-import { FileShadowTradeJournal } from '../src/core/shadow/ShadowTradeJournal';
-import { analyzeShadow } from '../src/core/shadow/ShadowTradeAnalyzer';
-import { classifyEvidence } from '../src/core/strategy/EvidenceEligibility';
+import { FileShadowTradeJournal } from '../src/execution/shadow/ShadowTradeJournal';
+import { analyzeShadow } from '../src/execution/shadow/ShadowTradeAnalyzer';
+import { classifyEvidence } from '../src/strategies/EvidenceEligibility';
 
 const strategyId = argument('--strategy') ?? 'MICRO_BURST';
 const symbol = argument('--symbol');

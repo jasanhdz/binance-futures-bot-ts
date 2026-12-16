@@ -7,7 +7,7 @@ import {
   replayMicroBurstExact,
   type MicroBurstExactReplay,
 } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 

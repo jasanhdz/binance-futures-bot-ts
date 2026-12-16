@@ -1,4 +1,4 @@
-import { Candle } from '../../../core/types';
+import { Candle } from '../../../shared/types';
 import { MicroRegime } from './MicroBurstTypes';
 
 function averageTrueRange(candles: Candle[], period: number): number {

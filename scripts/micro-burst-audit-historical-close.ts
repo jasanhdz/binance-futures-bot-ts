@@ -1,4 +1,4 @@
-import { BinanceExchange } from '../src/infra/adapters/BinanceAdapter';
+import { BinanceExchange } from '../src/exchange/BinanceAdapter';
 import {
   reconcileMicroBurstEconomics,
   validMicroBurstEconomicIdentity,

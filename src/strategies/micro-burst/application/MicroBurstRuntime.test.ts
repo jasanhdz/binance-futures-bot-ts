@@ -7,12 +7,12 @@ import {
   MicroBurstRuntimeDeps,
 } from './MicroBurstRuntime';
 import type { MicroBurstRuntimeConfig } from './MicroBurstRuntimeTypes';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
+import { StrategyRouter } from '../../StrategyRouter';
 import { MicroBurstStrategyContext, MicroBurstStrategy } from '../domain/MicroBurstStrategy';
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
-import { Exchange } from '../../../app/ports/Exchange';
-import { ShadowJournal } from '../../../core/shadow/ShadowTradeJournal';
-import { ShadowPosition, ShadowTradeEvent } from '../../../core/shadow/ShadowTradingTypes';
+import { Exchange } from '../../../exchange/Exchange';
+import { ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
+import { ShadowPosition, ShadowTradeEvent } from '../../../execution/shadow/ShadowTradingTypes';
 
 const temporaryJournals: string[] = [];
 class MicroBurstRuntime extends ProductionMicroBurstRuntime {

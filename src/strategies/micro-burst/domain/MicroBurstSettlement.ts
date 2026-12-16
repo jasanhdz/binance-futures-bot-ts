@@ -1,4 +1,4 @@
-import { isMicroBurstPolicy } from '../../../core/strategy/MicroBurstLegacy';
+import { isMicroBurstPolicy } from '../../MicroBurstLegacy';
 export interface MicroBurstSettlementIdentity {
   tradeId: string;
   episodeId: string;

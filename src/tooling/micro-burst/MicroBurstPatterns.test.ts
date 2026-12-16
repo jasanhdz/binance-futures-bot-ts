@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Candle, Side } from '../../core/types';
+import type { Candle, Side } from '../../shared/types';
 import {
   makeLevel,
   makeMicroBurstContext,
@@ -18,7 +18,7 @@ import {
   decodeValidatedPatternReplay,
   historicalDecisionAgrees,
 } from './MicroBurstPatternComparison';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 
 const start = now - 180_000;
 const config = defaultMicroBurstConfig();

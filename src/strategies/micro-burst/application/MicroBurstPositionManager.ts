@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { isMicroBurstPolicy } from '../../../core/strategy/MicroBurstLegacy';
-import { PositionManagementResult } from '../../../core/strategy/StrategyDecision';
-import { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
+import { isMicroBurstPolicy } from '../../MicroBurstLegacy';
+import { PositionManagementResult } from '../../StrategyDecision';
+import { StrategyIdentity } from '../../StrategyIdentity';
 import {
   StrategyPositionLifecycleCore,
   StrategyPositionLifecycleContext,
-} from '../../../app/position/StrategyPositionLifecycleCore';
-import { StrategyPositionManager } from '../../../core/strategy/PositionManagerRouter';
+} from '../../../positions/StrategyPositionLifecycleCore';
+import { StrategyPositionManager } from '../../PositionManagerRouter';
 import {
   MicroBurstConfig,
   MicroBurstExitContext,

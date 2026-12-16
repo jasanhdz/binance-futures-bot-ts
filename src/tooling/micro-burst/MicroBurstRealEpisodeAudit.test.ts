@@ -3,7 +3,7 @@ import { compareOriginalDecision } from './MicroBurstRealEpisodeAudit';
 import { makeMicroBurstContext } from '../../strategies/micro-burst/domain/MicroBurst.test-support';
 import { defaultMicroBurstConfig } from '../../strategies/micro-burst/domain/MicroBurstTypes';
 import { captureMicroBurstReplay } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 
 it('compares original inputs without treating the historical commit tag as code proof', () => {
   const context = makeMicroBurstContext();

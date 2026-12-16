@@ -7,7 +7,7 @@ import { parseBotConfig } from '../config/loadConfig';
 import type { BotConfig } from '../config/schema';
 import { secretsFromEnv, type Secrets } from '../config/secrets';
 import type { BinanceConnection } from '../config/views';
-import { TradingSettings } from '../app/config/TradingSettings';
+import { TradingSettings } from '../config/TradingSettings';
 
 type DeepPartial<T> = T extends readonly (infer U)[]
   ? readonly U[]

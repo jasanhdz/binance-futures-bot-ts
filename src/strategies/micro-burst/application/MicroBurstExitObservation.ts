@@ -1,4 +1,4 @@
-import type { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
+import type { StrategyIdentity } from '../../StrategyIdentity';
 import type { MicroBurstExitContext, MicroBurstExitDecision } from '../domain/MicroBurstTypes';
 
 export interface MicroBurstExitObservationRecord {

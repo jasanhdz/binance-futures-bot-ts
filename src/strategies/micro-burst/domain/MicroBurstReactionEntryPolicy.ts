@@ -1,4 +1,4 @@
-import type { Side } from '../../../core/types';
+import type { Side } from '../../../shared/types';
 import { isMicroInputFresh } from './MicroBurstInputFreshness';
 import { hasBtcConflict } from './MicroBurstBtcContext';
 import { evaluateMicroBurstStructuralEntry } from './MicroBurstEntryPolicy';

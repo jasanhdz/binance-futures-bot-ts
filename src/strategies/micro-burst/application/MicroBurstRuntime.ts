@@ -1,13 +1,13 @@
-import { Logger } from '../../../app/ports/Logger';
-import { MarketDataPort } from '../../../app/ports/MarketData';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
+import { Logger } from '../../../observability/Logger';
+import { MarketDataPort } from '../../../market-data/MarketData';
+import { StrategyRouter } from '../../StrategyRouter';
 import {
   SynchronizedOrderBook,
   SynchronizedOrderBookDeps,
-} from '../../../core/market-data/SynchronizedOrderBook';
+} from '../../../market-data/SynchronizedOrderBook';
 import { BtcMicroContextProvider, BtcMicroContextDeps } from '../domain/BtcMicroContextProvider';
-import { RollingAggTradeBuffer } from '../../../core/market-data/RollingAggTradeBuffer';
-import type { AggTradeContinuityDiagnostics } from '../../../core/market-data/RollingAggTradeBuffer';
+import { RollingAggTradeBuffer } from '../../../market-data/RollingAggTradeBuffer';
+import type { AggTradeContinuityDiagnostics } from '../../../market-data/RollingAggTradeBuffer';
 import {
   MicroBurstReferencePriceProvider,
   MicroBurstReferencePriceDeps,
@@ -23,38 +23,38 @@ import type { MicroBurstShadowEvaluationResult } from './MicroBurstShadowEvaluat
 import type {
   AggTradeEvent,
   OrderBookState as SynchronizedOrderBookState,
-} from '../../../app/ports/MarketData';
+} from '../../../market-data/MarketData';
 import { MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { MicroBurstContextBuilderDeps } from '../domain/MicroBurstContextBuilder';
 import { MicroBurstSignalJournal } from '../research/MicroBurstSignalJournal';
 import { ShadowSignalSnapshot } from '../research/MicroBurstOutcomeTypes';
 import { freezeSignalSnapshot } from '../research/MicroBurstOutcomeEngine';
 import { assessMicroBurstReadiness, MicroBurstReadinessResult } from './MicroBurstReadiness';
-import { GapKind, MarketDataFeed } from '../../../core/market-data/NormalizedMarketEvents';
+import { GapKind, MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
 import {
   defaultMicroBurstConfig,
   MicroBurstConfig,
   MicroBurstExitMarketEvidence,
 } from '../domain/MicroBurstTypes';
 import { analyzeBookPressure } from '../domain/MicroBurstBookPressureAnalyzer';
-import { FileShadowTradeJournal, ShadowJournal } from '../../../core/shadow/ShadowTradeJournal';
-import { ShadowTradingEngine } from '../../../core/shadow/ShadowTradingEngine';
-import { ShadowMarketQuote, ShadowPosition } from '../../../core/shadow/ShadowTradingTypes';
+import { FileShadowTradeJournal, ShadowJournal } from '../../../execution/shadow/ShadowTradeJournal';
+import { ShadowTradingEngine } from '../../../execution/shadow/ShadowTradingEngine';
+import { ShadowMarketQuote, ShadowPosition } from '../../../execution/shadow/ShadowTradingTypes';
 import { MicroBurstShadowPolicyAdapter } from '../domain/MicroBurstShadowPolicyAdapter';
 import { DEFAULT_COST_SCENARIOS } from '../research/MicroBurstOutcomeTypes';
-import { OrderBookDataPlane } from '../../../core/market-data/OrderBookDataPlane';
-import type { OrderBookLease } from '../../../core/market-data/OrderBookDataPlane';
-import { AggTradeDataPlane } from '../../../core/market-data/AggTradeDataPlane';
-import type { AggTradeLease } from '../../../core/market-data/AggTradeDataPlane';
-import { ComposedBenchmarkMarketDataPort } from '../../../core/market-data/BenchmarkMarketData';
-import { MarketDataCandleProvider } from '../../../core/market-data/MarketDataCandleProvider';
+import { OrderBookDataPlane } from '../../../market-data/OrderBookDataPlane';
+import type { OrderBookLease } from '../../../market-data/OrderBookDataPlane';
+import { AggTradeDataPlane } from '../../../market-data/AggTradeDataPlane';
+import type { AggTradeLease } from '../../../market-data/AggTradeDataPlane';
+import { ComposedBenchmarkMarketDataPort } from '../../../market-data/BenchmarkMarketData';
+import { MarketDataCandleProvider } from '../../../market-data/MarketDataCandleProvider';
 import type {
   DecisionEvidenceSink,
   MarketSnapshotEvidenceSink,
-} from '../../../core/blackbox/StrategyDecisionBlackBox';
+} from '../../../observability/StrategyDecisionBlackBox';
 import { createMicroBurstBlackBoxObservation } from './MicroBurstBlackBoxObservation';
 import { validateMicroBurstEntryMarket } from '../domain/MicroBurstEntryMarketGuard';
-import type { StrategyExecutionIntent } from '../../../core/strategy/StrategyExecution';
+import type { StrategyExecutionIntent } from '../../StrategyExecution';
 
 const DEFAULT_EVALUATION_INTERVAL_MS = 5000;
 const HEALTH_REPORT_INTERVAL_MS = 60_000;

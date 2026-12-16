@@ -5,7 +5,7 @@ import type { PullbackTrade } from './MicroBurstPullbackCandidate';
 import type {
   LocalCausalEventStamp,
   LocalCausalStateWatermark,
-} from '../../core/market-data/LocalCausalWatermark';
+} from '../../market-data/LocalCausalWatermark';
 
 export interface ArchiveSegment {
   filePath: string;

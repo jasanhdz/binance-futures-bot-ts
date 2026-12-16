@@ -4,7 +4,7 @@ import {
   OrderBookDepthLevel,
   OrderBookSnapshot,
 } from './MicroBurstTypes';
-import type { TemporalOrderBookObservation as TemporalBookSnapshot } from '../../../app/ports/MarketData';
+import type { TemporalOrderBookObservation as TemporalBookSnapshot } from '../../../market-data/MarketData';
 import { priceDistanceToBps } from './MicroBurstUnits';
 
 interface BookPressureOptions {

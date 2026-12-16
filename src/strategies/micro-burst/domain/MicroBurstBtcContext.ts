@@ -1,4 +1,4 @@
-import { Side } from '../../../core/types';
+import { Side } from '../../../shared/types';
 import { BtcContext } from './MicroBurstTypes';
 import { decimalReturnToBps } from './MicroBurstUnits';
 

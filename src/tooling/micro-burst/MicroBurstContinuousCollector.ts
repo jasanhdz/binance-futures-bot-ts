@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { load } from 'js-yaml';
-import { createReadOnlyBinanceMarketData } from '../../infra/adapters/ReadOnlyBinanceMarketData';
+import { createReadOnlyBinanceMarketData } from '../../exchange/ReadOnlyBinanceMarketData';
 import {
   MicroBurstRuntime,
   type MicroBurstRuntimeDeps,
@@ -27,7 +27,7 @@ import {
   ORDER_BOOK_FEATURE_DEPTH,
   ORDER_BOOK_SNAPSHOT_DEPTH,
   type MarketDataPort,
-} from '../../app/ports/MarketData';
+} from '../../market-data/MarketData';
 import { MicroBurstEpisodeCapture } from './MicroBurstEpisodeCapture';
 import { reconcileMicroBurstCaptureCounters } from './MicroBurstCaptureCounters';
 import { writeCaptureSessionManifest } from './MicroBurstCaptureSession';
@@ -37,12 +37,12 @@ import {
   type MicroBurstStrategyContext,
 } from '../../strategies/micro-burst/domain/MicroBurstStrategy';
 import { createMicroBurstIdentity } from '../../strategies/micro-burst/domain/MicroBurstIdentity';
-import { StrategyRouter } from '../../core/strategy/StrategyRouter';
-import { JsonlDecisionEvidenceSink } from '../../infra/logging/JsonlDecisionEvidenceSink';
-import { JsonlMarketSnapshotSink } from '../../infra/logging/JsonlMarketSnapshotSink';
-import type { ShadowJournal } from '../../core/shadow/ShadowTradeJournal';
-import { RotatingJsonlWriter } from '../../infra/logging/RotatingJsonlWriter';
-import type { Logger } from '../../app/ports/Logger';
+import { StrategyRouter } from '../../strategies/StrategyRouter';
+import { JsonlDecisionEvidenceSink } from '../../observability/JsonlDecisionEvidenceSink';
+import { JsonlMarketSnapshotSink } from '../../observability/JsonlMarketSnapshotSink';
+import type { ShadowJournal } from '../../execution/shadow/ShadowTradeJournal';
+import { RotatingJsonlWriter } from '../../observability/RotatingJsonlWriter';
+import type { Logger } from '../../observability/Logger';
 import type { VerifiedFrozenCollectorArtifact } from './MicroBurstCollectorFreeze';
 import { MICRO_EVIDENCE_LIMITS } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 

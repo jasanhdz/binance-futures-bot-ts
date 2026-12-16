@@ -1,7 +1,7 @@
-import { Side } from '../../../core/types';
-import { Logger } from '../../../app/ports/Logger';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
-import { StrategyDecisionEnvelope } from '../../../core/strategy/StrategyDecision';
+import { Side } from '../../../shared/types';
+import { Logger } from '../../../observability/Logger';
+import { StrategyRouter } from '../../StrategyRouter';
+import { StrategyDecisionEnvelope } from '../../StrategyDecision';
 import { MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import {
   buildMicroBurstContext,
@@ -15,7 +15,7 @@ import {
 } from './MicroBurstShadowEvaluationTypes';
 import { priceDistanceToBps } from '../domain/MicroBurstUnits';
 import { MICRO_BURST_VERSION } from '../domain/MicroBurstIdentity';
-import type { LocalCausalContextEvidence } from '../../../core/market-data/LocalCausalWatermark';
+import type { LocalCausalContextEvidence } from '../../../market-data/LocalCausalWatermark';
 
 interface Clock {
   now(): number;

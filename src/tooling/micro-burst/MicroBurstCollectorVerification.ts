@@ -13,7 +13,7 @@ import Database from 'better-sqlite3';
 import { hashTree } from './MicroBurstCollectorFreeze';
 import { scanStableJsonl, canonicalEvidence } from './MicroBurstInputForensics';
 import { readVerifiedSegments, causalExecutionBook } from './MicroBurstCausalArchive';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import type { MicroBurstExactReplay } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 
 export async function verifyCollector(root: string): Promise<Record<string, unknown>> {

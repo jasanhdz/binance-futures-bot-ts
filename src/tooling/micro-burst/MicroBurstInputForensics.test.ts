@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
-import type { Candle } from '../../core/types';
+import type { Candle } from '../../shared/types';
 import {
   makeMicroBurstContext,
   TEST_SNAPSHOT_AT_MS as now,
@@ -18,7 +18,7 @@ import {
 } from './MicroBurstInputForensics';
 import { summarizePatternCohorts } from './MicroBurstPatternCohorts';
 import { BtcMicroContextProvider } from '../../strategies/micro-burst/domain/BtcMicroContextProvider';
-import { MarketDataCandleProvider } from '../../core/market-data/MarketDataCandleProvider';
+import { MarketDataCandleProvider } from '../../market-data/MarketDataCandleProvider';
 
 describe('offline input forensics', () => {
   const candle: Candle = {

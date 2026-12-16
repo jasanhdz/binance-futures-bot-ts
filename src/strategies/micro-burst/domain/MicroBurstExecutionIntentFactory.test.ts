@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SharedStrategyExecutionService } from '../../../app/execution/SharedStrategyExecutionService';
-import { Exchange } from '../../../app/ports/Exchange';
+import { SharedStrategyExecutionService } from '../../../execution/SharedStrategyExecutionService';
+import { Exchange } from '../../../exchange/Exchange';
 import { createMicroBurstExecutionIntent } from './MicroBurstExecutionIntentFactory';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
 import { MicroBurstApprovedEntry } from './MicroBurstTypes';

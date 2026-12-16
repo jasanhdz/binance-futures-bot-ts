@@ -7,9 +7,9 @@ import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MicroBurstStorage } from './MicroBurstStorage';
-import { eventAgeMs, ServerOffsetEstimator } from '../../../core/market-data/MarketDataClocks';
-import { parseAggTrade, parseDepth } from '../../../core/market-data/NormalizedMarketEvents';
-import { DepthStreamGapDetector } from '../../../core/market-data/DepthStreamGapDetector';
+import { eventAgeMs, ServerOffsetEstimator } from '../../../market-data/MarketDataClocks';
+import { parseAggTrade, parseDepth } from '../../../market-data/NormalizedMarketEvents';
+import { DepthStreamGapDetector } from '../../../market-data/DepthStreamGapDetector';
 
 const temporaryDirectories: string[] = [];
 

@@ -12,7 +12,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { createGunzip } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import Database from 'better-sqlite3';
-import type { LocalCausalStateWatermark } from '../../core/market-data/LocalCausalWatermark';
+import type { LocalCausalStateWatermark } from '../../market-data/LocalCausalWatermark';
 import {
   hashTree,
   isVerifiedFrozenCollectorArtifact,
@@ -45,7 +45,7 @@ import {
 import {
   assertStrategyDecisionEvidenceV2,
   type StrategyDecisionEvidenceV2,
-} from '../../core/blackbox/StrategyDecisionBlackBox';
+} from '../../observability/StrategyDecisionBlackBox';
 
 export interface CaptureSessionSegment extends Omit<ArchiveSegment, 'filePath'> {
   readonly relativePath: string;

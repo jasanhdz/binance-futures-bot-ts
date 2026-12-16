@@ -3,7 +3,7 @@
 // All computations receive injected clock or explicit timestamps.
 // ───────────────────────────────────────────────────────────
 
-import { Side } from '../../../core/types';
+import { Side } from '../../../shared/types';
 import { calculateSignedReturnBps } from '../domain/MicroBurstEconomicContract';
 import {
   ShadowSignalSnapshot,

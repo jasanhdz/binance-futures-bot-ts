@@ -1,4 +1,4 @@
-import type { MarketDataFeed } from '../../../core/market-data/NormalizedMarketEvents';
+import type { MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
 
 export const MICRO_BURST_FEED_DEPENDENCIES: Readonly<Record<string, readonly MarketDataFeed[]>> =
   Object.freeze({

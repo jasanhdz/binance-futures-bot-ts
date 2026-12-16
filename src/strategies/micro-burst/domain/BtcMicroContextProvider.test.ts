@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BtcMicroContextProvider } from './BtcMicroContextProvider';
-import type { Candle } from '../../../core/types';
-import { MarketDataCandleProvider } from '../../../core/market-data/MarketDataCandleProvider';
+import type { Candle } from '../../../shared/types';
+import { MarketDataCandleProvider } from '../../../market-data/MarketDataCandleProvider';
 
 const NOW_MS = 1_700_000_000_000;
 

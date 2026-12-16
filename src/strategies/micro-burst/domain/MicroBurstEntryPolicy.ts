@@ -1,4 +1,4 @@
-import { Side } from '../../../core/types';
+import { Side } from '../../../shared/types';
 import { MicroBurstConfig, MicroBurstContext, MicroBurstEntryDecision } from './MicroBurstTypes';
 import { selectLeverageTier } from './MicroBurstLeveragePolicy';
 import { bpsToDecimalReturn, priceDistanceToBps } from './MicroBurstUnits';

@@ -1,12 +1,12 @@
-import { createApplicationInfrastructure } from './app/bootstrap/ApplicationInfrastructure';
-import type { AppContext } from './app/bootstrap/AppContext';
-import { formatStartupBanner, startupBannerFields } from './app/bootstrap/StartupBanner';
+import { createApplicationInfrastructure } from './bootstrap/ApplicationInfrastructure';
+import type { AppContext } from './bootstrap/AppContext';
+import { formatStartupBanner, startupBannerFields } from './bootstrap/StartupBanner';
 import { readBuildInfo } from './config/buildInfo';
 import { ConfigError, loadConfig, readFlag, resolveConfigPath } from './config/loadConfig';
 import { loadSecrets } from './config/secrets';
-import { createCommandListener } from './app/bootstrap/CommandComposition';
-import { composeStrategyRuntime } from './app/bootstrap/StrategyComposition';
-import { MarketDataDiagnosticsServer } from './app/diagnostics/MarketDataDiagnosticsServer';
+import { createCommandListener } from './bootstrap/CommandComposition';
+import { composeStrategyRuntime } from './bootstrap/StrategyComposition';
+import { MarketDataDiagnosticsServer } from './observability/MarketDataDiagnosticsServer';
 
 export async function cleanupFailedStartup(input: {
   commands?: { stop(): void } | null;

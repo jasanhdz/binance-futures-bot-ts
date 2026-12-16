@@ -2,8 +2,8 @@ import {
   calculateMarginBudgetSizing,
   type MarginBudgetSizingResult,
   type QuantityFilters,
-} from '../../../core/risk/SizingEngine';
-import type { StrategyExecutionIntent } from '../../../core/strategy/StrategyExecution';
+} from '../../../risk/SizingEngine';
+import type { StrategyExecutionIntent } from '../../StrategyExecution';
 import { validateMicroBurstEntryMarket } from './MicroBurstEntryMarketGuard';
 import type { MicroBurstConfig, OrderBookSnapshot } from './MicroBurstTypes';
 

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-The trading runtime starts in `src/main.ts`, which wires configuration and kicks off scheduling. Core services live under `src/app/`, while domain models such as orders, indicators, and positions reside in `src/core/`. Exchange and persistence adapters are in `src/infra/`, and signal generation code is split between `src/scanner/` and `src/strategies/`. Aegis CLI entry points live in `scripts/aegis/`, with their supporting modules under `src/tooling/`. Datasets go to `data/`, training artifacts to `train/`, documentation to `docs/`, and runtime logs to `logs/`.
+The trading runtime starts in `src/main.ts` (argument parsing, config load, signals) and is wired in `src/bootstrap/` (composition root, no logic). Each top-level folder under `src/` owns one responsibility: `config/` (YAML schema/loader/secrets), `runtime/` (bot lifecycle and supervision loop), `strategies/` (strategy contracts; `micro-burst/` with pure `domain/` and `application/` adapters), `risk/` (admission and position sizing), `execution/` (order execution and durable entry/stop/close journals), `positions/` (supervision, protection, recovery, settlement), `market-data/` (websocket hub, order books, trades, candles), `exchange/` (Binance REST adapter and the Exchange port), `persistence/` (state stores, ledgers, trade history), `notifications/` (Telegram), `observability/` (logging, telemetry, black box, diagnostics server), `shared/` (cross-cutting types and utilities), `testing/` (test helpers) and `tooling/` (research CLIs). Datasets go to `data/`, documentation to `docs/`, and runtime logs to `logs/`.
 
 ## Build, Test, and Development Commands
 

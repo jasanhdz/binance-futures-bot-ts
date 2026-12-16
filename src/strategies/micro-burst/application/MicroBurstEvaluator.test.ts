@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MicroBurstEvaluator } from './MicroBurstEvaluator';
 import { MicroBurstDuplicateSignalGuard } from '../domain/MicroBurstDuplicateSignalGuard';
-import type { MicroBurstRuntimeConfig } from '../application/MicroBurstRuntimeTypes';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
+import type { MicroBurstRuntimeConfig } from './MicroBurstRuntimeTypes';
+import { StrategyRouter } from '../../StrategyRouter';
 import { MicroBurstStrategy, MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
 

@@ -11,7 +11,7 @@ import {
   computeHorizonOutcome,
   OUTCOME_HORIZONS_MS,
 } from '../../strategies/micro-burst/research/MicroBurstOutcomeEngine';
-import { classifyEvidence, summarizeEvidence } from '../../core/strategy/EvidenceEligibility';
+import { classifyEvidence, summarizeEvidence } from '../../strategies/EvidenceEligibility';
 
 export interface MicroBurstProspectiveAnalysisInput {
   signals: readonly Record<string, unknown>[];

@@ -1,4 +1,4 @@
-import { Logger } from '../../../app/ports/Logger';
+import { Logger } from '../../../observability/Logger';
 
 export type ReferencePriceSource = 'MARK_PRICE' | 'MIDPOINT' | 'BEST_BID_ASK';
 

@@ -11,7 +11,7 @@
  * Separation: ENTRY PLANE ≠ OUTCOME PLANE.
  */
 
-import { Logger } from '../../../app/ports/Logger';
+import { Logger } from '../../../observability/Logger';
 import {
   ShadowSignalSnapshot,
   PendingOutcome,

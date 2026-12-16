@@ -1,6 +1,6 @@
-import { isMicroBurstStrategy, isMicroBurstPolicy } from '../../../core/strategy/MicroBurstLegacy';
+import { isMicroBurstStrategy, isMicroBurstPolicy } from '../../MicroBurstLegacy';
 import { createHash } from 'node:crypto';
-import type { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
+import type { StrategyIdentity } from '../../StrategyIdentity';
 import {
   defaultMicroBurstConfig,
   validMicroBurstContextualConfig,

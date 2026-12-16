@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ShadowTradingEngine } from '../../../core/shadow/ShadowTradingEngine';
+import { ShadowTradingEngine } from '../../../execution/shadow/ShadowTradingEngine';
 import {
   ShadowCostScenario,
   ShadowMarketQuote,
   ShadowPosition,
-} from '../../../core/shadow/ShadowTradingTypes';
+} from '../../../execution/shadow/ShadowTradingTypes';
 import {
   MicroBurstPaperPosition,
   MicroBurstPaperTrading,

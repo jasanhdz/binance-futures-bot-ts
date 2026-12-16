@@ -1,4 +1,4 @@
-import type { StrategyExecutionIntent } from '../../../core/strategy/StrategyExecution';
+import type { StrategyExecutionIntent } from '../../StrategyExecution';
 import type { MicroBurstConfig, OrderBookSnapshot } from './MicroBurstTypes';
 import { priceDistanceToBps } from './MicroBurstUnits';
 import { validateMicroBurstInputFreshness } from './MicroBurstInputFreshness';

@@ -10,7 +10,7 @@ import {
   decodeValidatedPatternReplay,
   historicalDecisionAgrees,
 } from './MicroBurstPatternComparison';
-import type { StrategyDecisionEvidenceV2 } from '../../core/blackbox/StrategyDecisionBlackBox';
+import type { StrategyDecisionEvidenceV2 } from '../../observability/StrategyDecisionBlackBox';
 import { PULLBACK_EXPERIMENT_V1 } from './MicroBurstReplayEvidenceContract';
 import { createHash } from 'node:crypto';
 

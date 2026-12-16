@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   assertStrategyDecisionEvidenceV2,
   type StrategyDecisionEvidenceV2,
-} from '../../core/blackbox/StrategyDecisionBlackBox';
+} from '../../observability/StrategyDecisionBlackBox';
 import {
   replayMicroBurstExact,
   type MicroBurstExactReplay,
@@ -136,9 +136,9 @@ export function compareMicroBurstPatterns(inputPath: string): Record<string, unk
       'MicroBurstExactReplay',
     ].map((name) => `src/strategies/micro-burst/domain/${name}.ts`);
     dependencies.push(
-      'src/core/strategy/StrategyIdentity.ts',
-      'src/core/types.ts',
-      'src/core/blackbox/BoundedObservationQueue.ts',
+      'src/strategies/StrategyIdentity.ts',
+      'src/shared/types.ts',
+      'src/observability/BoundedObservationQueue.ts',
     );
     const dependencyDiff = git(['diff', commit, '--', ...dependencies]);
     if (dependencyDiff.trim()) throw new Error('PATTERN_HISTORICAL_DEPENDENCY_DIFF');

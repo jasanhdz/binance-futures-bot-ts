@@ -4,9 +4,9 @@
  * No credentials, account APIs, order APIs, or exchange mutations.
  */
 
-import { BinanceExchange } from '../src/infra/adapters/BinanceAdapter';
-import { Logger } from '../src/app/ports/Logger';
-import { createReadOnlyAuditedExchange } from '../src/infra/adapters/ReadOnlyAuditedExchange';
+import { BinanceExchange } from '../src/exchange/BinanceAdapter';
+import { Logger } from '../src/observability/Logger';
+import { createReadOnlyAuditedExchange } from '../src/exchange/ReadOnlyAuditedExchange';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

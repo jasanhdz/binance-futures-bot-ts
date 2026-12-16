@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { MicroBurstSignalJournal } from '../research/MicroBurstSignalJournal';
+import { MicroBurstSignalJournal } from './MicroBurstSignalJournal';
 import type { MicroBurstShadowEvaluationResult } from '../application/MicroBurstShadowEvaluationTypes';
 
 const TEST_JOURNAL_DIR = fs.mkdtempSync(path.join(tmpdir(), 'micro-signal-journal-'));

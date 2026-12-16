@@ -2,7 +2,7 @@ import type { MicroBurstStrategyContext } from './MicroBurstStrategy';
 import type { MicroBurstConfig } from './MicroBurstTypes';
 import { defaultMicroBurstConfig } from './MicroBurstTypes';
 import { evaluateMicroBurstReactionEntry } from './MicroBurstReactionEntryPolicy';
-import { copyObservation } from '../../../core/blackbox/BoundedObservationQueue';
+import { copyObservation } from '../../../observability/BoundedObservationQueue';
 
 export const MICRO_EXACT_REPLAY_SCHEMA = 'MICRO_EXACT_INPUT' as const;
 export const MICRO_EVALUATOR_REVISION = 'micro-reaction-at-use-freshness-2' as const;

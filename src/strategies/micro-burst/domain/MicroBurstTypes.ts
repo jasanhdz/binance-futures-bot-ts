@@ -1,8 +1,8 @@
-import { Candle, Side } from '../../../core/types';
-import type { LocalCausalStateWatermark } from '../../../core/market-data/LocalCausalWatermark';
-import { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
-export type { OrderBookDepthLevel } from '../../../app/ports/MarketData';
-import type { OrderBookDepthLevel } from '../../../app/ports/MarketData';
+import { Candle, Side } from '../../../shared/types';
+import type { LocalCausalStateWatermark } from '../../../market-data/LocalCausalWatermark';
+import { StrategyIdentity } from '../../StrategyIdentity';
+export type { OrderBookDepthLevel } from '../../../market-data/MarketData';
+import type { OrderBookDepthLevel } from '../../../market-data/MarketData';
 
 // ── Unit convention ──────────────────────────────────────────
 // price returns: decimal  (0.001 = 0.1% = 10 bps)
@@ -115,7 +115,7 @@ export interface OrderBookSnapshot {
   status: BookDataStatus;
   lastUpdateId?: number;
   /** Causal observations strictly preceding this snapshot, supplied by the synchronized book. */
-  temporalHistory?: import('../../../app/ports/MarketData').TemporalOrderBookObservation[];
+  temporalHistory?: import('../../../market-data/MarketData').TemporalOrderBookObservation[];
   localCausality?: LocalCausalStateWatermark | null;
 }
 
@@ -128,7 +128,7 @@ export interface MicroBurstDecisionPrice {
 // ── BTC ──────────────────────────────────────────────────────
 
 export interface BtcContext {
-  candleProvenance?: import('../../../core/market-data/CandleProvenance').CandleReadProvenance;
+  candleProvenance?: import('../../../market-data/CandleProvenance').CandleReadProvenance;
   /** Decimal price return: 0.001 = 0.1% = 10 bps. */
   ret1m: number;
   ret3m: number;

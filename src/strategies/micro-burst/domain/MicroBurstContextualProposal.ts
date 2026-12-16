@@ -11,7 +11,7 @@ import {
   type MicroBurstLossBudgetInput,
   type MicroBurstMarginFractionInput,
 } from './MicroBurstLossBudgetSizing';
-import type { MarginBudgetSizingResult } from '../../../core/risk/SizingEngine';
+import type { MarginBudgetSizingResult } from '../../../risk/SizingEngine';
 
 /** Research composition requires account/risk evidence as input; it cannot obtain or mutate it. */
 export function evaluateMicroBurstContextualProposal(input: {

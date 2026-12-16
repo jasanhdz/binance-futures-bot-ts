@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { createReadOnlyBinanceMarketData } from '../../infra/adapters/ReadOnlyBinanceMarketData';
-import type { Logger } from '../../app/ports/Logger';
-import type { MarketDataPort } from '../../app/ports/MarketData';
+import { createReadOnlyBinanceMarketData } from '../../exchange/ReadOnlyBinanceMarketData';
+import type { Logger } from '../../observability/Logger';
+import type { MarketDataPort } from '../../market-data/MarketData';
 import type { MicroBurstRuntimeConfig } from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 import {
   buildEffectiveCaptureConfiguration,

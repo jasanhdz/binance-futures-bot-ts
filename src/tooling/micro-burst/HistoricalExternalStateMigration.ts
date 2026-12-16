@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BotState } from '../../core/types';
+import type { BotState } from '../../shared/types';
 
 export const HISTORICAL_EXTERNAL_SYMBOLS = [
   'SOLUSDT',

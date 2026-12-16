@@ -4,7 +4,7 @@
 //   bps:           10 = 0.1%
 // ───────────────────────────────────────────────────────────
 
-import { Side } from '../../../core/types';
+import { Side } from '../../../shared/types';
 
 // ── Shadow Signal Snapshot ─────────────────────────────────
 

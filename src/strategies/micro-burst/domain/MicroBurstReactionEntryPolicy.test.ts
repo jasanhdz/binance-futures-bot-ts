@@ -5,7 +5,7 @@ import { evaluateMicroBurstContextualProposal } from './MicroBurstContextualProp
 import { MicroBurstDuplicateSignalGuard } from './MicroBurstDuplicateSignalGuard';
 import { MicroBurstStrategy, MicroBurstStrategyContext } from './MicroBurstStrategy';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
+import { StrategyRouter } from '../../StrategyRouter';
 import {
   makeMicroBurstContext,
   makeLevel,

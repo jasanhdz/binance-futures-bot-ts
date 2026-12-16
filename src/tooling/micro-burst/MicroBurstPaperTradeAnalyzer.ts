@@ -2,7 +2,7 @@ import { MicroBurstPaperPosition } from '../../strategies/micro-burst/research/M
 import { DEFAULT_COST_SCENARIOS } from '../../strategies/micro-burst/research/MicroBurstOutcomeTypes';
 import { MicroBurstPaperLifecycleEvent } from '../../strategies/micro-burst/research/MicroBurstPaperTrading';
 import { MicroBurstSuppressionAccounting } from '../../strategies/micro-burst/research/MicroBurstPaperTradeJournal';
-import { classifyEvidence, summarizeEvidence } from '../../core/strategy/EvidenceEligibility';
+import { classifyEvidence, summarizeEvidence } from '../../strategies/EvidenceEligibility';
 
 export interface MicroBurstPaperTradeReport {
   evidenceEligibility: ReturnType<typeof summarizeEvidence>;

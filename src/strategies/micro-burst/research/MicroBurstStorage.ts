@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { performance } from 'node:perf_hooks';
 import { compareTrades, tradeIdentity } from './MicroBurstTradeHistoryStore';
 import { ProspectiveOutcomeRecord } from './MicroBurstOutcomeTypes';
-import { GapKind, MarketDataFeed } from '../../../core/market-data/NormalizedMarketEvents';
+import { GapKind, MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
 
 export interface MicroBurstStorageOptions {
   databasePath: string;

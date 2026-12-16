@@ -9,7 +9,7 @@ import {
   ShadowPolicyDecision,
   ShadowPosition,
   ShadowStrategyPolicy,
-} from '../../../core/shadow/ShadowTradingTypes';
+} from '../../../execution/shadow/ShadowTradingTypes';
 
 /** Adapts the shared Micro Burst exit engine to the generic SHADOW lifecycle. */
 export class MicroBurstShadowPolicyAdapter implements ShadowStrategyPolicy {

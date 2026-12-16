@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { strategyLifecyclePolicy } from '../../../core/strategy/StrategyLifecyclePolicy';
+import { strategyLifecyclePolicy } from '../../StrategyLifecyclePolicy';
 
 const strategyDir = resolve(__dirname);
 

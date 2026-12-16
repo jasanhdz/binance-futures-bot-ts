@@ -9,7 +9,7 @@ import { evaluateMicroBurstReactionEntry as evaluate } from './MicroBurstReactio
 import { detectSupportResistance } from './MicroBurstSupportResistance';
 import { MicroBurstStrategy, type MicroBurstStrategyContext } from './MicroBurstStrategy';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
-import { StrategyRouter } from '../../../core/strategy/StrategyRouter';
+import { StrategyRouter } from '../../StrategyRouter';
 import {
   captureMicroBurstReplay,
   encodeMicroReplay,

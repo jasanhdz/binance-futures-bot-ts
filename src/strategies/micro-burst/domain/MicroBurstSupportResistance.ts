@@ -1,4 +1,4 @@
-import { Candle } from '../../../core/types';
+import { Candle } from '../../../shared/types';
 import {
   NearestLevels,
   SupportResistanceLevel,

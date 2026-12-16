@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMicroBurstTradePolicy, isMicroBurstTradePolicy } from './MicroBurstTradePolicy';
 import { selectLeverageTier } from './MicroBurstLeveragePolicy';
 import { defaultMicroBurstConfig } from './MicroBurstTypes';
-import type { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
+import type { StrategyIdentity } from '../../StrategyIdentity';
 import type { MicroBurstContextualRiskPolicy } from './MicroBurstContextualRiskPolicy';
 
 const identity: StrategyIdentity = {

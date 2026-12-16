@@ -1,4 +1,4 @@
-import { Candle, Side } from '../../../core/types';
+import { Candle, Side } from '../../../shared/types';
 import { MicroMomentumSignal } from './MicroBurstTypes';
 
 function linearRegressionSlope(values: number[]): number {

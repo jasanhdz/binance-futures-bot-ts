@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import type { StrategyEvaluationStatus } from '../../core/strategy/EntryStrategy';
+import type { StrategyEvaluationStatus } from '../../strategies/EntryStrategy';
 import { MICRO_EVALUATOR_REVISION } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 import {
   openVerifiedCaptureSession,
@@ -565,8 +565,8 @@ function executorSourceSha256(): string {
     'package.json',
     'src/tooling/micro-burst',
     'src/strategies/micro-burst',
-    'src/core/blackbox',
-    'src/core/types.ts',
+    'src/observability',
+    'src/shared/types.ts',
   ];
   const diff = git(['diff', 'HEAD', '--no-ext-diff', '--binary', '--', ...scope]);
   const untracked = git(['ls-files', '--others', '--exclude-standard', '--', ...scope])

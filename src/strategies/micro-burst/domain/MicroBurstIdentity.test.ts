@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasLiveAuthority } from '../../../core/strategy/StrategyIdentity';
+import { hasLiveAuthority } from '../../StrategyIdentity';
 import {
   createMicroBurstIdentity,
   createMicroBurstEpisodeId,

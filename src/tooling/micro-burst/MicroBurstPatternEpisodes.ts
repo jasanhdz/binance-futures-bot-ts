@@ -1,4 +1,4 @@
-import type { Candle, Side } from '../../core/types';
+import type { Candle, Side } from '../../shared/types';
 import type {
   MicroBurstContext,
   SupportResistanceLevel,

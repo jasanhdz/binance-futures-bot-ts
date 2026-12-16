@@ -1,6 +1,6 @@
-import type { TradingExchangePort, SymbolFilters } from '../../../app/ports/Exchange';
-import type { StrategyExecutionIntent } from '../../../core/strategy/StrategyExecution';
-import type { MarginBudgetSizingResult } from '../../../core/risk/SizingEngine';
+import type { TradingExchangePort, SymbolFilters } from '../../../exchange/Exchange';
+import type { StrategyExecutionIntent } from '../../StrategyExecution';
+import type { MarginBudgetSizingResult } from '../../../risk/SizingEngine';
 import { isMicroBurstTradePolicy } from '../domain/MicroBurstTradePolicy';
 import { sizeMicroBurstLossBudget } from '../domain/MicroBurstLossBudgetSizing';
 import type { OrderBookSnapshot } from '../domain/MicroBurstTypes';

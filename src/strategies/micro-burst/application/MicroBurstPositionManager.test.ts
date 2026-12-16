@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { StrategyPositionLifecycleCore } from '../../../app/position/StrategyPositionLifecycleCore';
+import { StrategyPositionLifecycleCore } from '../../../positions/StrategyPositionLifecycleCore';
 import {
   MicroBurstPositionManagementContext,
   MicroBurstPositionManager,
 } from './MicroBurstPositionManager';
-import { BotState } from '../../../core/types';
+import { BotState } from '../../../shared/types';
 import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
 import { MicroBurstExitContext } from '../domain/MicroBurstTypes';
 import { MicroBurstExitObservation } from './MicroBurstExitObservation';

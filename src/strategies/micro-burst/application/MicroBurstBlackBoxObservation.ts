@@ -1,43 +1,43 @@
-import type { CandlePort, OrderBookPort } from '../../../app/ports/MarketData';
+import type { CandlePort, OrderBookPort } from '../../../market-data/MarketData';
 import {
   MarketSnapshotProvider,
   type AggTradeFeatureReader,
-} from '../../../core/market-data/MarketSnapshotProvider';
-import { OrderBookQuoteProvider } from '../../../core/market-data/OrderBookQuoteProvider';
+} from '../../../market-data/MarketSnapshotProvider';
+import { OrderBookQuoteProvider } from '../../../market-data/OrderBookQuoteProvider';
 import {
   ComposedBenchmarkMarketDataPort,
   type BenchmarkMarketDataPort,
-} from '../../../core/market-data/BenchmarkMarketData';
+} from '../../../market-data/BenchmarkMarketData';
 import {
   BlackBoxStrategyDecisionObservation,
   type StrategyDecisionObservationHook,
-} from '../../../core/blackbox/StrategyDecisionObservation';
+} from '../../../observability/StrategyDecisionObservation';
 import {
   StrategyDecisionBlackBox,
   type DecisionEvidenceSink,
   type MarketSnapshotEvidenceSink,
-} from '../../../core/blackbox/StrategyDecisionBlackBox';
+} from '../../../observability/StrategyDecisionBlackBox';
 import type { MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { randomUUID } from 'node:crypto';
 import {
   BoundedObservationQueue,
   copyObservation,
-} from '../../../core/blackbox/BoundedObservationQueue';
+} from '../../../observability/BoundedObservationQueue';
 import {
   MICRO_EVIDENCE_LIMITS,
   MICRO_INPUT_COPY_LIMITS,
   encodeMicroReplay,
   type MicroBurstExactReplay,
 } from '../domain/MicroBurstExactReplay';
-import { createDecisionEvidenceV2 } from '../../../core/blackbox/StrategyDecisionBlackBox';
-import type { MarketSnapshotV1 } from '../../../core/market-data/MarketSnapshotProvider';
-import type { StrategyDecisionEnvelope } from '../../../core/strategy/StrategyDecision';
+import { createDecisionEvidenceV2 } from '../../../observability/StrategyDecisionBlackBox';
+import type { MarketSnapshotV1 } from '../../../market-data/MarketSnapshotProvider';
+import type { StrategyDecisionEnvelope } from '../../StrategyDecision';
 import {
   calculateAggTradeFeaturesV1,
   calculateOrderBookFeaturesV1,
   calculateQuoteFeaturesV1,
-} from '../../../core/market-data/SharedNeutralMarketFeatures';
-import type { SnapshotCapability } from '../../../core/market-data/MarketSnapshotProvider';
+} from '../../../market-data/SharedNeutralMarketFeatures';
+import type { SnapshotCapability } from '../../../market-data/MarketSnapshotProvider';
 
 export interface MicroBurstBlackBoxObservationDeps {
   readonly clock: { now(): number };

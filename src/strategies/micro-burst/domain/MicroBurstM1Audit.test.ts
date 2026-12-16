@@ -33,7 +33,7 @@ describe('Micro Burst M3 static audit', () => {
       .join('\n');
 
     expect(imports).not.toContain("from '../../app/ports/Exchange'");
-    expect(imports).not.toContain("from '../../../app/ports/Exchange'");
+    expect(imports).not.toContain("from '../../../exchange/Exchange'");
   });
 
   it('keeps causal domain logic free of Date.now()', () => {

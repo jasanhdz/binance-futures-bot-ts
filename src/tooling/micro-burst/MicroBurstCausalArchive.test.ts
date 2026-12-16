@@ -34,7 +34,7 @@ import type {
   ArchiveTrade,
 } from '../../strategies/micro-burst/research/MicroBurstStorage';
 import { defaultMicroBurstConfig } from '../../strategies/micro-burst/domain/MicroBurstTypes';
-import type { LocalCausalStateWatermark } from '../../core/market-data/LocalCausalWatermark';
+import type { LocalCausalStateWatermark } from '../../market-data/LocalCausalWatermark';
 
 const BASE = TEST_SNAPSHOT_AT_MS;
 

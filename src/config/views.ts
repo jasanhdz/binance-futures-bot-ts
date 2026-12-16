@@ -4,8 +4,8 @@
  */
 import type { BotConfig, MicroExitPolicyKey } from './schema';
 import type { Secrets } from './secrets';
-import type { ProtectionConfig } from '../app/ports/ProtectionConfig';
-import { DEFAULT_GUARDIAN_CONFIG, type GuardianConfig } from '../domain/services/ProfitGuardian';
+import type { ProtectionConfig } from '../positions/ProtectionConfig';
+import { DEFAULT_GUARDIAN_CONFIG, type GuardianConfig } from '../positions/ProfitGuardian';
 import type {
   MicroBurstRuntimeConfig,
   MicroBurstSymbolConfig,
