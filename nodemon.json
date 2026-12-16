@@ -1,5 +1,0 @@
-{
-  "watch": ["src", "config"],
-  "ext": "ts,yaml",
-  "exec": "ts-node ./src/main.ts"
-}
