@@ -138,3 +138,22 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   para seguir aplicando los defaults de sus campos; los mensajes de error de config
   conservan el formato `ruta: problema`. `npm audit --omit=dev`: 0 vulnerabilidades.
 - `vitest` 3 → 4 (se elimina `minWorkers`, que vitest 4 ya no admite).
+
+### Investigación de ventaja (edge v1)
+
+- Nuevas herramientas en `research/` (fuera del build, con tests y `--help`):
+  `research:data:download` (aggTrades, klines, funding de data.binance.vision, sin
+  claves, con verificación de checksum y caché reanudable en `research/data/cache/`,
+  ignorada por git), `research:data:signals` (señales genéricas desde lo grabado por el bot
+  o desde la aproximación `approx-v1`), `research:analyze:breakeven`,
+  `research:analyze:baselines` (`RANDOM_SIDE`, `TIME_SHIFT`, `RANDOM_TIME`),
+  `research:simulate:maker`, `research:analyze:horizons` y `research:analyze:returns`;
+  librerías `research/lib/stats.ts` (bootstrap por días) y `research/lib/costs.ts`
+  (comisiones VIP0, slippage, funding).
+- Informe pre-registrado
+  [docs/research/reports/2026-12-micro-burst-edge-v1.md](docs/research/reports/2026-12-micro-burst-edge-v1.md):
+  micro-burst no tiene ventaja bruta (274 episodios registrados, +0,22 bps [−1,90, +2,31];
+  neto taker −12,15 [−14,31, −10,16]); recomendación: descartarla. Enlazado desde
+  `docs/RESEARCH.md`, `research/README.md` y la evidencia de la estrategia.
+- `.gitignore` permite `docs/research/reports/`; `.prettierignore` ignora solo `/data/` y
+  `/logs/` de la raíz para formatear `research/data/`.
