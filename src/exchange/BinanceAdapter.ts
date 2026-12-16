@@ -650,7 +650,12 @@ export class BinanceExchange implements Exchange {
         DEFAULT_REQUEST_WEIGHT,
         'leverage_bracket',
       );
-      this.leverageBracketCache.set(symbol, { data, ts: Date.now() });
+      // Only complete answers are cached: an empty/foreign response is re-read next time.
+      if (
+        Array.isArray(data) &&
+        data.some((row: any) => row?.symbol === symbol && row.brackets?.length)
+      )
+        this.leverageBracketCache.set(symbol, { data, ts: Date.now() });
       return data;
     } catch (err) {
       noteRateLimitFromError(err);
