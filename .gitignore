@@ -54,3 +54,6 @@ config/*.local.yaml
 *.gz
 *.zip
 *.tar
+
+# Research data cache (public downloads, extracted subsets of recorded data)
+research/data/cache/

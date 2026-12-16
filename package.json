@@ -24,7 +24,8 @@
     "research:replay:patterns": "ts-node -P research/tsconfig.json research/replay/MicroBurstPatternComparison.ts",
     "research:analyze:signals": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowSignalsCli.ts",
     "research:analyze:trades": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowTradesCli.ts",
-    "research:audit:account": "ts-node -P research/tsconfig.json research/audit/binance-usdm-readonly/binance-usdm-readonly-audit.ts"
+    "research:audit:account": "ts-node -P research/tsconfig.json research/audit/binance-usdm-readonly/binance-usdm-readonly-audit.ts",
+    "research:data:download": "ts-node -P research/tsconfig.json research/data/binance-public-cli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
