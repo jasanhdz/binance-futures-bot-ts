@@ -38,27 +38,11 @@ The governing principle is: **shared layers describe what the market is doing; s
 | `architecture/STRATEGY_RUNTIME_V2.md`                                | Earlier target diagram/order of work                                  | Superseded by current runtime architecture/status                        | Replace with short redirect         | Current authority/boundaries in `README.md`; status in `MIGRATION_STATUS.md` |
 | `architecture/README.es.md`, `architecture/STRATEGY_CONTRACTS.es.md` | Translations of canonical English docs                                | Long copies had drifted from runtime                                     | Replace with short Spanish pointers | Keep entry points, avoid maintaining duplicate specifications                |
 
-## Aegis strategy references
+## Runtime scope
 
-Entry policy and guards:
-
-- [Entry Policy](./strategies/aegis/entry/AEGIS_ENTRY_POLICY.md)
-- [Clean Entry Guard](./strategies/aegis/entry/AEGIS_CLEAN_ENTRY_GUARD.md)
-- [Entry Quality Gate](./strategies/aegis/entry/AEGIS_ENTRY_QUALITY_GATE.md)
-- [Event Risk Overlay](./strategies/aegis/entry/AEGIS_EVENT_RISK_OVERLAY.md)
-- [Regime Guard](./strategies/aegis/entry/AEGIS_REGIME_GUARD.md)
-
-Position lifecycle:
-
-- [Exit Eye](./strategies/aegis/lifecycle/AEGIS_EXIT_EYE.md)
-- [Profit Protection](./strategies/aegis/lifecycle/AEGIS_PROFIT_PROTECTION.md)
-
-## Operations
-
-- [Configuration inheritance](./operations/aegis/AEGIS_CONFIG_INHERITANCE.md)
-- [Risk stabilization](./operations/aegis/AEGIS_RISK_STABILIZATION.md)
-- [Telegram commands](./operations/aegis/AEGIS_TELEGRAM_COMMANDS.md)
-- [Telegram notifications](./operations/aegis/AEGIS_TELEGRAM_NOTIFICATIONS.md)
+Since the micro-core refactor the runtime trades only the micro-burst strategy. The
+Aegis (Python ML bridge) and Momentum Ride strategies, their tooling and their docs were
+removed; the pre-refactor tree is preserved at the git tag `archive/pre-micro-core-20261216`.
 
 ## Historical and archived material
 
@@ -67,7 +51,6 @@ These documents preserve prior plans or research context and are not current run
 - [Aegis TypeScript integration plan](./history/AEGIS_TS_INTEGRATION_PLAN.md)
 - [Strategy Runtime V2 Phase 1 Codex handoff (Spanish)](./history/CODEX_PHASE1_MIGRATION_HANDOFF.es.md)
 - [Phase 1 architecture cleanup report](./architecture/PHASE1_CLEANUP_REPORT.md)
-- [Archived Aegis Range V1 research pointer](./research/archived/aegis-range-v1/README.md)
 - [Shared market-data classification at its reviewed SHA](./architecture/SHARED_MARKET_DATA_CLASSIFICATION.md)
 - [Market-data convergence Phase R report](./architecture/MARKET_DATA_CONVERGENCE_PHASE_R.md)
 - Dated Micro operational/audit reports and negative controls under `./strategies/micro-burst/`, `./audits/`, and `./experiments/` remain historical evidence; they are not current strategy contracts or profitability claims.
