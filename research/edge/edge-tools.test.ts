@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { seededRandom } from '../lib/stats';
 import { controlsFor, geometryAsBps } from './baselines';
 import { makerOrder, simulateMakerFill } from './maker';
+import { parseSimpleCsv } from './ReturnsCsvCli';
 import { fmt, mdTable, parseDuration, toCsv } from './runner';
 import { type Signal } from './signal';
 import { buildTape } from './tape';
@@ -100,5 +101,12 @@ describe('runner helpers', () => {
     expect(fmt(Number.POSITIVE_INFINITY)).toBe('∞');
     expect(mdTable(['a', 'b'], [['1', '2']])).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
     expect(toCsv([{ a: 1, b: 'x,y' }])).toBe('a,b\n1,"x,y"\n');
+  });
+
+  it('parses a simple returns CSV into records', () => {
+    expect(parseSimpleCsv('a,b\n1,x\n2,y\n')).toEqual([
+      { a: '1', b: 'x' },
+      { a: '2', b: 'y' },
+    ]);
   });
 });
