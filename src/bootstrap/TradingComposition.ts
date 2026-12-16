@@ -100,6 +100,8 @@ export interface TradingRuntimeConfig {
   symbols: string[];
   /** Absolute data/log roots (`runtime.data_dir`, `logging.dir`). */
   paths: RuntimePaths;
+  /** `market_data.snapshot_resync_spacing_ms`. */
+  snapshotResyncSpacingMs?: number;
   tickIntervalMs: number;
   adoptionScanIntervalMs: number;
   supervisionConcurrency: number;
@@ -268,6 +270,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     logger,
     clock: { now: () => Date.now() },
     logsDir,
+    snapshotResyncSpacingMs: config.snapshotResyncSpacingMs,
     microBurstStrategyRouter: microBurstRouter,
     decisionSink: new DecisionEvidenceTelemetrySink(decisionSink, telemetry),
     marketSnapshotSink: snapshotSink,

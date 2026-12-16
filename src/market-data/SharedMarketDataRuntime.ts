@@ -7,14 +7,8 @@ import {
   DepthSnapshotCoordinator,
   type DepthSnapshotCoordinatorMetrics,
 } from './DepthSnapshotCoordinator';
-import {
-  RollingAggTradeBuffer,
-  type AggTradeGap,
-} from './RollingAggTradeBuffer';
-import {
-  SynchronizedOrderBook,
-  type SynchronizedOrderBookDeps,
-} from './SynchronizedOrderBook';
+import { RollingAggTradeBuffer, type AggTradeGap } from './RollingAggTradeBuffer';
+import { SynchronizedOrderBook, type SynchronizedOrderBookDeps } from './SynchronizedOrderBook';
 
 export interface SharedMarketDataArchiveObserver {
   onDepth?(symbol: string, depth: any): void;
@@ -26,6 +20,8 @@ export interface SharedMarketDataRuntimeDeps {
   exchange: MarketDataPort;
   logger: Logger;
   clock: { now(): number };
+  /** `market_data.snapshot_resync_spacing_ms`: min gap between depth snapshots. */
+  snapshotResyncSpacingMs?: number;
 }
 
 /**
@@ -48,6 +44,7 @@ export class SharedMarketDataRuntime {
     this.depthSnapshots = new DepthSnapshotCoordinator(
       (symbol, levels) => exchange.getDepthSnapshot!(symbol, levels),
       logger,
+      { minSpacingMs: deps.snapshotResyncSpacingMs },
     );
 
     this.candleDataPlane = new CandleDataPlane({

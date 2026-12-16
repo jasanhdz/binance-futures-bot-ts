@@ -52,6 +52,8 @@ export interface StrategyRuntimeCoordinatorDeps {
   clock: { now(): number };
   /** Absolute `logging.dir` (shadow and prospective journals). Defaults to the schema default. */
   logsDir?: string;
+  /** `market_data.snapshot_resync_spacing_ms`. */
+  snapshotResyncSpacingMs?: number;
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   decisionSink: DecisionEvidenceSink;
   marketSnapshotSink: MarketSnapshotEvidenceSink;
@@ -201,6 +203,7 @@ export class StrategyRuntimeCoordinator {
       exchange,
       logger,
       clock,
+      snapshotResyncSpacingMs: this.deps.snapshotResyncSpacingMs,
     });
     this.universeSymbols = startupSymbols;
     const liquiditySymbols = new Set<string>();

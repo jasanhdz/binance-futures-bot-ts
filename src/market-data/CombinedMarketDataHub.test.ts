@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Logger } from '../observability/Logger';
 import { MARKET } from './MarketDataEndpoints';
-import { CombinedMarketDataHub } from './CombinedMarketDataHub';
+import { CombinedMarketDataHub, fullJitterBackoffMs } from './CombinedMarketDataHub';
 import { RawWebSocket } from './MarketDataHub';
 
 class FakeWebSocket implements RawWebSocket {
@@ -59,7 +59,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const urls: string[] = [];
     const hub = new CombinedMarketDataHub(logger, {
-      reconnectDelayMs: 50,
+      reconnect: { baseDelayMs: 50, maxDelayMs: 50 },
+      random: () => 1,
       webSocketFactory: (url) => {
         urls.push(url);
         const socket = new FakeWebSocket();
@@ -103,7 +104,8 @@ describe('CombinedMarketDataHub', () => {
     vi.useFakeTimers();
     const sockets: FakeWebSocket[] = [];
     const hub = new CombinedMarketDataHub(logger, {
-      reconnectDelayMs: 50,
+      reconnect: { baseDelayMs: 50, maxDelayMs: 50 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -141,7 +143,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const statuses: string[] = [];
     const hub = new CombinedMarketDataHub(logger, {
-      reconnectDelayMs: 50,
+      reconnect: { baseDelayMs: 50, maxDelayMs: 50 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -169,7 +172,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const hub = new CombinedMarketDataHub(logger, {
       watchdogTimeoutMs: 10,
-      reconnectDelayMs: 5,
+      reconnect: { baseDelayMs: 5, maxDelayMs: 5 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -191,7 +195,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const statuses: string[] = [];
     const hub = new CombinedMarketDataHub(logger, {
-      reconnectDelayMs: 5,
+      reconnect: { baseDelayMs: 5, maxDelayMs: 5 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -216,7 +221,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const hub = new CombinedMarketDataHub(logger, {
       watchdogTimeoutMs: 10,
-      reconnectDelayMs: 5,
+      reconnect: { baseDelayMs: 5, maxDelayMs: 5 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -241,7 +247,8 @@ describe('CombinedMarketDataHub', () => {
     const sockets: FakeWebSocket[] = [];
     const hub = new CombinedMarketDataHub(logger, {
       watchdogTimeoutMs: 1_500,
-      reconnectDelayMs: 5,
+      reconnect: { baseDelayMs: 5, maxDelayMs: 5 },
+      random: () => 1,
       webSocketFactory: () => {
         const socket = new FakeWebSocket();
         sockets.push(socket);
@@ -270,5 +277,106 @@ describe('CombinedMarketDataHub', () => {
     ]);
     hub.close();
     vi.useRealTimers();
+  });
+
+  describe('reconnect backoff', () => {
+    const policy = { baseDelayMs: 500, maxDelayMs: 30_000 };
+
+    it('computes full-jitter delays capped at max_delay', () => {
+      expect(
+        [0, 1, 2, 3, 4, 5, 6, 7, 10].map((n) => fullJitterBackoffMs(n, policy, () => 0.999999)),
+      ).toEqual([499, 999, 1_999, 3_999, 7_999, 15_999, 29_999, 29_999, 29_999]);
+      expect(fullJitterBackoffMs(3, policy, () => 0)).toBe(0);
+      expect(fullJitterBackoffMs(3, policy, () => 0.5)).toBe(2_000);
+    });
+
+    function failingHub(random: () => number, overrides = {}, watchdogTimeoutMs = 60_000) {
+      const sockets: FakeWebSocket[] = [];
+      const delays: number[] = [];
+      const info = vi.fn((message: string, context?: any) => {
+        if (message === 'market_data_ws_reconnect_scheduled') delays.push(context.delayMs);
+      });
+      const hub = new CombinedMarketDataHub(
+        { ...logger, info },
+        {
+          reconnect: { baseDelayMs: 500, maxDelayMs: 30_000, ...overrides },
+          random,
+          watchdogTimeoutMs,
+          webSocketFactory: () => {
+            const socket = new FakeWebSocket();
+            sockets.push(socket);
+            return socket;
+          },
+        },
+      );
+      return { hub, sockets, delays, info };
+    }
+
+    it('grows the delay exponentially while connections keep failing, then resets once stable', () => {
+      vi.useFakeTimers();
+      const { hub, sockets, delays } = failingHub(() => 0.5, { stableConnectionMs: 60_000 });
+      try {
+        hub.subscribe('btcusdt@depth@100ms', MARKET, vi.fn());
+        vi.advanceTimersByTime(0);
+        for (let i = 0; i < 4; i++) {
+          sockets[sockets.length - 1].onclose?.({ code: 1006 });
+          vi.advanceTimersByTime(delays[delays.length - 1]);
+        }
+        expect(delays).toEqual([250, 500, 1_000, 2_000]);
+        expect(sockets).toHaveLength(5);
+        // Open and stay up for stable_connection_ms: the next failure starts from base again.
+        sockets[4].open();
+        vi.advanceTimersByTime(60_000);
+        sockets[4].onclose?.({ code: 1006 });
+        expect(delays[delays.length - 1]).toBe(250);
+      } finally {
+        hub.close();
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not reset the backoff for a connection that drops before it is stable', () => {
+      vi.useFakeTimers();
+      const { hub, sockets, delays } = failingHub(() => 0.5, { stableConnectionMs: 60_000 });
+      try {
+        hub.subscribe('btcusdt@aggTrade', MARKET, vi.fn());
+        vi.advanceTimersByTime(0);
+        sockets[0].onclose?.({});
+        vi.advanceTimersByTime(250);
+        sockets[1].open();
+        vi.advanceTimersByTime(10_000);
+        sockets[1].onclose?.({});
+        expect(delays).toEqual([250, 500]);
+      } finally {
+        hub.close();
+        vi.useRealTimers();
+      }
+    });
+
+    it('reconnects proactively before the 24 h server disconnect, immediately', () => {
+      vi.useFakeTimers();
+      const statuses: string[] = [];
+      const { hub, sockets, info } = failingHub(
+        () => 0.5,
+        { proactiveReconnectMs: 23 * 3_600_000 },
+        48 * 3_600_000,
+      );
+      try {
+        hub.subscribe('btcusdt@aggTrade', MARKET, vi.fn(), (status) => statuses.push(status));
+        vi.advanceTimersByTime(0);
+        sockets[0].open();
+        vi.advanceTimersByTime(23 * 3_600_000 - 1);
+        expect(sockets).toHaveLength(1);
+        vi.advanceTimersByTime(1);
+        expect(info).toHaveBeenCalledWith('market_data_ws_proactive_reconnect', expect.anything());
+        expect(sockets[0].closed).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(sockets).toHaveLength(2);
+        expect(statuses).toContain('reconnecting');
+      } finally {
+        hub.close();
+        vi.useRealTimers();
+      }
+    });
   });
 });

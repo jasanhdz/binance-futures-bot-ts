@@ -80,6 +80,7 @@ export function runStartupCheck(ctx: AppContext): string {
     {
       symbols: [...config.universe.symbols],
       paths: ctx.paths,
+      snapshotResyncSpacingMs: config.market_data.snapshot_resync_spacing_ms,
       tickIntervalMs: config.runtime.tick_interval_ms,
       adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
       supervisionConcurrency: config.runtime.supervision_concurrency,

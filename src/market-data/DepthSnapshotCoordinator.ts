@@ -8,6 +8,12 @@ export interface DepthSnapshotCoordinatorOptions {
   symbolCooldownMs?: number;
   stableEventsToReset?: number;
   jitterMs?: number;
+  /**
+   * Minimum spacing between snapshot dispatches (`market_data.snapshot_resync_spacing_ms`).
+   * After a WebSocket reconnect every order book resyncs at once; this staggers their
+   * snapshots so they do not stampede the REST queue ahead of orders.
+   */
+  minSpacingMs?: number;
 }
 
 type Pending<T> = { resolve: (value: T) => void; reject: (error: unknown) => void };
@@ -44,6 +50,7 @@ export class DepthSnapshotCoordinator<T> {
   private readonly symbolCooldownMs: number;
   private readonly stableEventsToReset: number;
   private readonly jitterMs: number;
+  private readonly minSpacingMs: number;
   private readonly queue: string[] = [];
   private readonly pending = new Map<string, Pending<T>[]>();
   private readonly inflight = new Set<string>();
@@ -72,6 +79,7 @@ export class DepthSnapshotCoordinator<T> {
     this.symbolCooldownMs = options.symbolCooldownMs ?? 15_000;
     this.stableEventsToReset = options.stableEventsToReset ?? 100;
     this.jitterMs = options.jitterMs ?? 250;
+    this.minSpacingMs = Math.max(0, options.minSpacingMs ?? 0);
     this.metrics = {
       requests: 0,
       coalesced: 0,
@@ -89,7 +97,12 @@ export class DepthSnapshotCoordinator<T> {
   request(symbol: string, levels = 1_000): Promise<T> {
     const key = symbol.toUpperCase();
     this.metrics.requests++;
-    const symbolMetrics = this.metrics.symbols[key] ??= { requests: 0, coalesced: 0, successes: 0, failures: 0 };
+    const symbolMetrics = (this.metrics.symbols[key] ??= {
+      requests: 0,
+      coalesced: 0,
+      successes: 0,
+      failures: 0,
+    });
     symbolMetrics.requests++;
     if (this.closed) {
       this.metrics.blocked++;
@@ -105,13 +118,17 @@ export class DepthSnapshotCoordinator<T> {
       symbolMetrics.coalesced++;
       return new Promise<T>((resolve, reject) => existing.push({ resolve, reject }));
     }
-    const promise = new Promise<T>((resolve, reject) => this.pending.set(key, [{ resolve, reject }]));
+    const promise = new Promise<T>((resolve, reject) =>
+      this.pending.set(key, [{ resolve, reject }]),
+    );
     this.queue.push(key);
     this.schedulePump();
     return promise;
   }
 
-  getCircuitUntil(): number { return this.circuitUntil; }
+  getCircuitUntil(): number {
+    return this.circuitUntil;
+  }
   getWeightUsed(now = this.now()): number {
     this.prune(now);
     return this.recent.reduce((total, item) => total + item.weight, 0);
@@ -120,7 +137,9 @@ export class DepthSnapshotCoordinator<T> {
   getMetrics(): DepthSnapshotCoordinatorMetrics {
     return {
       ...this.metrics,
-      symbols: Object.fromEntries(Object.entries(this.metrics.symbols).map(([symbol, metrics]) => [symbol, { ...metrics }])),
+      symbols: Object.fromEntries(
+        Object.entries(this.metrics.symbols).map(([symbol, metrics]) => [symbol, { ...metrics }]),
+      ),
     };
   }
 
@@ -157,20 +176,21 @@ export class DepthSnapshotCoordinator<T> {
         await this.sleep(this.nextDispatchAt - now);
         continue;
       }
-      const waitForBudget = this.getWeightUsed(now) + DEFAULT_WEIGHT_PER_SNAPSHOT > this.maxWeightPerMinute
-        ? Math.max(1, this.recent[0].at + DEFAULT_WINDOW_MS - now)
-        : 0;
+      const waitForBudget =
+        this.getWeightUsed(now) + DEFAULT_WEIGHT_PER_SNAPSHOT > this.maxWeightPerMinute
+          ? Math.max(1, this.recent[0].at + DEFAULT_WINDOW_MS - now)
+          : 0;
       if (waitForBudget) {
         await this.sleep(waitForBudget);
         continue;
       }
-      const eligibleIndex = this.queue.findIndex((queuedSymbol) =>
-        (this.nextAllowedBySymbol.get(queuedSymbol) ?? 0) <= now,
+      const eligibleIndex = this.queue.findIndex(
+        (queuedSymbol) => (this.nextAllowedBySymbol.get(queuedSymbol) ?? 0) <= now,
       );
       if (eligibleIndex < 0) {
-        const nextAllowed = Math.min(...this.queue.map((queuedSymbol) =>
-          this.nextAllowedBySymbol.get(queuedSymbol) ?? now,
-        ));
+        const nextAllowed = Math.min(
+          ...this.queue.map((queuedSymbol) => this.nextAllowedBySymbol.get(queuedSymbol) ?? now),
+        );
         await this.sleep(Math.max(1, nextAllowed - now));
         continue;
       }
@@ -180,9 +200,17 @@ export class DepthSnapshotCoordinator<T> {
       this.inflight.add(symbol);
       this.recent.push({ at: now, weight: DEFAULT_WEIGHT_PER_SNAPSHOT });
       this.metrics.totalWeight += DEFAULT_WEIGHT_PER_SNAPSHOT;
-      this.metrics.maxWeightPerMinute = Math.max(this.metrics.maxWeightPerMinute, this.getWeightUsed(now));
+      this.metrics.maxWeightPerMinute = Math.max(
+        this.metrics.maxWeightPerMinute,
+        this.getWeightUsed(now),
+      );
       if (isRateLimited(now) || now < this.circuitUntil) this.metrics.requestsExecutedDuringBan++;
-      this.nextDispatchAt = now + (DEFAULT_WEIGHT_PER_SNAPSHOT * DEFAULT_WINDOW_MS) / this.maxWeightPerMinute;
+      this.nextDispatchAt =
+        now +
+        Math.max(
+          this.minSpacingMs,
+          (DEFAULT_WEIGHT_PER_SNAPSHOT * DEFAULT_WINDOW_MS) / this.maxWeightPerMinute,
+        );
       void this.run(symbol, entries);
     }
   }
@@ -207,7 +235,10 @@ export class DepthSnapshotCoordinator<T> {
         if (this.circuitUntil <= this.now()) this.metrics.circuitBreakerActivations++;
         this.circuitUntil = Math.max(this.circuitUntil, until + this.jitter());
         this.scheduleCircuitWake();
-        this.logger.warn?.('depth_snapshot_rate_limit_circuit_open', { status: details.status, banUntil: until });
+        this.logger.warn?.('depth_snapshot_rate_limit_circuit_open', {
+          status: details.status,
+          banUntil: until,
+        });
       }
       this.stableEvents = 0;
       this.globalFailureStreak++;

@@ -27,14 +27,53 @@ type Route = {
   socketOpenTimeout?: NodeJS.Timeout;
   openTimer?: NodeJS.Timeout;
   reconnectTimer?: NodeJS.Timeout;
+  /** Resets the backoff once the connection has been open `stableConnectionMs`. */
+  stableTimer?: NodeJS.Timeout;
+  /** Reconnects before Binance's 24 h forced disconnect. */
+  proactiveTimer?: NodeJS.Timeout;
+  /** Consecutive reconnects without a stable connection (backoff exponent). */
+  attempt: number;
   intentionallyClosed: boolean;
 };
+
+/** WebSocket reconnect policy (YAML `market_data:`). */
+export interface ReconnectPolicy {
+  /** Attempt n waits random(0, min(maxDelayMs, baseDelayMs * 2^n)). */
+  baseDelayMs: number;
+  maxDelayMs: number;
+  /** An open connection this old resets the attempt counter. */
+  stableConnectionMs: number;
+  /** Proactive reconnect age (Binance force-closes connections at 24 h). */
+  proactiveReconnectMs: number;
+}
+
+export const DEFAULT_RECONNECT_POLICY: ReconnectPolicy = {
+  baseDelayMs: 500,
+  maxDelayMs: 30_000,
+  stableConnectionMs: 60_000,
+  proactiveReconnectMs: 23 * 3_600_000,
+};
+
+/**
+ * Exponential backoff with full jitter (AWS architecture blog): a uniformly random
+ * delay in [0, min(cap, base * 2^attempt)). Spreads reconnects of many clients and
+ * of our own routes instead of retrying in lockstep.
+ */
+export function fullJitterBackoffMs(
+  attempt: number,
+  policy: Pick<ReconnectPolicy, 'baseDelayMs' | 'maxDelayMs'>,
+  random: () => number = Math.random,
+): number {
+  const ceiling = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** Math.min(attempt, 30));
+  return Math.floor(Math.min(1, Math.max(0, random())) * ceiling);
+}
 
 /** Multiplexes public and market feeds into one socket per Binance route. */
 export class CombinedMarketDataHub {
   private readonly causalSequence = processLocalCausalSequence();
   private readonly endpoint: MarketDataEndpointConfig;
-  private readonly reconnectDelayMs: number;
+  private readonly reconnectPolicy: ReconnectPolicy;
+  private readonly random: () => number;
   private readonly watchdogTimeoutMs: number;
   private readonly webSocketFactory: (url: string) => RawWebSocket;
   private readonly routes = new Map<string, Route>();
@@ -46,13 +85,16 @@ export class CombinedMarketDataHub {
     config: {
       endpoint?: MarketDataEndpointConfig;
       isTestnet?: boolean;
-      reconnectDelayMs?: number;
+      reconnect?: Partial<ReconnectPolicy>;
+      /** Jitter source (tests). */
+      random?: () => number;
       watchdogTimeoutMs?: number;
       webSocketFactory: (url: string) => RawWebSocket;
     },
   ) {
     this.endpoint = config.endpoint ?? resolveMarketDataEndpoint(config.isTestnet ?? false);
-    this.reconnectDelayMs = config.reconnectDelayMs ?? 5_000;
+    this.reconnectPolicy = { ...DEFAULT_RECONNECT_POLICY, ...config.reconnect };
+    this.random = config.random ?? Math.random;
     this.watchdogTimeoutMs = config.watchdogTimeoutMs ?? 60_000;
     this.webSocketFactory = config.webSocketFactory;
     this.watchdogTimer = setInterval(() => this.checkHealth(), 5_000);
@@ -70,6 +112,7 @@ export class CombinedMarketDataHub {
         descriptor,
         streams: new Map(),
         socketGeneration: 0,
+        attempt: 0,
         intentionallyClosed: false,
       };
       this.routes.set(descriptor.accessMode, route);
@@ -103,6 +146,7 @@ export class CombinedMarketDataHub {
         if (route!.openTimer) clearTimeout(route!.openTimer);
         if (route!.socketOpenTimeout) clearTimeout(route!.socketOpenTimeout);
         if (route!.reconnectTimer) clearTimeout(route!.reconnectTimer);
+        this.clearLifetimeTimers(route!);
         route!.intentionallyClosed = true;
         this.closeSocket(route!, true);
         this.routes.delete(descriptor.accessMode);
@@ -133,6 +177,7 @@ export class CombinedMarketDataHub {
       if (route.openTimer) clearTimeout(route.openTimer);
       if (route.socketOpenTimeout) clearTimeout(route.socketOpenTimeout);
       if (route.reconnectTimer) clearTimeout(route.reconnectTimer);
+      this.clearLifetimeTimers(route);
       route.intentionallyClosed = true;
       this.closeSocket(route, true);
     }
@@ -175,6 +220,7 @@ export class CombinedMarketDataHub {
         route.socketOpenTimeout = undefined;
         route.openedAtMs = Date.now();
         route.lastMessageAtMs = undefined;
+        this.startLifetimeTimers(route, socket, generation);
         for (const stream of route!.streams.values()) {
           stream.status = 'open';
           stream.lastMessageAtMs = undefined;
@@ -206,6 +252,7 @@ export class CombinedMarketDataHub {
         route!.socket = undefined;
         route!.socketCreatedAtMs = undefined;
         route!.openedAtMs = undefined;
+        this.clearLifetimeTimers(route!);
         if (!route!.intentionallyClosed) this.scheduleReconnect(route!);
       };
     } catch (error) {
@@ -259,17 +306,54 @@ export class CombinedMarketDataHub {
     this.scheduleReconnect(route);
   }
 
-  private scheduleReconnect(route: Route): void {
+  private scheduleReconnect(route: Route, delayMs?: number): void {
     if (this.closed || !route.streams.size || route.reconnectTimer) return;
     for (const stream of route.streams.values()) {
       stream.status = 'reconnecting';
       stream.reconnectCount++;
       for (const listener of stream.statuses) listener(stream.status);
     }
+    const delay = delayMs ?? fullJitterBackoffMs(route.attempt, this.reconnectPolicy, this.random);
+    if (delayMs === undefined) route.attempt++;
+    this.logger.info('market_data_ws_reconnect_scheduled', {
+      route: route.descriptor.accessMode,
+      attempt: route.attempt,
+      delayMs: delay,
+    });
     route.reconnectTimer = setTimeout(() => {
       route.reconnectTimer = undefined;
       this.open(route);
-    }, this.reconnectDelayMs);
+    }, delay);
+  }
+
+  /** Stable-connection backoff reset and the proactive (pre-24 h) reconnect. */
+  private startLifetimeTimers(route: Route, socket: RawWebSocket, generation: number): void {
+    this.clearLifetimeTimers(route);
+    route.stableTimer = setTimeout(() => {
+      route.stableTimer = undefined;
+      if (this.isCurrentSocket(route, socket, generation)) route.attempt = 0;
+    }, this.reconnectPolicy.stableConnectionMs);
+    route.stableTimer.unref?.();
+    route.proactiveTimer = setTimeout(() => {
+      route.proactiveTimer = undefined;
+      if (!this.isCurrentSocket(route, socket, generation)) return;
+      this.logger.info('market_data_ws_proactive_reconnect', {
+        route: route.descriptor.accessMode,
+        ageMs: route.openedAtMs !== undefined ? Date.now() - route.openedAtMs : null,
+      });
+      // Planned rotation: reconnect at once, without growing the failure backoff.
+      route.attempt = 0;
+      this.closeSocket(route, false);
+      this.scheduleReconnect(route, 0);
+    }, this.reconnectPolicy.proactiveReconnectMs);
+    route.proactiveTimer.unref?.();
+  }
+
+  private clearLifetimeTimers(route: Route): void {
+    if (route.stableTimer) clearTimeout(route.stableTimer);
+    if (route.proactiveTimer) clearTimeout(route.proactiveTimer);
+    route.stableTimer = undefined;
+    route.proactiveTimer = undefined;
   }
 
   private checkHealth(): void {
@@ -297,6 +381,7 @@ export class CombinedMarketDataHub {
   }
 
   private closeSocket(route: Route, intentionallyClosed: boolean): void {
+    this.clearLifetimeTimers(route);
     const socket = route.socket;
     route.socket = undefined;
     route.socketGeneration++;

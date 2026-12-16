@@ -5,7 +5,9 @@ function testClock(offset = 1_000_000_000_000) {
   let current = Date.now() + offset;
   return {
     clock: { now: () => current },
-    sleep: async (ms: number) => { current += ms; },
+    sleep: async (ms: number) => {
+      current += ms;
+    },
   };
 }
 
@@ -14,7 +16,10 @@ describe('DepthSnapshotCoordinator', () => {
     const time = testClock();
     const calls: string[] = [];
     const coordinator = new DepthSnapshotCoordinator(
-      async (symbol) => { calls.push(symbol); return { symbol }; },
+      async (symbol) => {
+        calls.push(symbol);
+        return { symbol };
+      },
       {},
       { ...time, jitterMs: 0 },
     );
@@ -24,8 +29,18 @@ describe('DepthSnapshotCoordinator', () => {
     const all = await Promise.all([
       sameA,
       sameB,
-      ...['BTCUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT', 'LTCUSDT']
-        .map((symbol) => coordinator.request(symbol)),
+      ...[
+        'BTCUSDT',
+        'SOLUSDT',
+        'BNBUSDT',
+        'XRPUSDT',
+        'DOGEUSDT',
+        'ADAUSDT',
+        'AVAXUSDT',
+        'LINKUSDT',
+        'SUIUSDT',
+        'LTCUSDT',
+      ].map((symbol) => coordinator.request(symbol)),
     ]);
 
     expect(all).toHaveLength(12);
@@ -45,7 +60,10 @@ describe('DepthSnapshotCoordinator', () => {
     const time = testClock();
     let calls = 0;
     const coordinator = new DepthSnapshotCoordinator(
-      async () => { calls++; throw { status: 429, response: { headers: { 'retry-after': '10' } } }; },
+      async () => {
+        calls++;
+        throw { status: 429, response: { headers: { 'retry-after': '10' } } };
+      },
       {},
       { ...time, jitterMs: 0 },
     );
@@ -65,7 +83,10 @@ describe('DepthSnapshotCoordinator', () => {
     const time = testClock(3_000_000_000_000);
     let calls = 0;
     const coordinator = new DepthSnapshotCoordinator(
-      async () => { calls++; throw new Error('Way too many requests; IP banned until ' + (time.clock.now() + 20_000)); },
+      async () => {
+        calls++;
+        throw new Error('Way too many requests; IP banned until ' + (time.clock.now() + 20_000));
+      },
       {},
       { ...time, jitterMs: 0 },
     );
@@ -84,7 +105,10 @@ describe('DepthSnapshotCoordinator', () => {
     const time = testClock(4_000_000_000_000);
     let calls = 0;
     const coordinator = new DepthSnapshotCoordinator(
-      async () => { calls++; throw new Error('snapshot failed'); },
+      async () => {
+        calls++;
+        throw new Error('snapshot failed');
+      },
       {},
       { ...time, jitterMs: 0 },
     );
@@ -110,7 +134,13 @@ describe('DepthSnapshotCoordinator', () => {
         return { symbol };
       },
       {},
-      { clock: { now: () => current }, sleep: async (ms) => { current += ms; }, jitterMs: 0 },
+      {
+        clock: { now: () => current },
+        sleep: async (ms) => {
+          current += ms;
+        },
+        jitterMs: 0,
+      },
     );
 
     const requests = ['ETHUSDT', 'BTCUSDT', 'SOLUSDT'].map((symbol) => coordinator.request(symbol));
@@ -167,6 +197,37 @@ describe('DepthSnapshotCoordinator', () => {
     await expect(Promise.all(requests)).resolves.toHaveLength(61);
     expect(coordinator.getMetrics().maxWeightPerMinute).toBeLessThanOrEqual(1_200);
     expect(coordinator.getMetrics().totalWeight).toBe(1_220);
+    coordinator.close();
+  });
+
+  it('staggers a post-reconnect resync burst by the configured spacing', async () => {
+    const time = testClock(9_000_000_000_000); // later than every earlier test's simulated ban
+    const dispatchedAt: number[] = [];
+    const coordinator = new DepthSnapshotCoordinator(
+      async (symbol) => {
+        dispatchedAt.push(time.clock.now());
+        return { symbol };
+      },
+      {},
+      { ...time, jitterMs: 0, minSpacingMs: 2_500, maxWeightPerMinute: 2_400 },
+    );
+    const symbols = [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'BNBUSDT',
+      'XRPUSDT',
+      'DOGEUSDT',
+      'ADAUSDT',
+      'AVAXUSDT',
+      'LINKUSDT',
+      'SUIUSDT',
+      'LTCUSDT',
+    ];
+    await Promise.all(symbols.map((symbol) => coordinator.request(symbol)));
+    expect(dispatchedAt).toHaveLength(11);
+    const gaps = dispatchedAt.slice(1).map((at, index) => at - dispatchedAt[index]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(2_500);
     coordinator.close();
   });
 });

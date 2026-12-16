@@ -60,6 +60,12 @@ export function createApplicationInfrastructure(ctx: AppContext) {
       metadataCacheTtlMs: config.execution.metadata_cache_ttl_ms,
       positionLeverageFallback: config.protection.leverage,
       prewarm: config.bot.mode === 'live',
+      reconnect: {
+        baseDelayMs: config.market_data.reconnect_base_delay_ms,
+        maxDelayMs: config.market_data.reconnect_max_delay_ms,
+        stableConnectionMs: config.market_data.stable_connection_ms,
+        proactiveReconnectMs: config.market_data.proactive_reconnect_ms,
+      },
     }),
     stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),

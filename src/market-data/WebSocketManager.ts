@@ -3,7 +3,7 @@ import { Logger } from '../observability/Logger';
 import { BinanceDepthDiffEvent } from './MarketData';
 import { parseAggTrade, parseDepth } from './NormalizedMarketEvents';
 import { MarketDataHub } from './MarketDataHub';
-import { CombinedMarketDataHub } from './CombinedMarketDataHub';
+import { CombinedMarketDataHub, type ReconnectPolicy } from './CombinedMarketDataHub';
 import { MARKET, PUBLIC } from './MarketDataEndpoints';
 import { createWsWebSocket } from './WsWebSocketFactory';
 import type { LocalCausalEventStamp } from './LocalCausalWatermark';
@@ -15,6 +15,8 @@ export interface WebSocketConfig {
   isTestnet?: boolean;
   marketDataHub?: MarketDataHub | CombinedMarketDataHub;
   combinedStreams?: boolean;
+  /** Reconnect backoff / proactive rotation (YAML `market_data:`). */
+  reconnect?: Partial<ReconnectPolicy>;
 }
 
 export class WebSocketManager {
@@ -33,6 +35,7 @@ export class WebSocketManager {
         ? new CombinedMarketDataHub(logger, {
             isTestnet: config.isTestnet,
             watchdogTimeoutMs: config.watchdogTimeoutMs,
+            reconnect: config.reconnect,
             webSocketFactory: createWsWebSocket,
           })
         : new MarketDataHub(logger, {

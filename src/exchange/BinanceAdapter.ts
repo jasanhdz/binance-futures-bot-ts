@@ -218,6 +218,7 @@ function isUnknownOrderError(error: unknown): boolean {
 }
 
 import { WebSocketManager } from '../market-data/WebSocketManager';
+import type { ReconnectPolicy } from '../market-data/CombinedMarketDataHub';
 import type {
   BinanceDepthDiffEvent,
   BinanceDepthSnapshot,
@@ -238,6 +239,8 @@ export interface BinanceExchangeOptions {
   positionLeverageFallback?: number;
   /** Live trading: pre-warm leverage cache, ISOLATED margin, one-way mode and metadata at session start. */
   prewarm?: boolean;
+  /** WebSocket reconnect backoff and proactive rotation (YAML `market_data:`). */
+  reconnect?: Partial<ReconnectPolicy>;
 }
 
 export class BinanceExchange implements Exchange {
@@ -316,7 +319,10 @@ export class BinanceExchange implements Exchange {
     private readonly options: BinanceExchangeOptions = {},
   ) {
     const isTestnet = connection.environment === 'testnet';
-    this.wsManager = new WebSocketManager(this.cli, log, { isTestnet });
+    this.wsManager = new WebSocketManager(this.cli, log, {
+      isTestnet,
+      reconnect: options.reconnect,
+    });
     void this.enqueue(() => this.cli.futuresPing(), DEFAULT_REQUEST_WEIGHT, 'ping')
       .then(() => {
         this.log.info('binance_connected', {
