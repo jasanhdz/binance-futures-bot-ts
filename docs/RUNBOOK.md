@@ -13,8 +13,8 @@ Recordatorio: la estrategia **no tiene ventaja neta demostrada**
    `risk:` y los avisos (`LIVE on MAINNET`, secretos que faltan).
 4. `npm run build && node dist/main.js --check --config <yaml>`: compone el runtime
    offline (sin red, journals ni ledger).
-5. Primero **testnet** (`config/bot.yaml`), y la
-   [lista de validación en testnet](#validación-en-testnet) completa antes de cualquier
+5. Primero **testnet** (`config/bot.yaml` en shadow; `config/bot.testnet-live.yaml` en
+   live), y la [validación en testnet](TESTNET_VALIDATION.md) completa antes de cualquier
    `live` en mainnet.
 6. Cuenta de Binance sin posiciones abiertas en los símbolos del universo: al arrancar
    en live el bot pone modo one-way y margen ISOLATED (Binance solo lo permite sin
@@ -83,8 +83,12 @@ Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
 
 ## Validación en testnet
 
-Con `config/bot.yaml` cambiado a `mode: live` (sigue en `testnet`) y claves de testnet.
-Marca cada punto y guarda los logs.
+La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: config
+`config/bot.testnet-live.yaml` (testnet + live), inyección de fallos `testnet_faults`,
+entrada forzada (`npm run ops:testnet:force-entry`), informe PASS/FAIL/NOT-SEEN
+(`npm run ops:testnet:report`) y ocho sesiones con su lista final. La lista siguiente es el
+resumen de lo que esas sesiones comprueban (incluye dos puntos que siguen siendo manuales:
+el -1021 real y el ledger tras un cierre completo).
 
 - [ ] **Reloj:** desfasa el reloj del host ~2 s (o espera a que ocurra) y comprueba en el
       log `server_clock_synced` con el offset medido; las peticiones firmadas siguen

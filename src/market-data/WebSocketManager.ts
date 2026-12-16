@@ -2,7 +2,7 @@ import { type Binance, type Candle } from 'binance-api-node';
 import { type Logger } from '../observability/Logger';
 import { type BinanceDepthDiffEvent } from './MarketData';
 import { parseAggTrade, parseDepth } from './NormalizedMarketEvents';
-import { MarketDataHub } from './MarketDataHub';
+import { MarketDataHub, type RawWebSocket } from './MarketDataHub';
 import { CombinedMarketDataHub, type ReconnectPolicy } from './CombinedMarketDataHub';
 import { MARKET, PUBLIC } from './MarketDataEndpoints';
 import { createWsWebSocket } from './WsWebSocketFactory';
@@ -17,6 +17,8 @@ export interface WebSocketConfig {
   combinedStreams?: boolean;
   /** Reconnect backoff / proactive rotation (YAML `market_data:`). */
   reconnect?: Partial<ReconnectPolicy>;
+  /** Socket factory for the combined hub (default `createWsWebSocket`). */
+  webSocketFactory?: (url: string) => RawWebSocket;
 }
 
 export class WebSocketManager {
@@ -36,7 +38,7 @@ export class WebSocketManager {
             isTestnet: config.isTestnet,
             watchdogTimeoutMs: config.watchdogTimeoutMs,
             reconnect: config.reconnect,
-            webSocketFactory: createWsWebSocket,
+            webSocketFactory: config.webSocketFactory ?? createWsWebSocket,
           })
         : new MarketDataHub(logger, {
             isTestnet: config.isTestnet,

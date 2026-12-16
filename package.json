@@ -17,6 +17,8 @@
     "test:watch": "vitest",
     "config:check": "ts-node src/config/configCheck.ts",
     "risk:reset": "ts-node src/risk/RiskResetCli.ts",
+    "ops:testnet:force-entry": "ts-node src/ops/TestnetForceEntryCli.ts",
+    "ops:testnet:report": "ts-node src/ops/TestnetSessionReportCli.ts",
     "research:record:freeze": "ts-node -P research/tsconfig.json research/record/MicroBurstCollectorFreeze.ts",
     "research:record:supervise": "ts-node -P research/tsconfig.json research/record/MicroBurstCaptureSupervisor.ts",
     "research:replay:exact": "ts-node -P research/tsconfig.json research/replay/MicroBurstExactReplayCli.ts",

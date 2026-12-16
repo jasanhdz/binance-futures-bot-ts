@@ -548,6 +548,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
   return {
     runtime,
     entries,
+    closeCoordinator: deps.closeCoordinator,
     clearSymbolEntryBlocks,
     supervisor,
     settlement,

@@ -22,5 +22,25 @@ describe('startup banner', () => {
     expect(text).toContain('max 20 trades/day, daily loss stop 3.0%, halt after 3 net losses');
     expect(text).toContain('Config: config/bot.mainnet.yaml (sha256 ffffffffffff)');
     expect(text).toContain('Commit: aaaaaaaaaaaa');
+    expect(text).not.toContain('FAULT');
+  });
+
+  it('announces active testnet fault injection loudly, first and last', () => {
+    const config = testConfig({
+      bot: { environment: 'testnet', mode: 'live' },
+      testnet_faults: { reject_next_stops: 1, clock_skew_ms: 2000 },
+    });
+    const lines = formatStartupBanner(
+      startupBannerFields({
+        config,
+        loaded: { config, path: `${REPO_ROOT}/config/bot.testnet-live.yaml`, hash: 'f'.repeat(64) },
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    ).split('\n');
+    expect(lines[0]).toContain('TESTNET FAULT INJECTION ACTIVE');
+    expect(lines[1]).toBe('FAULTS: clock_skew_ms=2000, reject_next_stops=1');
+    expect(lines.at(-1)).toBe('⚠️ TESTNET FAULTS ACTIVE: clock_skew_ms=2000, reject_next_stops=1');
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -173,6 +174,79 @@ describe('bot config schema', () => {
     ).toBe('live');
   });
 
+  it('offline checks downgrade missing live credentials to warnings; real startup still fails', () => {
+    const file = writeYaml('bot:\n  mode: live\nuniverse:\n  symbols: [BTCUSDT]\n');
+    const loaded = loadConfig({ path: file, secrets: testSecrets(), secretProblems: 'warn' });
+    expect(loaded.config.bot.mode).toBe('live');
+    expect(loaded.warnings).toEqual([expect.stringMatching(/no Binance testnet API key/)]);
+    expect(() => loadConfig({ path: file, secrets: testSecrets() })).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ path: file, secrets: testSecrets(), secretProblems: 'throw' }),
+    ).toThrow(ConfigError);
+  });
+
+  it('testnet_faults default to off and are rejected on mainnet', () => {
+    expect(testConfig().testnet_faults).toEqual({
+      clock_skew_ms: 0,
+      reject_next_stops: 0,
+      delay_stop_confirmation_ms: 0,
+      drop_market_ws_after_ms: 0,
+      drop_user_stream_after_ms: 0,
+    });
+    expect(
+      testConfig({ testnet_faults: { reject_next_stops: 1, clock_skew_ms: 2000 } }).testnet_faults,
+    ).toMatchObject({ reject_next_stops: 1, clock_skew_ms: 2000 });
+    const rejected = problems(() =>
+      parseBotConfig({
+        bot: { environment: 'mainnet' },
+        universe: { symbols: ['BTCUSDT'] },
+        testnet_faults: { reject_next_stops: 1, drop_user_stream_after_ms: 5000 },
+      }),
+    );
+    expect(rejected).toEqual([
+      'testnet_faults.reject_next_stops: fault injection is only allowed with bot.environment: testnet',
+      'testnet_faults.drop_user_stream_after_ms: fault injection is only allowed with bot.environment: testnet',
+    ]);
+    // Explicit all-off values are fine on mainnet.
+    expect(
+      parseBotConfig({
+        bot: { environment: 'mainnet' },
+        universe: { symbols: ['BTCUSDT'] },
+        testnet_faults: { reject_next_stops: 0 },
+      }).bot.environment,
+    ).toBe('mainnet');
+    expect(
+      problems(() =>
+        parseBotConfig({ universe: { symbols: ['BTCUSDT'] }, testnet_faults: { unknown: 1 } }),
+      ),
+    ).toEqual(['testnet_faults: unknown key(s) "unknown"']);
+  });
+
+  it('keeps the config hash stable when no fault is active', () => {
+    const base = testConfig();
+    const { testnet_faults: _faults, ...withoutFaults } = base;
+    const canonical = (value: unknown): string =>
+      Array.isArray(value)
+        ? `[${value.map(canonical).join(',')}]`
+        : value && typeof value === 'object'
+          ? `{${Object.keys(value)
+              .sort()
+              .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+              .map(
+                (key) =>
+                  `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`,
+              )
+              .join(',')}}`
+          : JSON.stringify(value);
+    // Same hash as before the section existed.
+    expect(configHash(base)).toBe(
+      createHash('sha256').update(canonical(withoutFaults)).digest('hex'),
+    );
+    expect(configHash(base)).not.toBe(
+      configHash(testConfig({ testnet_faults: { clock_skew_ms: 1 } })),
+    );
+  });
+
   it('shadow and off modes need no credentials', () => {
     for (const mode of ['shadow', 'off'] as const)
       expect(checkSecretsForConfig(testConfig({ bot: { mode } }), testSecrets())).toEqual([]);
@@ -205,6 +279,52 @@ describe('committed config files', () => {
       secrets: testSecrets(),
     });
     expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'shadow' });
+  });
+
+  it('no committed config combines environment: mainnet with mode: live', () => {
+    const dir = path.join(REPO_ROOT, 'config');
+    const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const name of files) {
+      const { config } = loadConfig({
+        path: path.join(dir, name),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      });
+      expect(
+        config.bot.environment === 'mainnet' && config.bot.mode === 'live',
+        `${name} must not be mainnet + live`,
+      ).toBe(false);
+      if (config.bot.environment === 'mainnet')
+        expect(Object.values(config.testnet_faults).every((value) => value === 0)).toBe(true);
+    }
+  });
+
+  it('config/bot.testnet-live.yaml is testnet + live with conservative risk and faults off', () => {
+    const loaded = loadConfig({
+      path: path.join(REPO_ROOT, 'config/bot.testnet-live.yaml'),
+      secrets: testSecrets(),
+      secretProblems: 'warn',
+    });
+    const { config } = loaded;
+    expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'live' });
+    expect(config.risk).toMatchObject({
+      per_trade_pct: 0.0025,
+      max_leverage: 3,
+      max_open_positions: 1,
+    });
+    expect(config.universe.symbols).toEqual(['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'DOGEUSDT']);
+    expect(config.telegram.enabled).toBe(true);
+    expect(config.logging.to_file).toBe(true);
+    expect(Object.values(config.testnet_faults).every((value) => value === 0)).toBe(true);
+    // Without keys the offline check warns; real startup refuses.
+    expect(loaded.warnings).toHaveLength(1);
+    expect(() =>
+      loadConfig({
+        path: path.join(REPO_ROOT, 'config/bot.testnet-live.yaml'),
+        secrets: testSecrets(),
+      }),
+    ).toThrow(/no Binance testnet API key/);
   });
 
   it('config/bot.mainnet.yaml preserves the former live values but ships in shadow mode', () => {

@@ -138,6 +138,8 @@ export class UserDataStream {
         return;
       }
       this.metrics.events++;
+      if (parsed.type === 'ACCOUNT_UPDATE' || parsed.type === 'ORDER_TRADE_UPDATE')
+        this.deps.logger.info('user_data_event_received', describeUserDataEvent(parsed));
       try {
         this.deps.onEvent(parsed);
       } catch (error) {
@@ -197,6 +199,7 @@ export class UserDataStream {
     try {
       await this.deps.keepAliveListenKey(key);
       this.metrics.keepalives++;
+      this.deps.logger.info('user_data_keepalive_ok', { keepalives: this.metrics.keepalives });
     } catch (error) {
       const code = Number((error as { code?: unknown })?.code);
       this.deps.logger.warn('user_data_keepalive_failed', { error: String(error), code });
@@ -254,4 +257,29 @@ export class UserDataStream {
     this.status = status;
     this.deps.onStatus?.(status);
   }
+}
+
+/** Compact, secret-free summary of an account/order event for the logs. */
+function describeUserDataEvent(event: UserDataEvent): Record<string, unknown> {
+  if (event.type === 'ORDER_TRADE_UPDATE') {
+    const order = event.raw.o;
+    return {
+      type: event.type,
+      symbol: order.s,
+      orderType: order.o,
+      execution: order.x,
+      status: order.X,
+      clientOrderId: order.c,
+    };
+  }
+  if (event.type === 'ACCOUNT_UPDATE')
+    return {
+      type: event.type,
+      reason: event.raw.a.m ?? null,
+      positions: (event.raw.a.P ?? []).map((position) => ({
+        symbol: position.s,
+        amount: position.pa,
+      })),
+    };
+  return { type: event.type };
 }

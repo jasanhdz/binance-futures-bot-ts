@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RawWebSocket } from '../market-data/MarketDataHub';
 import { UserDataStream } from './UserDataStream';
-import { ACCOUNT_UPDATE_OPEN, LISTEN_KEY_EXPIRED } from './fixtures/userDataEvents';
+import {
+  ACCOUNT_UPDATE_OPEN,
+  LISTEN_KEY_EXPIRED,
+  ORDER_TRADE_UPDATE_STOP_FILLED,
+} from './fixtures/userDataEvents';
 
 class FakeWebSocket implements RawWebSocket {
   onopen: ((event: unknown) => void) | null = null;
@@ -69,6 +73,31 @@ describe('UserDataStream', () => {
     await h.stream.stop();
     expect(h.closeListenKey).toHaveBeenCalledWith('key-1');
     expect(h.stream.getStatus()).toBe('stopped');
+  });
+
+  it('logs a compact line per account/order event and per successful keepalive', async () => {
+    vi.useFakeTimers();
+    logger.info.mockClear();
+    const h = harness({ keepaliveIntervalMs: 60_000 });
+    await h.stream.start();
+    h.sockets[0].open();
+    h.sockets[0].send(ACCOUNT_UPDATE_OPEN);
+    h.sockets[0].send(ORDER_TRADE_UPDATE_STOP_FILLED);
+    expect(logger.info).toHaveBeenCalledWith(
+      'user_data_event_received',
+      expect.objectContaining({ type: 'ACCOUNT_UPDATE' }),
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      'user_data_event_received',
+      expect.objectContaining({
+        type: 'ORDER_TRADE_UPDATE',
+        symbol: ORDER_TRADE_UPDATE_STOP_FILLED.o.s,
+        status: ORDER_TRADE_UPDATE_STOP_FILLED.o.X,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(logger.info).toHaveBeenCalledWith('user_data_keepalive_ok', { keepalives: 1 });
+    await h.stream.stop();
   });
 
   it('sends a keepalive every 30 minutes', async () => {

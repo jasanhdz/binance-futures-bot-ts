@@ -36,6 +36,7 @@ import {
   defaultMicroBurstConfig,
   type MicroBurstConfig,
   type MicroBurstExitMarketEvidence,
+  type OrderBookSnapshot,
 } from '../domain/MicroBurstTypes';
 import { analyzeBookPressure } from '../domain/MicroBurstBookPressureAnalyzer';
 import {
@@ -1131,6 +1132,24 @@ export class MicroBurstRuntime {
 
   readExecutionBook(symbol: string) {
     return this.symbolStates.get(symbol)?.book.getSnapshot();
+  }
+
+  /**
+   * Read-only watermarks of the live inputs (book, taker flow, BTC context) for an
+   * operator-built entry request (the testnet forced-entry tool). Undefined fields
+   * mean the input is not available yet.
+   */
+  readInputWatermarks(symbol: string): {
+    book: OrderBookSnapshot | undefined;
+    flowEventAtMs: number | undefined;
+    btcEventAtMs: number | undefined;
+  } {
+    const state = this.symbolStates.get(symbol);
+    return {
+      book: state?.book.getSnapshot() ?? undefined,
+      flowEventAtMs: state?.aggTradeBuffer.getTakerFlow().eventWatermarkMs ?? undefined,
+      btcEventAtMs: this.btcProvider?.getBtcContext()?.observedAtMs,
+    };
   }
 
   validateEntryMarket(intent: StrategyExecutionIntent, quantity: number): string | undefined {

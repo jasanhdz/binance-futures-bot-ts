@@ -14,8 +14,11 @@ estado"). The default configuration is testnet + shadow (no orders).
 ## Safety rules (non-negotiable)
 
 - **Never run the bot in `live` mode or against mainnet**, and never contact Binance with
-  signed requests. Do not change `bot.mode` to `live` or `bot.environment` to `mainnet`
-  in committed configs.
+  signed requests. Committed configs may use `mode: live` **only** together with
+  `environment: testnet` (`config/bot.testnet-live.yaml`, fake money, run by the owner);
+  never combine `environment: mainnet` with `mode: live` in a committed config (a test in
+  `src/config/loadConfig.test.ts` enforces it). `testnet_faults` is testnet-only (the
+  schema rejects it on mainnet).
 - **Never read, print, copy or commit `.env`** (or any secret). Use
   `--env-file /dev/null` for every command that loads config:
   `npm run config:check -- --env-file /dev/null`, `node dist/main.js --check --env-file /dev/null`.
@@ -49,8 +52,9 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/notifications/` | Telegram. |
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
+| `src/ops/` | Operator CLIs for the testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`). |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |
-| `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow). |
+| `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow), `bot.testnet-live.yaml` (testnet, live: validation kit). |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
 ## Commands
@@ -66,9 +70,10 @@ npm run lint:fix && npm run format # auto-fixes
 npm run research:<name> -- --help  # research tooling (see research/README.md)
 ```
 
-Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset` or
-`research:audit:account` / `research:record:*` unless explicitly asked (they open network
-connections or touch persisted state).
+Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
+`ops:testnet:force-entry` or `research:audit:account` / `research:record:*` unless
+explicitly asked (they open network connections or touch persisted state). Their `--help`
+is offline; `ops:testnet:report` only reads logs.
 
 ## Conventions
 

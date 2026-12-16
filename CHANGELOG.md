@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — kit de validación en testnet
+
+- **`config/bot.testnet-live.yaml`**: testnet + `mode: live` con riesgo conservador
+  (0,25 % por operación, máx. 3x, 1 posición), universo BTCUSDT/ETHUSDT/SOLUSDT/DOGEUSDT,
+  datos y logs propios (`data/testnet-live/`, `logs/testnet-live/`). Es el único fichero
+  versionado con `live`; un test falla si algún `config/*.yaml` combina `mainnet` y `live`.
+- **`config:check` y `--check`** avisan (warning) de que faltan claves para `live` en vez de
+  fallar; el arranque real sigue fallando.
+- **Nueva sección `testnet_faults`** (todo a 0 por defecto, prohibida en mainnet):
+  `clock_skew_ms`, `reject_next_stops`, `delay_stop_confirmation_ms`,
+  `drop_market_ws_after_ms`, `drop_user_stream_after_ms`. Decoradores del puerto
+  `Exchange`, de las fábricas de WebSocket y del reloj local, conectados solo en
+  `src/bootstrap/`. El banner de arranque avisa en mayúsculas. La sección no entra en el
+  hash de configuración mientras esté apagada (los hashes existentes no cambian).
+- **Nuevos eventos de log** (info): `entry_filled`, `initial_stop_confirmed`,
+  `order_params_formatted`, `user_data_event_received`, `user_data_keepalive_ok`,
+  `startup_open_positions`, `testnet_faults_active`, `testnet_fault_*`.
+- **`npm run ops:testnet:force-entry`**: una entrada sintética por el camino real
+  (admisión de riesgo, tamaño, journals, stop), gestionada por el supervisor y cerrada
+  tras `--hold-ms` por el coordinador durable de cierres. Solo testnet + live.
+- **`npm run ops:testnet:report`**: tabla PASS/FAIL/NOT-SEEN de la lista de validación a
+  partir de los logs (solo lectura).
+- Guía: [docs/TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md).
+
 ## Unreleased — refactor/micro-core
 
 Refactor completo sobre la etiqueta `archive/pre-micro-core-20261216` (árbol anterior).

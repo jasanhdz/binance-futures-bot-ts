@@ -8,14 +8,17 @@
 import * as yaml from 'js-yaml';
 import { readBuildInfo } from './buildInfo';
 import { ConfigError, loadConfig, readFlag, resolveConfigPath } from './loadConfig';
+import { activeTestnetFaults } from './schema';
 import { credentialsFor, describeSecrets, hasCredentials, loadSecrets } from './secrets';
 
 export function runConfigCheck(argv: readonly string[]): string {
   const envFile = readFlag(argv, '--env-file');
   const secrets = loadSecrets(envFile ? { envFile } : {});
-  const loaded = loadConfig({ path: resolveConfigPath(argv), secrets });
+  const loaded = loadConfig({ path: resolveConfigPath(argv), secrets, secretProblems: 'warn' });
   const { config } = loaded;
-  const warnings: string[] = [];
+  const warnings: string[] = (loaded.warnings ?? []).map(
+    (problem) => `${problem} - the bot will refuse to start until it is set`,
+  );
   if (config.telegram.enabled && (!secrets.telegram.botToken || !secrets.telegram.chatId))
     warnings.push('telegram.enabled is true but TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are missing');
   if (
@@ -27,6 +30,11 @@ export function runConfigCheck(argv: readonly string[]): string {
     );
   if (config.bot.mode === 'live' && config.bot.environment === 'mainnet')
     warnings.push('LIVE on MAINNET: real money orders will be sent');
+  const faults = activeTestnetFaults(config.testnet_faults);
+  if (faults.length)
+    warnings.push(
+      `TESTNET FAULT INJECTION ACTIVE: ${faults.map((key) => `${key}=${config.testnet_faults[key]}`).join(', ')}`,
+    );
   return [
     `# config file: ${loaded.path}`,
     `# config sha256: ${loaded.hash}`,

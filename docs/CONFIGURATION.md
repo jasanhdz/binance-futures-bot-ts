@@ -5,7 +5,7 @@ Dos fuentes, con papeles distintos:
 | Fuente | Contiene | Versionado |
 | ------ | -------- | ---------- |
 | `.env` (plantilla `.env.example`) | **Solo secretos** e identidades: claves de Binance, token y chat de Telegram. | Nunca. |
-| YAML (`config/bot.yaml`, `config/bot.mainnet.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
+| YAML (`config/bot.yaml`, `config/bot.mainnet.yaml`, `config/bot.testnet-live.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
 
 El esquema con tipos, rangos y defaults está en `src/config/schema.ts` (zod). Si una
 clave falta en el YAML se usa su default; si una sección entera falta, también (salvo
@@ -28,7 +28,9 @@ fichero `.env` de la raíz y encima la variable de entorno real del proceso (est
 
 Cuándo hacen falta las claves:
 
-- `mode: live` exige claves del entorno elegido; si faltan, el arranque falla.
+- `mode: live` exige claves del entorno elegido; si faltan, el arranque falla. Las
+  comprobaciones offline (`npm run config:check`, `node dist/main.js --check`) solo lo
+  avisan como *warning* para poder validar `config/bot.testnet-live.yaml` sin claves.
 - En `shadow`/`off` sin claves el bot funciona con datos públicos, pero **no abre el
   ledger de pérdidas** (no hay cuenta que proteger).
 - El ledger se identifica por el sha256 de la clave API: cambiar de clave = otro ledger.
@@ -58,6 +60,17 @@ BOT_CONFIG=config/bot.mainnet.yaml npm start
 
 Ficheros privados: `config/*.local.yaml` está en `.gitignore`.
 
+Ficheros versionados:
+
+| Fichero | Entorno | Modo | Uso |
+| ------- | ------- | ---- | --- |
+| `config/bot.yaml` | testnet | shadow | Default seguro. |
+| `config/bot.mainnet.yaml` | mainnet | shadow | Valores de mainnet; nunca se versiona en `live`. |
+| `config/bot.testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)). Único fichero versionado con `mode: live`. |
+
+Un test (`src/config/loadConfig.test.ts`) falla si algún `config/*.yaml` versionado
+combina `environment: mainnet` con `mode: live`.
+
 ## Validación
 
 - Todos los objetos son `.strict()`: **una clave desconocida o mal escrita es un error de
@@ -73,14 +86,17 @@ Ficheros privados: `config/*.local.yaml` está en `.gitignore`.
   - la política de salida resultante pasa `validMicroBurstContextualConfig` (p. ej.
     `exit_intelligence_min_evidence_families` entre 2 y 5, umbrales de presión en (0, 1],
     `exit_structural_lock_progress` en (0, 1));
-  - `mode: live` sin claves del entorno → error.
+  - `testnet_faults` con cualquier valor distinto de 0 y `bot.environment: mainnet` →
+    error;
+  - `mode: live` sin claves del entorno → error (warning en `config:check`/`--check`).
 - Los errores se listan todos juntos; el proceso sale con código 1.
 
 ## Hash de configuración y trazabilidad
 
 - `loadConfig` calcula el **sha256 de la config efectiva** (con defaults, JSON canónico
   con claves ordenadas). Dos YAML con distinto formato pero el mismo contenido dan el
-  mismo hash.
+  mismo hash. La sección `testnet_faults` solo entra en el hash cuando algún fallo está
+  activo, así que los ficheros que no la usan conservan el hash que tenían.
 - El hash y el **commit git** (`src/config/buildInfo.ts`; `-dirty` si hay cambios sin
   commitear; `unknown` sin git, p. ej. en Docker) se muestran en el banner de arranque y
   en `config:check`, y se graban en identidades de estrategia, operaciones y logs.
@@ -287,6 +303,25 @@ brackets, break-even y trailing. Las posiciones de micro-burst usan su propia po
 | `diagnostics.enabled` | booleano | `true` | Servidor HTTP `GET /diagnostics/market-data`. | |
 | `diagnostics.host` | string | `127.0.0.1` | Interfaz de escucha. | |
 | `diagnostics.port` | entero 1–65535 | `8010` | Puerto. | |
+
+### `testnet_faults`
+
+Inyección de fallos **solo para testnet**, para provocar a demanda caminos de fallo que
+no se pueden forzar de otro modo (guía: [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
+Todo vale 0 (apagado) por defecto. Cualquier valor distinto de 0 con
+`bot.environment: mainnet` es un error de configuración. Con algún fallo activo, el
+banner de arranque (consola y Telegram) lo anuncia en mayúsculas y se registra
+`testnet_faults_active`. Se implementan como decoradores del puerto `Exchange` y de las
+fábricas de WebSocket, conectados solo en `src/bootstrap/` (no hay código de fallos en la
+lógica de dominio).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `testnet_faults.clock_skew_ms` | entero −60000–60000 | `0` | Desplaza el reloj local antes de la corrección de `ServerClock` (p. ej. 2000 = 2 s adelantado). La sincronización debe medir un offset ≈ −valor y las peticiones firmadas no deben fallar con -1021. | prohibido |
+| `testnet_faults.reject_next_stops` | entero 0–100 | `0` | Las siguientes *n* colocaciones de stop protector fallan como si Binance devolviera -2021 (no se envían). | prohibido |
+| `testnet_faults.delay_stop_confirmation_ms` | entero ≥ 0 | `0` | Un stop aceptado no es visible para las lecturas de confirmación durante este tiempo (dispara el vigilante de posición sin proteger si supera `execution.max_unprotected_ms`). | prohibido |
+| `testnet_faults.drop_market_ws_after_ms` | entero ≥ 0 | `0` | Cierra a la fuerza, una sola vez, los sockets de datos de mercado este tiempo después de crear el primero. | prohibido |
+| `testnet_faults.drop_user_stream_after_ms` | entero ≥ 0 | `0` | Cierra a la fuerza, una sola vez, el socket del user-data stream este tiempo después de crearlo. | prohibido |
 
 ## Añadir o cambiar una clave
 

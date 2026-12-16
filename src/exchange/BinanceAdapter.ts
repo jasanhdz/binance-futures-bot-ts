@@ -222,6 +222,7 @@ function isUnknownOrderError(error: unknown): boolean {
 
 import { WebSocketManager } from '../market-data/WebSocketManager';
 import type { ReconnectPolicy } from '../market-data/CombinedMarketDataHub';
+import type { RawWebSocket } from '../market-data/MarketDataHub';
 import type {
   BinanceDepthDiffEvent,
   BinanceDepthSnapshot,
@@ -248,6 +249,11 @@ export interface BinanceExchangeOptions {
   userDataStream?: { enabled: boolean; keepaliveIntervalMs?: number };
   /** `execution.account_state_max_age_ms`: stream-backed reads younger than this skip REST. */
   accountStateMaxAgeMs?: number;
+  /** Local wall clock behind ServerClock (default Date.now; testnet clock-skew injection). */
+  localClock?: () => number;
+  /** WebSocket factories (default `createWsWebSocket`; testnet socket-drop injection). */
+  marketDataSocketFactory?: (url: string) => RawWebSocket;
+  userDataSocketFactory?: (url: string) => RawWebSocket;
 }
 
 export class BinanceExchange implements Exchange {
@@ -256,6 +262,7 @@ export class BinanceExchange implements Exchange {
     fetchServerTime: () => this.fetchServerTimeForClock(),
     intervalMs: this.options.clockSyncIntervalMs ?? 60_000,
     logger: this.log,
+    localNow: this.options.localClock,
   });
   private cli = withSignedRequestPolicy(
     Binance({
@@ -333,6 +340,7 @@ export class BinanceExchange implements Exchange {
     this.wsManager = new WebSocketManager(this.cli, log, {
       isTestnet,
       reconnect: options.reconnect,
+      webSocketFactory: options.marketDataSocketFactory,
     });
     void this.enqueue(() => this.cli.futuresPing(), DEFAULT_REQUEST_WEIGHT, 'ping')
       .then(() => {
@@ -424,7 +432,7 @@ export class BinanceExchange implements Exchange {
         );
       },
       wsBaseUrl: this.connection.wsBaseUrl,
-      webSocketFactory: createWsWebSocket,
+      webSocketFactory: this.options.userDataSocketFactory ?? createWsWebSocket,
       onEvent: (event) => this.accountState.apply(event),
       onStatus: (status) => {
         this.accountState.setStreamHealthy(status === 'open');
@@ -855,6 +863,19 @@ export class BinanceExchange implements Exchange {
    * Plain-decimal price at the symbol's tick (see exchange/format.ts). Without
    * cached filters the value is still sent as a plain decimal, never exponent form.
    */
+  /**
+   * Audit of the exact decimal strings sent for an order (testnet validation checks
+   * that no quantity/price ever leaves in exponent notation).
+   */
+  private logOrderParams(
+    kind: 'MARKET_OPEN' | 'STOP_MARKET' | 'MARKET_CLOSE',
+    symbol: string,
+    params: { quantity?: string; triggerPrice?: string },
+    clientOrderId?: string,
+  ): void {
+    this.log.info('order_params_formatted', { kind, symbol, ...params, clientOrderId });
+  }
+
   private formatPrice(symbol: string, price: number): string {
     const { tickSize } = this.cachedOrderSteps(symbol);
     return tickSize ? formatPriceAtTick(price, tickSize) : formatDecimal(price);
@@ -1654,6 +1675,7 @@ export class BinanceExchange implements Exchange {
       ...(clientOrderId ? { newClientOrderId: clientOrderId } : {}),
     };
     const payload = hedge ? { ...base, positionSide: side } : base;
+    this.logOrderParams('MARKET_OPEN', symbol, { quantity: base.quantity }, clientOrderId);
 
     const t0 = Date.now();
     // The stream cannot answer for this symbol until it reports the order's effect.
@@ -1898,6 +1920,15 @@ export class BinanceExchange implements Exchange {
         : { quantity: this.formatQuantity(request.symbol, request.quantity!), reduceOnly: 'true' }),
       clientAlgoId: request.clientOrderId,
     };
+    this.logOrderParams(
+      'STOP_MARKET',
+      request.symbol,
+      {
+        triggerPrice: params.triggerPrice,
+        ...('quantity' in params ? { quantity: params.quantity } : {}),
+      },
+      request.clientOrderId,
+    );
     const receipt = await this.enqueue(
       () => this.placeAlgoOrderRaw(params),
       DEFAULT_REQUEST_WEIGHT,
@@ -2344,6 +2375,13 @@ export class BinanceExchange implements Exchange {
     )
       throw new Error('CLOSE_REQUEST_INVALID');
     this.accountState?.markDirty(request.symbol, this.nowMs());
+    const closeQuantity = this.formatQuantity(request.symbol, request.quantity);
+    this.logOrderParams(
+      'MARKET_CLOSE',
+      request.symbol,
+      { quantity: closeQuantity },
+      request.clientOrderId,
+    );
     try {
       await this.enqueue(
         () =>
@@ -2351,7 +2389,7 @@ export class BinanceExchange implements Exchange {
             symbol: request.symbol,
             type: 'MARKET',
             side: request.side === 'LONG' ? 'SELL' : 'BUY',
-            quantity: this.formatQuantity(request.symbol, request.quantity),
+            quantity: closeQuantity,
             positionSide: request.positionSide,
             ...(request.positionSide === 'BOTH' ? { reduceOnly: 'true' as const } : {}),
             newClientOrderId: request.clientOrderId,

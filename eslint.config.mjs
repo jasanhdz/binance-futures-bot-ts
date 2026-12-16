@@ -57,6 +57,7 @@ export default tseslint.config(
       'src/main.ts',
       'src/config/configCheck.ts',
       'src/risk/RiskResetCli.ts',
+      'src/ops/*Cli.ts',
       // The logger itself.
       'src/observability/FsLogger.ts',
       // Fallbacks used before/without an injected Logger (state store load/save

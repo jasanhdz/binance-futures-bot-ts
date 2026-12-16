@@ -258,6 +258,16 @@ export class OrderExecutionService implements StrategyExecutionPort {
         avgFillPrice: order.avgPrice > 0 ? order.avgPrice : undefined,
       };
       Object.assign(baseMetadata, { fill });
+      this.logger.info('entry_filled', {
+        symbol: intent.symbol,
+        side: intent.side,
+        tradeId: intent.tradeId,
+        orderId: order.orderId,
+        status: order.status ?? null,
+        executedQty: executedQty ?? null,
+        avgPrice: fill.avgFillPrice ?? null,
+        requestedQty: quantity,
+      });
       if (executedQty === 0 && order.status && TERMINAL_UNFILLED.has(order.status)) {
         // The market order expired without a fill; cross-check that no position appeared.
         const position = await this.exchange.readActivePosition(intent.symbol, intent.side);
@@ -363,6 +373,14 @@ export class OrderExecutionService implements StrategyExecutionPort {
       };
       const protectedAtStart = this.now();
       let stopOk = await this.config.stopCoordinator.supervise(stopInput, protectionIdentity, true);
+      if (stopOk)
+        this.logger.info('initial_stop_confirmed', {
+          symbol: intent.symbol,
+          side: intent.side,
+          tradeId: intent.tradeId,
+          stopPrice,
+          unprotectedMs: this.now() - protectedAtStart,
+        });
       const rejection = stopOk
         ? undefined
         : this.config.stopCoordinator.stopRejection(intent.tradeId);

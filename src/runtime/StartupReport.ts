@@ -107,6 +107,16 @@ export async function reportStartup(
       metadata: { event: 'startup' },
     });
   }
+  logger.info('startup_open_positions', {
+    count: positions.length,
+    positions: positions.map((position) => ({
+      symbol: position.symbol,
+      side: position.side,
+      strategy: position.strategy ?? null,
+      size: position.size,
+      stopPrice: position.slPrice ?? null,
+    })),
+  });
   if (positions.length === 0) {
     await deps.history.logAccountSnapshot({
       symbol: input.symbols[0],
