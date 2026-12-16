@@ -4,8 +4,8 @@ import {
   computeHorizonOutcome,
   computeEntryModels,
   sideAwareReturnBps,
-} from '../research/MicroBurstOutcomeEngine';
-import { ShadowSignalSnapshot } from '../research/MicroBurstOutcomeTypes';
+} from '../telemetry/MicroBurstOutcomeEngine';
+import { ShadowSignalSnapshot } from '../telemetry/MicroBurstOutcomeTypes';
 
 function makeSignal(overrides: Partial<ShadowSignalSnapshot> = {}): ShadowSignalSnapshot {
   return freezeSignalSnapshot({

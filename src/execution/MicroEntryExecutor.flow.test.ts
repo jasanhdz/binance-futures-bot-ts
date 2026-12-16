@@ -17,8 +17,8 @@ import { sizeMicroBurstLiveEntry } from '../strategies/micro-burst/application/M
 import { validateMicroBurstEntryMarket } from '../strategies/micro-burst/domain/MicroBurstEntryMarketGuard';
 import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
 import type { TradingExchangePort } from '../exchange/Exchange';
-import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
-import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
+import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
+import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitRuntime';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
 import { RuntimeTasks } from '../runtime/RuntimeTasks';
 import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';

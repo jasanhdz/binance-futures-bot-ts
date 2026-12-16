@@ -1,7 +1,7 @@
 import { isMicroBurstPolicy, isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import type { MicroBurstPositionManagerExecution } from '../strategies/micro-burst/application/MicroBurstPositionManager';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type { TradingExchangePort } from '../exchange/Exchange';
 import type { DurableCloseCoordinator } from '../execution/DurableCloseCoordinator';
 import type { DurableStopCoordinator } from '../execution/DurableStopCoordinator';

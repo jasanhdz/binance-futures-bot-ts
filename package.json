@@ -4,27 +4,27 @@
   "main": "dist/main.js",
   "license": "MIT",
   "scripts": {
-    "format": "prettier --write .",
-    "dev": "nodemon",
-    "dev:mainnet": "BOT_CONFIG=config/bot.mainnet.yaml nodemon",
-    "build": "tsc -p tsconfig.json",
+    "dev": "nodemon --watch src --watch config --ext ts,yaml --exec \"ts-node src/main.ts --config config/bot.yaml\"",
     "start": "node dist/main.js",
-    "start:mainnet": "node dist/main.js --config config/bot.mainnet.yaml",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "config:check": "ts-node src/config/configCheck.ts",
     "risk:reset": "ts-node src/risk/RiskResetCli.ts",
-    "test": "vitest run",
-    "test:safety": "bash scripts/run-safety-validation.sh",
-    "audit:usdm-readonly": "node dist/tooling/audit/binance-usdm-readonly/binance-usdm-readonly-audit.js",
-    "audit:usdm-readonly:static": "node dist/tooling/audit/binance-usdm-readonly/binance-usdm-readonly-static-safety.js",
-    "micro-burst:collector-freeze": "ts-node src/tooling/micro-burst/MicroBurstCollectorFreeze.ts",
-    "micro-burst:collector-supervise": "ts-node src/tooling/micro-burst/MicroBurstCaptureSupervisor.ts",
-    "micro-burst:paired-replay": "ts-node src/tooling/micro-burst/MicroBurstPairedReplayCli.ts",
-    "micro-burst:analyze-shadow": "ts-node scripts/micro-burst-analyze-shadow.ts",
-    "micro-burst:analyze-generic-shadow": "ts-node scripts/micro-burst-analyze-generic-shadow.ts",
-    "micro-burst:audit-historical-export": "ts-node scripts/micro-burst-audit-historical-export.ts",
-    "micro-burst:audit-historical-get": "ts-node scripts/micro-burst-audit-historical-get.ts",
-    "micro-burst:migrate-historical-external": "ts-node scripts/micro-burst-migrate-historical-external.ts",
-    "micro-burst:reconcile-historical": "ts-node scripts/micro-burst-reconcile-historical.ts"
+    "research:record:freeze": "ts-node -P research/tsconfig.json research/record/MicroBurstCollectorFreeze.ts",
+    "research:record:supervise": "ts-node -P research/tsconfig.json research/record/MicroBurstCaptureSupervisor.ts",
+    "research:replay:exact": "ts-node -P research/tsconfig.json research/replay/MicroBurstExactReplayCli.ts",
+    "research:replay:paired": "ts-node -P research/tsconfig.json research/replay/MicroBurstPairedReplayCli.ts",
+    "research:replay:patterns": "ts-node -P research/tsconfig.json research/replay/MicroBurstPatternComparison.ts",
+    "research:analyze:signals": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowSignalsCli.ts",
+    "research:analyze:trades": "ts-node -P research/tsconfig.json research/analyze/AnalyzeShadowTradesCli.ts",
+    "research:audit:account": "ts-node -P research/tsconfig.json research/audit/binance-usdm-readonly/binance-usdm-readonly-audit.ts"
   },
   "dependencies": {
     "axios": "^1.20.0",
@@ -55,5 +55,8 @@
     "vite": "^7.3.6",
     "vitest": "^3.2.7",
     "yargs": "^18.0.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

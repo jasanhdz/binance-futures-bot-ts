@@ -33,7 +33,6 @@ describe('Micro Burst architecture boundaries', () => {
       'MicroBurstTypes.ts',
       'MicroBurstExitPolicy.ts',
       'MicroBurstExitIntelligence.ts',
-      '../research/MicroBurstPaperTrading.ts',
     ]
       .map((name) => readFileSync(resolve(strategyDir, name), 'utf8'))
       .join('\n');

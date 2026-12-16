@@ -1,0 +1,11 @@
+{
+  // Production build: the bot only (no tests, test helpers or research tooling).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "noEmit": false
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts", "src/testing/**"]
+}

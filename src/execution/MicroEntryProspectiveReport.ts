@@ -3,11 +3,11 @@ import type { TradingExchangePort } from '../exchange/Exchange';
 import type { StrategyIdentity } from '../strategies/StrategyIdentity';
 import type { StrategyExecutionResult } from '../strategies/StrategyExecution';
 import type { MicroBurstLiveEntryRequest } from '../strategies/micro-burst/application/MicroBurstRuntimeTypes';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type {
   ProspectiveExitIdentity,
   ProspectiveRealFill,
-} from '../strategies/micro-burst/research/MicroBurstProspectiveExitObserver';
+} from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitObserver';
 
 /**
  * Research only: once a live entry is reconciled to its exact fills, hand them to

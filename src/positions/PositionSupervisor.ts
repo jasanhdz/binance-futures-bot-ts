@@ -23,7 +23,7 @@ import { isMicroBurstPolicy } from '../strategies/MicroBurstLegacy';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import type { OrderBookSnapshot } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstExitMarketSnapshot } from '../strategies/micro-burst/application/MicroBurstRuntimeTypes';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type { DurableCloseCoordinator } from '../execution/DurableCloseCoordinator';
 import type { TradeNotifier } from '../notifications/TradeNotifier';
 import type { PositionProtectionService } from './PositionProtectionService';

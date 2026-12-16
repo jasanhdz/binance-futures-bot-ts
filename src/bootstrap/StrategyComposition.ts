@@ -6,7 +6,7 @@ import { composeDurableStopCoordinator } from './DurableStopComposition';
 import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
-import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 
 /** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
 export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure) {

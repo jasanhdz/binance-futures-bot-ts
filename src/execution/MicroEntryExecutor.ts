@@ -20,7 +20,7 @@ import type { OrderBookSnapshot } from '../strategies/micro-burst/domain/MicroBu
 import { createMicroBurstExecutionIntent } from '../strategies/micro-burst/domain/MicroBurstExecutionIntentFactory';
 import { createMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import { MICRO_RISK_SIZED_POSITION_FRACTION } from '../strategies/micro-burst/domain/MicroBurstContextualRiskPolicy';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import type { StateStore } from '../persistence/StateStore';
 import {

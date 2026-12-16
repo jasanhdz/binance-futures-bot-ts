@@ -20,7 +20,7 @@ import type { DurableCloseCoordinator } from '../execution/DurableCloseCoordinat
 import type { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
 import type { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
 import type { ClosedTradeOutcome } from '../risk/ConsecutiveLossTracker';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type { BotState, Side } from '../shared/types';
 import type { RuntimePaths } from '../config/paths';
 import path from 'node:path';

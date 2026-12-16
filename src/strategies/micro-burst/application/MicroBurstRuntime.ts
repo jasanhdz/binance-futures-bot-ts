@@ -28,9 +28,9 @@ import type {
 } from '../../../market-data/MarketData';
 import { MicroBurstStrategyContext } from '../domain/MicroBurstStrategy';
 import { MicroBurstContextBuilderDeps } from '../domain/MicroBurstContextBuilder';
-import { MicroBurstSignalJournal } from '../research/MicroBurstSignalJournal';
-import { ShadowSignalSnapshot } from '../research/MicroBurstOutcomeTypes';
-import { freezeSignalSnapshot } from '../research/MicroBurstOutcomeEngine';
+import { MicroBurstSignalJournal } from '../telemetry/MicroBurstSignalJournal';
+import { ShadowSignalSnapshot } from '../telemetry/MicroBurstOutcomeTypes';
+import { freezeSignalSnapshot } from '../telemetry/MicroBurstOutcomeEngine';
 import { assessMicroBurstReadiness, MicroBurstReadinessResult } from './MicroBurstReadiness';
 import { GapKind, MarketDataFeed } from '../../../market-data/NormalizedMarketEvents';
 import {
@@ -43,7 +43,7 @@ import { FileShadowTradeJournal, ShadowJournal } from '../../../execution/shadow
 import { ShadowTradingEngine } from '../../../execution/shadow/ShadowTradingEngine';
 import { ShadowMarketQuote, ShadowPosition } from '../../../execution/shadow/ShadowTradingTypes';
 import { MicroBurstShadowPolicyAdapter } from '../domain/MicroBurstShadowPolicyAdapter';
-import { DEFAULT_COST_SCENARIOS } from '../research/MicroBurstOutcomeTypes';
+import { DEFAULT_COST_SCENARIOS } from '../telemetry/MicroBurstOutcomeTypes';
 import { OrderBookDataPlane } from '../../../market-data/OrderBookDataPlane';
 import type { OrderBookLease } from '../../../market-data/OrderBookDataPlane';
 import { AggTradeDataPlane } from '../../../market-data/AggTradeDataPlane';

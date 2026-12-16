@@ -1,0 +1,6 @@
+{
+  // Research tooling: type-checked and tested in CI, never part of the production
+  // build. Imports from ../src are compiled alongside (see record/MicroBurstCollectorFreeze).
+  "extends": "../tsconfig.json",
+  "include": [".", "../src"]
+}

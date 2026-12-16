@@ -18,9 +18,9 @@ import type {
   MicroBurstLiveEntryRequest,
 } from '../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 import type { MicroBurstStrategyContext } from '../strategies/micro-burst/domain/MicroBurstStrategy';
-import { MicroBurstOutcomeJournal } from '../strategies/micro-burst/research/MicroBurstOutcomeJournal';
-import { MicroBurstOutcomeTracker } from '../strategies/micro-burst/research/MicroBurstOutcomeTracker';
-import { MicroBurstStorage } from '../strategies/micro-burst/research/MicroBurstStorage';
+import { MicroBurstOutcomeJournal } from '../strategies/micro-burst/telemetry/MicroBurstOutcomeJournal';
+import { MicroBurstOutcomeTracker } from '../strategies/micro-burst/telemetry/MicroBurstOutcomeTracker';
+import { MicroBurstStorage } from '../strategies/micro-burst/telemetry/MicroBurstStorage';
 import type { Exchange } from '../exchange/Exchange';
 import type { Logger } from '../observability/Logger';
 import type {
@@ -31,13 +31,13 @@ import { SharedMarketDataRuntime } from '../market-data/SharedMarketDataRuntime'
 import { SharedLiquidityState } from '../market-data/SharedLiquidityState';
 import { buildMarketDataDiagnostics } from '../observability/MarketDataDiagnostics';
 import { getRateLimitMetrics } from '../exchange/rate-limit';
-import type { MicroBurstProspectiveExitEventSource } from '../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
-import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import type { MicroBurstProspectiveExitEventSource } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitRuntime';
+import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitRuntime';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import type {
   ProspectiveExitEntrySnapshot,
   ProspectiveExitObservation,
-} from '../strategies/micro-burst/research/MicroBurstProspectiveExitObserver';
+} from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitObserver';
 import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import { microBurstExecutableExitEconomics } from '../strategies/micro-burst/domain/MicroBurstExecutableExitEconomics';

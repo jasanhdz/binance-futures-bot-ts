@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StrategyRouter } from '../strategies/StrategyRouter';
 import type { MicroBurstStrategyContext } from '../strategies/micro-burst/domain/MicroBurstStrategy';
 import type { MicroBurstRuntime } from '../strategies/micro-burst/application/MicroBurstRuntime';
-import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
+import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import { SharedMarketDataRuntime } from '../market-data/SharedMarketDataRuntime';
 import { SharedLiquidityState } from '../market-data/SharedLiquidityState';

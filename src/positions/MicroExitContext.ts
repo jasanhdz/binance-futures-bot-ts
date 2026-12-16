@@ -14,8 +14,8 @@ import type { MicroBurstExitMarketSnapshot } from '../strategies/micro-burst/app
 import type { MicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import { microBurstExecutableExitEconomics } from '../strategies/micro-burst/domain/MicroBurstExecutableExitEconomics';
 import { readMicroBurstNextObstacle } from '../strategies/micro-burst/application/MicroBurstLiveExitEvidence';
-import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
-import type { ProspectiveExitObservation } from '../strategies/micro-burst/research/MicroBurstProspectiveExitObserver';
+import type { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
+import type { ProspectiveExitObservation } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitObserver';
 
 export interface ContextualExitInputs {
   side: 'LONG' | 'SHORT';
