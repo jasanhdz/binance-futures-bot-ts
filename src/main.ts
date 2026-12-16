@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const runtime = composeStrategyRuntime(infrastructure);
   const commands = createCommandListener(infrastructure, runtime);
   const diagnostics = new MarketDataDiagnosticsServer({
-    getDiagnostics: () => runtime.service.getMarketDataDiagnostics(),
+    getDiagnostics: () => runtime.runtime.getMarketDataDiagnostics(),
     logger: infrastructure.logger,
     host: ctx.config.diagnostics.host,
     port: ctx.config.diagnostics.port,
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     if (shutdownStarted) return;
     shutdownStarted = true;
     commands?.stop();
-    const completed = await stopWithTimeout(runtime.service.stop(), infrastructure.logger, signal);
+    const completed = await stopWithTimeout(runtime.runtime.stop(), infrastructure.logger, signal);
     await diagnostics.stop().catch((error) =>
       infrastructure.logger.error('market_data_diagnostics_stop_failed', {
         error: String(error),
@@ -86,12 +86,12 @@ async function main(): Promise<void> {
 
   try {
     commands?.start();
-    await runtime.service.start();
+    await runtime.runtime.start();
   } catch (error) {
     console.error('Fatal startup error:', error);
     await cleanupFailedStartup({
       commands,
-      service: runtime.service,
+      service: runtime.runtime,
       diagnostics,
       logger: infrastructure.logger,
     });

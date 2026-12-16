@@ -55,20 +55,42 @@ export const UniverseSchema = z
   .strict();
 
 // ─── risk ───────────────────────────────────────────────────────────────────
+/**
+ * Account-level risk. Every micro-burst entry is sized so that hitting its stop
+ * loses about `per_trade_pct` of equity (fees and stop stress included); leverage
+ * is the smallest that fits the available balance, never above `max_leverage`.
+ * See src/risk/PositionSizing.ts.
+ */
 export const RiskSchema = z
   .object({
-    /** Max micro-burst entries per UTC day. */
-    max_trades_per_day: positiveInt().default(20),
-    /** Minimum time since the last micro-burst exit before a new entry. */
-    min_cooldown_ms: nonNegativeInt().default(900_000),
+    /** Equity fraction lost if the stop is hit, incl. round-trip fees + stop stress (0.005 = 0.5%). */
+    per_trade_pct: z
+      .number()
+      .gt(0, 'risk.per_trade_pct must be > 0')
+      .max(0.05, 'risk.per_trade_pct must be <= 0.05 (5% per trade)')
+      .default(0.005),
+    /** Leverage ceiling. Sizing uses the smallest integer leverage that fits. */
+    max_leverage: z.number().int().min(1).max(125).default(5),
+    /** Positions open at the same time across all symbols (in-flight entries count). */
+    max_open_positions: positiveInt().default(1),
+    /** Same-day consecutive net losses that latch the halt until `npm run risk:reset`. */
+    max_consecutive_losses: positiveInt().default(3),
     /** Block entries once verified daily PnL <= -pct of the day's start balance. */
     daily_loss_stop_pct: pct('risk.daily_loss_stop_pct')
       .refine((v) => v > 0, 'risk.daily_loss_stop_pct must be greater than 0')
-      .default(0.05),
+      .default(0.03),
+    /** Max entries per UTC day. */
+    max_trades_per_day: positiveInt().default(20),
+    /** Minimum time since the last exit before a new entry. */
+    min_cooldown_ms: nonNegativeInt().default(900_000),
     /** Block entries above this liquidity-stress score (0..1). */
     max_liquidity_stress: pct('risk.max_liquidity_stress').default(0.7),
     /** Recovered/adopted positions must carry protective brackets. */
     require_brackets: z.boolean().default(true),
+    /** Round-trip fee reserve in bps of notional (must cover exit_estimated_round_trip_cost_bps). */
+    fee_reserve_bps: z.number().positive().default(14),
+    /** Extra adverse slippage assumed at the stop, in bps of notional. */
+    stop_stress_bps: z.number().min(0).default(10),
   })
   .strict();
 
@@ -80,27 +102,6 @@ export const MicroBurstSymbolOverrideSchema = z
     btc_conflict_threshold_bps: z.number().positive().optional(),
     book_depth_levels: positiveInt().optional(),
     book_depth_speed: z.enum(['100ms', '250ms', '500ms']).optional(),
-  })
-  .strict();
-
-export const MicroBurstContextualRiskSchema = z
-  .object({
-    sizing_mode: z.literal('MARGIN_FRACTION').default('MARGIN_FRACTION'),
-    /** Fraction of available margin committed per entry (0 < x <= 0.9). */
-    margin_fraction: z
-      .number()
-      .gt(0, 'margin_fraction must be > 0')
-      .max(0.9, 'margin_fraction must be <= 0.9')
-      .default(0.9),
-    /** Leverage tiers are fixed by the strategy code; listed here for visibility. */
-    medium_leverage: z.literal(20).default(20),
-    high_leverage: z.literal(30).default(30),
-    /** Consecutive net losses (per UTC day) that latch the risk halt. Fixed by the ledger. */
-    max_consecutive_net_losses: z.literal(3).default(3),
-    /** Round-trip fee reserve in basis points (must cover exit_estimated_round_trip_cost_bps). */
-    fee_reserve_bps: z.number().positive().default(14),
-    /** Extra adverse slippage assumed at the stop, in basis points. */
-    stop_stress_bps: z.number().min(0).default(10),
   })
   .strict();
 
@@ -176,7 +177,6 @@ export const MicroBurstSchema = z
   .object({
     /** Per-symbol tweaks. Every universe symbol is traded unless overridden with enabled: false. */
     symbol_overrides: z.record(symbol, MicroBurstSymbolOverrideSchema).default({}),
-    contextual_risk: MicroBurstContextualRiskSchema.default({}),
     exit_policy: MicroBurstExitPolicySchema.default({}),
     prospective_validation: MicroBurstProspectiveValidationSchema.default({}),
     market_archive: MicroBurstMarketArchiveSchema.default({}),
@@ -225,8 +225,12 @@ export const ExecutionSchema = z
 // ─── runtime ────────────────────────────────────────────────────────────────
 export const RuntimeSchema = z
   .object({
-    /** Main loop interval. */
+    /** Position-supervision loop interval (open positions are checked every tick). */
     tick_interval_ms: z.number().int().min(250).default(5000),
+    /** How often flat symbols are scanned for manually opened positions to adopt. */
+    adoption_scan_interval_ms: z.number().int().min(1000).default(30_000),
+    /** Symbols supervised in parallel per tick. */
+    supervision_concurrency: positiveInt().max(32).default(4),
     /**
      * Label stamped on trade-history rows. Consecutive-loss history is read back
      * by this label, so changing it starts a fresh history.
@@ -310,11 +314,11 @@ export const BotConfigSchema = z
         message: 'universe.symbols contains duplicates',
       });
     const roundTrip = config.strategies.micro_burst.exit_policy.exit_estimated_round_trip_cost_bps;
-    const reserve = config.strategies.micro_burst.contextual_risk.fee_reserve_bps;
+    const reserve = config.risk.fee_reserve_bps;
     if (roundTrip !== undefined && reserve < roundTrip)
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['strategies', 'micro_burst', 'contextual_risk', 'fee_reserve_bps'],
+        path: ['risk', 'fee_reserve_bps'],
         message: `fee_reserve_bps (${reserve}) must be >= exit_policy.exit_estimated_round_trip_cost_bps (${roundTrip})`,
       });
   });

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PositionManagerRouter } from '../../strategies/PositionManagerRouter';
 import type { PositionManagementResult } from '../../strategies/StrategyDecision';
 import { createUnfrozenStrategyIdentity } from '../../strategies/StrategyIdentity';
-import { SharedEntryReservation } from '../../risk/SharedEntryReservation';
+import { KeyedMutex } from '../../shared/KeyedMutex';
 import { ShadowTradingEngine } from './ShadowTradingEngine';
 import { FileShadowTradeJournal } from './ShadowTradeJournal';
 import type {
@@ -128,35 +128,30 @@ describe('multi-strategy paper journal recovery', () => {
 
     const journalBeforeRestart = new FileShadowTradeJournal(tradeDir, eventDir);
     const paperBeforeRestart = new ShadowTradingEngine(journalBeforeRestart, policies());
-    const entryReservation = new SharedEntryReservation();
+    const entryLocks = new KeyedMutex();
 
-    const microReservation = entryReservation.tryAcquire('ETHUSDT');
-    expect(microReservation.acquired).toBe(true);
-    expect(entryReservation.tryAcquire('ETHUSDT')).toEqual({
-      acquired: false,
-      reason: 'SYMBOL_BUSY',
-    });
-    if (!microReservation.acquired) throw new Error('EXPECTED_MICRO_FIXTURE_RESERVATION');
+    const releaseMicro = entryLocks.tryAcquire('ETHUSDT');
+    expect(releaseMicro).not.toBeNull();
+    expect(entryLocks.tryAcquire('ETHUSDT')).toBeNull();
     const microOpen = paperBeforeRestart.open(intent('MICRO_BURST', 'ETHUSDT'), {
       bestBid: 100,
       bestAsk: 100.1,
       observedAtMs: BASE,
       status: 'HEALTHY',
     });
-    microReservation.release();
+    releaseMicro!();
     expect(microOpen.status).toBe('OPENED');
     if (microOpen.status !== 'OPENED') throw new Error('EXPECTED_MICRO_FIXTURE_PAPER_OPEN');
 
-    const probeReservation = entryReservation.tryAcquire('BTCUSDT');
-    expect(probeReservation.acquired).toBe(true);
-    if (!probeReservation.acquired) throw new Error('EXPECTED_PROBE_FIXTURE_RESERVATION');
+    const releaseProbe = entryLocks.tryAcquire('BTCUSDT');
+    expect(releaseProbe).not.toBeNull();
     const probeOpen = paperBeforeRestart.open(intent('TEST_PROBE', 'BTCUSDT'), {
       bestBid: 100,
       bestAsk: 100.1,
       observedAtMs: BASE,
       status: 'HEALTHY',
     });
-    probeReservation.release();
+    releaseProbe!();
     expect(probeOpen.status).toBe('OPENED');
     if (probeOpen.status !== 'OPENED') throw new Error('EXPECTED_PROBE_FIXTURE_PAPER_OPEN');
 

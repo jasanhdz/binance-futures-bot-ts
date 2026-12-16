@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TradingService } from './TradingService';
 import { BinanceExchange } from '../exchange/BinanceAdapter';
 import { FsStateStore } from '../persistence/FsStateStore';
 import { FileBackedExecutionJournal } from '../execution/ExecutionJournal';
@@ -20,7 +19,16 @@ import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger'
 import type { TradingExchangePort } from '../exchange/Exchange';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 import { createMicroBurstProspectiveExitRuntime } from '../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
-import { StrategyRuntimeCoordinator } from './StrategyRuntimeCoordinator';
+import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
+import { RuntimeTasks } from '../runtime/RuntimeTasks';
+import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
+import { SettlementReconciler } from '../positions/SettlementReconciler';
+import { PositionSupervisor } from '../positions/PositionSupervisor';
+import { RiskEngine } from '../risk/RiskEngine';
+import { TradeNotifier } from '../notifications/TradeNotifier';
+import { KeyedMutex } from '../shared/KeyedMutex';
+import { MicroEntryExecutor } from './MicroEntryExecutor';
+import { singleStoreRegistry } from '../testing/runtimeFixtures';
 import { StrategyRouter } from '../strategies/StrategyRouter';
 import type { MicroBurstStrategyContext } from '../strategies/micro-burst/domain/MicroBurstStrategy';
 import { testBinanceConnection } from '../testing/testConfig';
@@ -47,12 +55,11 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
   cleanups.push(() => store.flush!());
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const identity = createMicroBurstIdentity('b'.repeat(40), 'a'.repeat(64));
-  const risk = {
-    sizingMode: 'MARGIN_FRACTION' as const,
-    marginFraction: 0.9,
-    mediumLeverage: 20 as const,
-    highLeverage: 30 as const,
-    maxConsecutiveNetLosses: 3 as const,
+  const risk_ = {
+    sizingMode: 'RISK_PER_TRADE' as const,
+    perTradePct: 0.005,
+    maxLeverage: 30,
+    maxConsecutiveNetLosses: 3,
     resetMode: 'SIGNED_OPERATOR' as const,
     feeReserveBps: 14,
     stopStressBps: 10,
@@ -63,7 +70,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     entryPolicy: 'MICRO',
     symbols: { ETHUSDT: { enabled: true } },
     exitPolicy: { contextualPolicyVersion: 'MICRO' },
-    contextualRisk: risk,
+    contextualRisk: risk_,
     prospectiveValidation: prospective ? { enabled: true } : undefined,
   };
   const scope = { account: 'simulated-account', environment: 'offline' };
@@ -388,69 +395,6 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     await prospectiveRuntime.start();
     cleanups.push(() => prospectiveRuntime.stop());
   }
-  const service = Object.create(TradingService.prototype) as any;
-  Object.assign(service, {
-    acceptingEntries: true,
-    lastErrorTime: {},
-    activeRuntimeTasks: new Set(),
-    microBurstEntryInFlightSymbols: new Set(),
-    microBurstIdentity: identity,
-    config: { symbols: ['ETHUSDT'] },
-    symbolStateStores: new Map([['ETHUSDT', store]]),
-    stateForSymbol: () => store,
-    deps: {
-      state: store,
-      exchange,
-      logger,
-      entryCoordinator: entry,
-      stopCoordinator: stop,
-      closeCoordinator: close,
-      microNetLossLedger: ledger,
-      closedTradeOutcomeReader: async () => [],
-      microBurstProspectiveExit: prospectiveBus,
-    },
-    positionProtection: protection,
-    microAdmissionDiagnostics: { record: vi.fn() },
-    historyLogger: { logTradeOpen: vi.fn() },
-    getTradingMode: () => 'MICRO_LIVE',
-    runtimeConfig: {
-      getMicroBurstConfig: () => config,
-      getMicroBurstProvenance: () => ({
-        configHash: 'a'.repeat(64),
-        codeCommitSha: 'b'.repeat(40),
-      }),
-      getRiskConfig: () => ({
-        maxTradesPerDay: 100,
-        minCooldownMs: 0,
-        maxLiquidityStress: 0.7,
-        dailyLossStopPct: -0.1,
-        requireBrackets: true,
-      }),
-    },
-    riskSession: {
-      initializeDailyStartBalance: vi.fn(),
-      snapshot: () => ({ dailyStartBalance: 25 }),
-      setDailyPnlPct: vi.fn(),
-      strategySnapshot: () => ({ tradesToday: 0, consecutiveLosses: 0 }),
-      timeSinceLastExitMs: () => Infinity,
-      recordConfirmedOpen: vi.fn(),
-    },
-    strategyRuntimeCoordinator: {
-      readLiquidityStatus: () => ({ status: 'FRESH', stress: 0 }),
-      readMicroBurstExecutionBook: book,
-      readMicroBurstExitMarket: () =>
-        blind
-          ? null
-          : {
-              currentPrice: price,
-              observedAtMs: Date.now(),
-              volatilityBps: 1,
-              currentBookPressure: null,
-              currentBtcContext: null,
-              marketEvidence: null,
-            },
-    },
-  });
   const makeExecution = () =>
     new SharedStrategyExecutionService(exchange, logger, {
       feeBufferPct: 0.05,
@@ -460,17 +404,8 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       entryCoordinator: entry,
       stopCoordinator: stop,
       sizeContextualEntry: (intent, f) => sizeMicroBurstLiveEntry(exchange, intent, f, book),
-      isEntryCurrent: (intent, q) =>
-        !service.microNetLossBlockedReason() &&
-        !validateMicroBurstEntryMarket(
-          intent,
-          q,
-          book(),
-          Date.now(),
-          (intent.metadata.contextualPolicy as any).config,
-        ),
+      isEntryCurrent: (intent, q) => entries.isEntryCurrent(intent, q),
     });
-  service.sharedStrategyExecution = makeExecution();
   const makeManager = () =>
     new MicroBurstPositionManager(
       {} as any,
@@ -492,11 +427,149 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       true,
     );
   let manager = makeManager();
-  service.positionManagerRouter = {
+  const positionManagerRouter = {
     route: vi.fn(async (i: any, c: any) => ({
       status: 'MANAGED',
       result: await manager.manage(i, c),
     })),
+  };
+  const admissionDiagnostics = { record: vi.fn() };
+  let marketSource: any = {
+    readLiquidityStatus: () => ({ status: 'FRESH', stress: 0 }),
+    readMicroBurstExecutionBook: book,
+    readMicroBurstExitMarket: () =>
+      blind
+        ? null
+        : {
+            currentPrice: price,
+            observedAtMs: Date.now(),
+            volatilityBps: 1,
+            currentBookPressure: null,
+            currentBtcContext: null,
+            marketEvidence: null,
+          },
+    validateMicroBurstEntryMarket: (intent: any, q: number) =>
+      validateMicroBurstEntryMarket(
+        intent,
+        q,
+        book(),
+        Date.now(),
+        (intent.metadata.contextualPolicy as any).config,
+      ),
+  };
+  const market = {
+    readMicroBurstExecutionBook: (symbol: string) =>
+      marketSource.readMicroBurstExecutionBook(symbol),
+    readMicroBurstExitMarket: (symbol: string, since?: number) =>
+      marketSource.readMicroBurstExitMarket(symbol, since),
+    validateMicroBurstEntryMarket: (intent: any, q: number) =>
+      marketSource.validateMicroBurstEntryMarket(intent, q),
+  };
+  const settings = {
+    getMicroBurstConfig: () => structuredClone(config) as any,
+    getMicroBurstProvenance: () => ({ configHash: 'a'.repeat(64), codeCommitSha: 'b'.repeat(40) }),
+  } as any;
+  let states!: SymbolStateRegistry;
+  let settlement!: SettlementReconciler;
+  let entries!: MicroEntryExecutor;
+  let supervisor!: PositionSupervisor;
+  let execution!: SharedStrategyExecutionService;
+  const build = () => {
+    states = singleStoreRegistry(store);
+    const tasks = new RuntimeTasks();
+    settlement = new SettlementReconciler({
+      ledger: () => ledger,
+      exchange,
+      states,
+      symbols: ['ETHUSDT'],
+      tasks,
+      logger,
+      publishClosed: (tradeId, closedAtMs) =>
+        prospectiveBus.publishRealPositionClosed(tradeId, closedAtMs),
+    });
+    const risk = new RiskEngine({
+      limits: () => ({
+        perTradePct: risk_.perTradePct,
+        maxLeverage: risk_.maxLeverage,
+        maxOpenPositions: 1,
+        maxConsecutiveLosses: 3,
+        maxTradesPerDay: 100,
+        minCooldownMs: 0,
+        maxLiquidityStress: 0.7,
+        dailyLossStopPct: 0.1,
+        requireBrackets: true,
+        feeReserveBps: risk_.feeReserveBps,
+        stopStressBps: risk_.stopStressBps,
+      }),
+      session: {
+        initializeDailyStartBalance: vi.fn(),
+        snapshot: () => ({ dailyStartBalance: 25 }),
+        setDailyPnlPct: vi.fn(),
+        strategySnapshot: () => ({ tradesToday: 0, consecutiveLosses: 0 }),
+        timeSinceLastExitMs: () => Infinity,
+      } as any,
+      netLoss: () => ({
+        consecutiveLosses: ledger.snapshot().consecutiveLosses,
+        blockedReason: settlement.blockedReason(),
+      }),
+      readClosedOutcomes: async () => [],
+      readLiquidity: (symbol: string, now: number) =>
+        marketSource.readLiquidityStatus(symbol, now, 30_000),
+      openPositionSymbols: () => states.openSymbols(),
+    });
+    const notifier = new TradeNotifier({
+      notifier: { sendMessage: vi.fn(async () => undefined), sendAlert: vi.fn() },
+      logger,
+      admissionDiagnostics,
+    });
+    execution = makeExecution();
+    entries = new MicroEntryExecutor({
+      settings,
+      identity,
+      exchange,
+      logger,
+      coordinators: { entry, stop, close },
+      execute: (intent: any) => execution.execute(intent),
+      market,
+      risk,
+      settlement,
+      states,
+      tasks,
+      locks: new KeyedMutex(),
+      notifier,
+      admissionDiagnostics,
+      historyLogger: { logTradeOpen: vi.fn() } as any,
+      riskSession: { recordConfirmedOpen: vi.fn() },
+      prospective: prospectiveBus,
+    });
+    supervisor = new PositionSupervisor({
+      exchange,
+      logger,
+      settings,
+      microBurstIdentity: identity,
+      states,
+      close,
+      protection,
+      lifecycle: { manage: vi.fn() } as any,
+      router: positionManagerRouter as any,
+      market,
+      recovery: { tryAdoptManualPositionRuntime: vi.fn() } as any,
+      notifier,
+      prospective: prospectiveBus,
+    });
+  };
+  build();
+  const service = {
+    openMicroBurstLivePosition: (r: any) => entries.open(r),
+    managePositionByOwner: (symbol: string, state: any, symbolStore: any) =>
+      supervisor.managePositionByOwner(symbol, state, symbolStore),
+    reconcileMicroNetSettlements: () => settlement.reconcile(),
+    microNetLossBlockedReason: () => settlement.blockedReason(),
+    positionManagerRouter,
+    microAdmissionDiagnostics: admissionDiagnostics,
+    set strategyRuntimeCoordinator(value: any) {
+      marketSource = value;
+    },
   };
   const request = (episode: number, tier = 20) => ({
     symbol: 'ETHUSDT',
@@ -561,17 +634,8 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       await close.start();
       await entry.start();
       protection = makeProtection();
-      Object.assign(service.deps, {
-        state: store,
-        microNetLossLedger: ledger,
-        entryCoordinator: entry,
-        stopCoordinator: stop,
-        closeCoordinator: close,
-      });
-      service.symbolStateStores.set('ETHUSDT', store);
-      service.positionProtection = protection;
-      service.sharedStrategyExecution = makeExecution();
       manager = makeManager();
+      build();
     },
     triggerStop: () => {
       const s = [...stops.values()].find((s) => s.status === 'NEW');
@@ -906,7 +970,7 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
     expect(f.exchange.sendMarketCloseOnce).toHaveBeenCalledTimes(1);
   }, 20_000);
 
-  it('opens at 20/30 with a persisted policy, confirms structural stops, settles three net losses and latches across restart', async () => {
+  it('opens risk-sized entries with a persisted policy, confirms structural stops, settles three net losses and latches across restart', async () => {
     const f = await fixture();
     for (let i = 1; i <= 3; i++) {
       f.setPrice(100);
@@ -925,12 +989,21 @@ describe('Micro production entry/protection/exit/accounting flow with simulated 
       expect(
         state.lastEntryMargin! + (state.lastEntryQty! * 100 * 14) / 10_000,
       ).toBeLessThanOrEqual(22.5);
+      // Risk-based sizing: hitting the stop (plus fees and stop stress) loses <= 0.5% of equity,
+      // and the smallest sufficient leverage is used (25 USDT covers the notional at 1x).
+      const lossAtStop =
+        state.lastEntryQty! *
+        (state.lastEntryPrice! - 99.5 + (state.lastEntryPrice! * (14 + 10)) / 10_000);
+      expect(lossAtStop).toBeLessThanOrEqual(25 * 0.005 + 1e-9);
+      expect(state.lastLeverage).toBe(1);
       await f.entry.reconcile();
       f.setPrice(99);
       await f.service.managePositionByOwner('ETHUSDT', f.store.get(), f.store);
       expect(
         f.store.get().mode,
-        JSON.stringify(await f.service.positionManagerRouter.route.mock.results.at(-1)?.value),
+        JSON.stringify(
+          await (f.service.positionManagerRouter.route.mock.results as any[]).slice(-1)[0]?.value,
+        ),
       ).toBe('IDLE');
       await f.stop.reconcileClosed(() => f.store);
       await f.service.reconcileMicroNetSettlements();

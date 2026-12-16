@@ -142,6 +142,8 @@ export interface MicroBurstEntryRiskEvidence {
   source: 'BINANCE_ISOLATED_USDT_TIERS_V1';
   observedAtMs: number;
   availableWallet: number;
+  /** USDT margin balance (wallet + unrealized PnL); the base for risk-per-trade sizing. */
+  equity?: number;
   takerFeeRate: number;
   liquidationFeeRate: number;
   leverage: number;

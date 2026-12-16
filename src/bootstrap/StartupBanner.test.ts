@@ -17,7 +17,8 @@ describe('startup banner', () => {
     expect(text).toContain('Environment: MAINNET');
     expect(text).toContain('Mode: LIVE - real orders enabled');
     expect(text).toContain('Symbols (2): ETHUSDT, BTCUSDT');
-    expect(text).toContain('max 20 trades/day, daily loss stop 5.0%, halt after 3 net losses');
+    expect(text).toContain('Risk: 0.50% equity per trade, max 5x, 1 open position(s)');
+    expect(text).toContain('max 20 trades/day, daily loss stop 3.0%, halt after 3 net losses');
     expect(text).toContain('Config: config/bot.mainnet.yaml (sha256 ffffffffffff)');
     expect(text).toContain('Commit: aaaaaaaaaaaa');
   });

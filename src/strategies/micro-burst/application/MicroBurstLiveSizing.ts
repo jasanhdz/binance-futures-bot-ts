@@ -1,8 +1,10 @@
 import type { TradingExchangePort, SymbolFilters } from '../../../exchange/Exchange';
 import type { StrategyExecutionIntent } from '../../StrategyExecution';
-import type { MarginBudgetSizingResult } from '../../../risk/SizingEngine';
+import { roundQuantityDown, type MarginBudgetSizingResult } from '../../../risk/SizingEngine';
+import { sizePosition, type PositionSizingResult } from '../../../risk/PositionSizing';
 import { isMicroBurstTradePolicy } from '../domain/MicroBurstTradePolicy';
-import { sizeMicroBurstLossBudget } from '../domain/MicroBurstLossBudgetSizing';
+import { microBurstIntentWithinRiskPolicy } from '../domain/MicroBurstContextualRiskPolicy';
+import { validateMicroBurstEntryMarket } from '../domain/MicroBurstEntryMarketGuard';
 import type { OrderBookSnapshot } from '../domain/MicroBurstTypes';
 
 export interface MicroBurstLiveSizingResult extends MarginBudgetSizingResult {
@@ -20,10 +22,19 @@ export interface MicroBurstLiveSizingResult extends MarginBudgetSizingResult {
     liquidationPrice: number;
     residualCostBps: number;
     feeReserveBps: number;
+    sizing: Pick<
+      PositionSizingResult,
+      'riskBudget' | 'expectedLossAtStop' | 'targetNotional' | 'cappedByMargin' | 'leverage'
+    >;
   };
 }
 
-/** Live evidence is read after isolated margin/leverage setup; no guessed liquidation boundary. */
+/**
+ * Final, evidence-backed size of a live micro entry. Runs after isolated
+ * margin/leverage are set on the exchange, with the account tiers, fees and the
+ * executable book read now. Sizing is risk-based (risk/PositionSizing.ts) at
+ * exactly `intent.leverage`: the notional shrinks if the balance moved.
+ */
 export async function sizeMicroBurstLiveEntry(
   exchange: TradingExchangePort,
   intent: StrategyExecutionIntent,
@@ -41,8 +52,7 @@ export async function sizeMicroBurstLiveEntry(
   const policy = intent.metadata.contextualPolicy;
   if (
     !isMicroBurstTradePolicy(policy, intent.identity) ||
-    ![20, 30].includes(intent.leverage) ||
-    intent.positionFraction !== policy.risk.marginFraction
+    !microBurstIntentWithinRiskPolicy(intent, policy.risk)
   )
     return fail('MICRO_SIZING_POLICY_UNVERIFIED');
   const evidence = await exchange.readMicroBurstEntryRisk?.(intent.symbol, intent.leverage);
@@ -57,6 +67,8 @@ export async function sizeMicroBurstLiveEntry(
     return fail('MICRO_RISK_EVIDENCE_INCOMPATIBLE');
   if (!Number.isFinite(evidence.availableWallet)) return fail('MICRO_RISK_EVIDENCE_INVALID_WALLET');
   if (evidence.availableWallet <= 0) return fail('MICRO_INSUFFICIENT_MARGIN');
+  const equity = evidence.equity ?? evidence.availableWallet;
+  if (!Number.isFinite(equity) || equity <= 0) return fail('MICRO_RISK_EVIDENCE_INVALID_WALLET');
   if (!Number.isFinite(observedAt) || !Number.isFinite(evidence.observedAtMs))
     return fail('MICRO_RISK_EVIDENCE_INVALID_TIMESTAMP');
   if (evidence.observedAtMs > observedAt) return fail('MICRO_RISK_EVIDENCE_IN_FUTURE');
@@ -64,7 +76,7 @@ export async function sizeMicroBurstLiveEntry(
     return fail('MICRO_RISK_EVIDENCE_EXPIRED');
   const book = readBook();
   const depth = intent.side === 'LONG' ? book?.askDepth : book?.bidDepth;
-  if (!depth?.length) return fail('MICRO_EXECUTABLE_DEPTH_INSUFFICIENT');
+  if (!book || !depth?.length) return fail('MICRO_EXECUTABLE_DEPTH_INSUFFICIENT');
   const feeBps = evidence.takerFeeRate * 20_000;
   const residualCostBps = Math.max(feeBps, policy.config.exitEstimatedRoundTripCostBps);
   if (
@@ -75,12 +87,48 @@ export async function sizeMicroBurstLiveEntry(
     policy.risk.feeReserveBps < residualCostBps
   )
     return fail('MICRO_ACTUAL_FEES_EXCEED_RESERVE');
-  const maxNotional = evidence.availableWallet * policy.risk.marginFraction * intent.leverage;
-  // SHORT liquidation can increase notional. Ignore positive cumulative maintenance deductions
-  // and include the published liquidation fee: both move the bound conservatively toward entry.
-  const stressNotional = maxNotional * (1 + 1 / intent.leverage);
-  let covered = 0,
-    maintenance = 0;
+
+  // Conservative entry: the worst visible price we may sweep; quantity capped by visible depth.
+  const sign = intent.side === 'LONG' ? 1 : -1;
+  let visibleQuantity = 0;
+  let worstPrice = depth[0].price;
+  for (const level of depth) {
+    if (
+      ![level.price, level.qty].every(Number.isFinite) ||
+      level.price <= 0 ||
+      level.qty < 0 ||
+      sign * (level.price - worstPrice) < 0
+    )
+      return fail('MICRO_EXECUTABLE_DEPTH_INVALID');
+    visibleQuantity += level.qty;
+    worstPrice = level.price;
+  }
+  const stopPrice = intent.structuralStopPrice ?? NaN;
+  const sizingInput = {
+    side: intent.side,
+    equity,
+    availableBalance: evidence.availableWallet,
+    entryPrice: worstPrice,
+    stopPrice,
+    perTradePct: policy.risk.perTradePct,
+    roundTripFeeFraction: policy.risk.feeReserveBps / 10_000,
+    stopStressFraction: policy.risk.stopStressBps / 10_000,
+    maxLeverage: policy.risk.maxLeverage,
+    exchangeMaxLeverage: evidence.brackets[0]?.initialLeverage,
+    fixedLeverage: intent.leverage,
+    stepSize: filters.stepSize,
+    minNotional: filters.minNotional,
+    maxNotional: filters.notionalCap,
+    maxQuantity: visibleQuantity,
+  };
+  const draft = sizePosition(sizingInput);
+  if (!draft.valid) return fail(`MICRO_SIZING_${draft.reason}`);
+  if (draft.leverage !== intent.leverage) return fail('MICRO_LEVERAGE_NOT_APPROVED');
+
+  // Maintenance rate from the account tiers covering the (liquidation-stressed) notional.
+  const stressNotional = draft.notional * (1 + 1 / intent.leverage);
+  let covered = 0;
+  let maintenance = 0;
   for (const tier of evidence.brackets) {
     if (
       ![
@@ -104,48 +152,44 @@ export async function sizeMicroBurstLiveEntry(
   const rate = maintenance + evidence.liquidationFeeRate + evidence.takerFeeRate;
   if (covered < stressNotional || !Number.isFinite(rate) || rate < 0 || rate >= 1 / intent.leverage)
     return fail('MICRO_TIER_MARGIN_UNSAFE');
-  const entry =
-    intent.side === 'LONG'
-      ? Math.max(...depth.map((l) => l.price))
-      : Math.min(...depth.map((l) => l.price));
-  const liquidationPrice =
-    intent.side === 'LONG'
-      ? (entry * (1 - 1 / intent.leverage)) / (1 - rate)
-      : (entry * (1 + 1 / intent.leverage)) / (1 + rate);
-  const sizing = sizeMicroBurstLossBudget(
-    {
-      sizingMode: 'MARGIN_FRACTION',
-      intent,
-      now: observedAt,
-      book,
-      ...filters,
-      maxNotional: filters.notionalCap,
-      availableWallet: evidence.availableWallet,
-      marginFraction: policy.risk.marginFraction,
-      feeReserveBps: policy.risk.feeReserveBps,
-      approvedLeverageCap: policy.config.maxLeverageHardCap,
-      liquidationPrice,
-      stopStressBps: policy.risk.stopStressBps,
+
+  const sized = sizePosition({ ...sizingInput, maintenanceMarginRate: rate });
+  if (!sized.valid || sized.liquidationPrice === undefined)
+    return fail(`MICRO_SIZING_${sized.reason ?? 'LIQUIDATION_UNKNOWN'}`);
+  const quantity = roundQuantityDown(sized.quantity, filters);
+  if (!Number.isFinite(quantity) || quantity <= 0 || quantity * worstPrice < filters.minNotional)
+    return fail('MICRO_SIZING_BELOW_MIN_NOTIONAL');
+  const notional = quantity * worstPrice;
+  const denial = validateMicroBurstEntryMarket(intent, quantity, book, observedAt, {
+    ...policy.config,
+    exitEstimatedRoundTripCostBps: residualCostBps,
+  });
+  if (denial) return fail(denial);
+  return {
+    valid: true,
+    quantity,
+    notional,
+    marginRequired: notional / intent.leverage,
+    maxLoss: notional * (sized.expectedLossAtStop / sized.notional),
+    contextualEvidence: {
+      schemaVersion: 1,
+      policyDigest: policy.digest,
+      symbol: intent.symbol,
+      side: intent.side,
+      quantity,
+      validatedAtMs: observedAt,
+      account: structuredClone(evidence),
+      book: structuredClone(book),
+      liquidationPrice: sized.liquidationPrice,
       residualCostBps,
+      feeReserveBps: policy.risk.feeReserveBps,
+      sizing: {
+        riskBudget: sized.riskBudget,
+        expectedLossAtStop: sized.expectedLossAtStop,
+        targetNotional: sized.targetNotional,
+        cappedByMargin: sized.cappedByMargin,
+        leverage: sized.leverage,
+      },
     },
-    policy.config,
-  );
-  return sizing.valid && book
-    ? {
-        ...sizing,
-        contextualEvidence: {
-          schemaVersion: 1,
-          policyDigest: policy.digest,
-          symbol: intent.symbol,
-          side: intent.side,
-          quantity: sizing.quantity,
-          validatedAtMs: observedAt,
-          account: structuredClone(evidence),
-          book: structuredClone(book),
-          liquidationPrice,
-          residualCostBps,
-          feeReserveBps: policy.risk.feeReserveBps,
-        },
-      }
-    : sizing;
+  };
 }

@@ -20,7 +20,7 @@ export function createCommandListener(
     logger.warn('telegram_commands_disabled_telegram_unavailable', {});
     return null;
   }
-  const { service: tradingService, config: tradingConfig, microNetLossLedger } = runtime;
+  const { runtime: botRuntime, config: tradingConfig, microNetLossLedger } = runtime;
 
   return new TelegramBotCommandListener({
     token: telegram.botToken,
@@ -33,7 +33,7 @@ export function createCommandListener(
         settings,
         logger,
         tradingMode: tradingConfig.tradingMode ?? ctx.config.runtime.trade_history_label,
-        getRuntimeSnapshot: () => tradingService.getRuntimeSnapshot(),
+        getRuntimeSnapshot: () => botRuntime.getRuntimeSnapshot(),
         getActiveSymbols: () => tradingConfig.symbols,
         resetRisk: microNetLossLedger
           ? (reason, actor) => {

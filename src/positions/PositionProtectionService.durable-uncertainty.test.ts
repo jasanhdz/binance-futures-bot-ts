@@ -12,7 +12,7 @@ import type {
   TradingExchangePort,
 } from '../exchange/Exchange';
 import { PositionProtectionService } from './PositionProtectionService';
-import { TradingService } from '../runtime/TradingService';
+import { singleStoreRegistry, testPositionSupervisor } from '../testing/runtimeFixtures';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -105,13 +105,15 @@ function fixture() {
     });
     const shutdown = () => Promise.all([stops.close(), closes.close()]);
     cleanup.push(shutdown);
-    const service = Object.create(TradingService.prototype) as any;
-    service.strategyIdentityForState = () => ({ strategyId: 'MICRO_BURST' });
-    service.positionProtection = protection;
-    service.stateForSymbol = () => store;
-    service.deps = { closeCoordinator: closes, logger, exchange };
-    service.notifyError = vi.fn(async () => {});
-    service.positionManagerRouter = { route: vi.fn() };
+    const route = vi.fn();
+    const supervisor = testPositionSupervisor({
+      protection,
+      close: closes,
+      logger,
+      exchange: exchange as any,
+      states: singleStoreRegistry(store, 'ADAUSDT'),
+      router: { route },
+    });
     return {
       stops,
       closes,
@@ -121,9 +123,9 @@ function fixture() {
       close: () => closes.closeManaged('ADAUSDT', store, protection),
       manage: async () => {
         await closes.start();
-        await service.managePositionByOwner('ADAUSDT', store.get(), store);
+        await supervisor.managePositionByOwner('ADAUSDT', store.get(), store);
       },
-      route: service.positionManagerRouter.route,
+      route,
     };
   };
   return {
@@ -150,7 +152,7 @@ function fixture() {
 }
 
 describe('bounded durable Micro stop uncertainty', () => {
-  it('routes timeout through TradingService durable recovery, never through strategic or legacy close', async () => {
+  it('routes timeout through the supervisor durable recovery, never through strategic or legacy close', async () => {
     const f = fixture();
     const runtime = f.make();
     await runtime.manage();

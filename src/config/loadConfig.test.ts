@@ -43,8 +43,17 @@ describe('bot config schema', () => {
     const config = parseBotConfig({ universe: { symbols: ['btcusdt'] } });
     expect(config.bot).toEqual({ name: 'micro-burst', environment: 'testnet', mode: 'shadow' });
     expect(config.universe.symbols).toEqual(['BTCUSDT']);
-    expect(config.risk).toMatchObject({ max_trades_per_day: 20, daily_loss_stop_pct: 0.05 });
-    expect(config.strategies.micro_burst.contextual_risk.max_consecutive_net_losses).toBe(3);
+    expect(config.risk).toMatchObject({
+      per_trade_pct: 0.005,
+      max_leverage: 5,
+      max_open_positions: 1,
+      max_consecutive_losses: 3,
+      max_trades_per_day: 20,
+      daily_loss_stop_pct: 0.03,
+      fee_reserve_bps: 14,
+      stop_stress_bps: 10,
+    });
+    expect(config.runtime.adoption_scan_interval_ms).toBe(30_000);
     expect(config.telegram.commands_enabled).toBe(false);
     expect(Object.isFrozen(config.risk)).toBe(true);
   });
@@ -55,7 +64,7 @@ describe('bot config schema', () => {
         parseBotConfig({
           universe: { symbols: ['BTCUSDT'] },
           risk: { max_trades_per_dya: 3 },
-          strategies: { micro_burst: { contextual_risk: { leverage: 50 } } },
+          strategies: { micro_burst: { contextual_risk: { margin_fraction: 0.9 } } },
           TRADING: {},
         }),
       ),
@@ -63,7 +72,7 @@ describe('bot config schema', () => {
       expect.arrayContaining([
         '(root): unknown key(s) "TRADING"',
         'risk: unknown key(s) "max_trades_per_dya"',
-        'strategies.micro_burst.contextual_risk: unknown key(s) "leverage"',
+        'strategies.micro_burst: unknown key(s) "contextual_risk"',
       ]),
     );
   });
@@ -74,9 +83,13 @@ describe('bot config schema', () => {
       parseBotConfig({
         bot: { mode: 'paper' },
         universe: { symbols: ['BTCUSDT', 'BTCUSDT'] },
-        risk: { daily_loss_stop_pct: 1.5, max_liquidity_stress: -1 },
         protection: { hard_stop_roe: 0.1, leverage: 500 },
-        strategies: { micro_burst: { contextual_risk: { margin_fraction: 0.95 } } },
+        risk: {
+          daily_loss_stop_pct: 1.5,
+          max_liquidity_stress: -1,
+          per_trade_pct: 0.2,
+          max_leverage: 0,
+        },
         diagnostics: { port: 70000 },
       }),
     );
@@ -85,7 +98,8 @@ describe('bot config schema', () => {
     expect(found.join('\n')).toMatch(/risk\.max_liquidity_stress/);
     expect(found.join('\n')).toMatch(/protection\.hard_stop_roe/);
     expect(found.join('\n')).toMatch(/protection\.leverage/);
-    expect(found.join('\n')).toMatch(/margin_fraction/);
+    expect(found.join('\n')).toMatch(/risk\.per_trade_pct/);
+    expect(found.join('\n')).toMatch(/risk\.max_leverage/);
     expect(found.join('\n')).toMatch(/diagnostics\.port/);
   });
 
@@ -107,11 +121,9 @@ describe('bot config schema', () => {
       problems(() =>
         parseBotConfig({
           universe: { symbols: ['BTCUSDT'] },
+          risk: { fee_reserve_bps: 10 },
           strategies: {
-            micro_burst: {
-              contextual_risk: { fee_reserve_bps: 10 },
-              exit_policy: { exit_estimated_round_trip_cost_bps: 14 },
-            },
+            micro_burst: { exit_policy: { exit_estimated_round_trip_cost_bps: 14 } },
           },
         }),
       )[0],
@@ -201,7 +213,11 @@ describe('committed config files', () => {
       secrets: testSecrets(),
     });
     expect(config.bot).toMatchObject({ environment: 'mainnet', mode: 'shadow' });
-    expect(config.risk.daily_loss_stop_pct).toBe(0.05);
+    expect(config.risk).toMatchObject({
+      daily_loss_stop_pct: 0.03,
+      per_trade_pct: 0.005,
+      max_leverage: 5,
+    });
     expect(config.universe.symbols).toHaveLength(11);
     expect(protectionConfig(config)).toMatchObject({ leverage: 20, hardStopRoe: -0.4, tpRoe: 0.5 });
     expect(config.runtime.tick_interval_ms).toBe(2000);
@@ -229,7 +245,13 @@ describe('config views', () => {
         BTCUSDT: { enabled: false, btcConflictThresholdBps: 25 },
       },
       exitPolicy: { contextualPolicyVersion: 'MICRO', exitMaxHoldMs: 120_000 },
-      contextualRisk: { marginFraction: 0.9, maxConsecutiveNetLosses: 3, resetMode: 'OPERATOR' },
+      contextualRisk: {
+        sizingMode: 'RISK_PER_TRADE',
+        perTradePct: 0.005,
+        maxLeverage: 5,
+        maxConsecutiveNetLosses: 3,
+        resetMode: 'OPERATOR',
+      },
     });
     expect(microBurstRuntimeConfig(testConfig({ bot: { mode: 'off' } }))).toMatchObject({
       enabled: false,
@@ -239,12 +261,18 @@ describe('config views', () => {
   });
 
   it('maps risk limits to camelCase', () => {
-    expect(riskConfig(testConfig({ risk: { max_trades_per_day: 7 } }))).toEqual({
+    expect(riskConfig(testConfig({ risk: { max_trades_per_day: 7, max_leverage: 3 } }))).toEqual({
+      perTradePct: 0.005,
+      maxLeverage: 3,
+      maxOpenPositions: 1,
+      maxConsecutiveLosses: 3,
       maxTradesPerDay: 7,
       minCooldownMs: 900_000,
-      dailyLossStopPct: 0.05,
+      dailyLossStopPct: 0.03,
       maxLiquidityStress: 0.7,
       requireBrackets: true,
+      feeReserveBps: 14,
+      stopStressBps: 10,
     });
   });
 });

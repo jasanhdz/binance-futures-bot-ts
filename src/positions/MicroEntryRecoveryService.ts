@@ -5,6 +5,7 @@ import type { TradingExchangePort } from '../exchange/Exchange';
 import type { StateStore } from '../persistence/StateStore';
 import type { PositionProtectionService } from './PositionProtectionService';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
+import { microBurstIntentWithinRiskPolicy } from '../strategies/micro-burst/domain/MicroBurstContextualRiskPolicy';
 
 export interface MicroEntryRecoveryDeps {
   exchange: Pick<TradingExchangePort, 'readRecoverableEntryPosition'>;
@@ -34,9 +35,8 @@ export class MicroEntryRecoveryService {
     if (
       isMicroBurstPolicy(intent.identity.strategyVersion) &&
       (!isMicroBurstTradePolicy(contextualPolicy, intent.identity) ||
-        ![20, 30].includes(intent.leverage) ||
-        intent.leverage > contextualPolicy.config.maxLeverageHardCap ||
-        intent.positionFraction !== contextualPolicy.risk.marginFraction)
+        !microBurstIntentWithinRiskPolicy(intent, contextualPolicy.risk) ||
+        intent.leverage > contextualPolicy.config.maxLeverageHardCap)
     )
       return { status: 'PENDING', reason: 'RECOVERY_CONTEXTUAL_POLICY_UNVERIFIED' };
     if (this.inFlight.has(intent.symbol))

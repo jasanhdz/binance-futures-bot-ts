@@ -7,7 +7,6 @@ import type { BotState } from '../shared/types';
 import type { TradingExchangePort } from '../exchange/Exchange';
 import type { StateStore } from '../persistence/StateStore';
 import { PositionProtectionService } from '../positions/PositionProtectionService';
-import { TradingService } from '../runtime/TradingService';
 import { DurableStopCoordinator } from './DurableStopCoordinator';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -269,7 +268,7 @@ describe('durable Micro cancellation through the real protector', () => {
     expect(fs.readFileSync(f.file, 'utf8')).toBe(corrupt);
     expect(f.exchange.cancelOrderById).toHaveBeenCalledTimes(1);
   });
-  it.each(['normal', 'missing', 'emergency'] as const)(
+  it.each(['normal', 'missing'] as const)(
     'journals before %s cleanup and verifies lost ACK by exact lookup',
     async (route) => {
       const f = fixture();
@@ -290,24 +289,9 @@ describe('durable Micro cancellation through the real protector', () => {
           true,
         );
         expect(f.store.get().mode).toBe('LONG_RIDE');
-      } else if (route === 'missing') {
+      } else {
         expect(await f.protector.reconcileMissingMicroPosition('ETHUSDT', f.store)).toBe(true);
         expect(f.store.get().microBurstPnlUnverified).toBe(true);
-      } else {
-        const service = Object.create(TradingService.prototype) as any;
-        service.positionProtection = f.protector;
-        vi.spyOn(f.protector, 'superviseMicroStop').mockResolvedValue({
-          status: 'RECOVERY_REQUIRED',
-          reason: 'fixture emergency',
-        });
-        service.strategyIdentityForState = () => ({ strategyId: 'MICRO_BURST' });
-        service.strategyRuntimeCoordinator = { readMicroBurstExitMarket: vi.fn() };
-        service.notifyError = vi.fn();
-        service.deps = { exchange: f.exchange, logger: { warn: vi.fn(), error: vi.fn() } };
-        f.exchange.readActivePosition.mockResolvedValueOnce({ sideMode: 'BOTH', qtyAbs: 2 } as any);
-        await service.managePositionByOwner('ETHUSDT', f.store.get(), f.store);
-        expect(f.exchange.closeSideMarketSafe).toHaveBeenCalledTimes(1);
-        expect(f.store.get().mode).toBe('IDLE');
       }
       expect(f.exchange.cancelOrderById).toHaveBeenCalledExactlyOnceWith('ETHUSDT', 'ALGO_123');
       const history = await f.journal.read((await f.journal.listOperations())[0]);
@@ -385,33 +369,6 @@ describe('durable Micro cancellation through the real protector', () => {
     expect(f.exchange.readCancelTarget).not.toHaveBeenCalled();
     expect(await f.journal.listOperations()).toEqual([]);
     expect(f.store.get().microBurstPnlUnverified).toBe(true);
-  });
-
-  it('keeps emergency close state unresolved after a lost cancellation with no exact evidence', async () => {
-    const f = fixture();
-    const service = Object.create(TradingService.prototype) as any;
-    service.positionProtection = f.protector;
-    vi.spyOn(f.protector, 'superviseMicroStop').mockResolvedValue({
-      status: 'RECOVERY_REQUIRED',
-      reason: 'fixture emergency',
-    });
-    service.strategyIdentityForState = () => ({ strategyId: 'MICRO_BURST' });
-    service.strategyRuntimeCoordinator = { readMicroBurstExitMarket: vi.fn() };
-    service.notifyError = vi.fn();
-    service.deps = { exchange: f.exchange, logger: { warn: vi.fn(), error: vi.fn() } };
-    f.exchange.readActivePosition.mockResolvedValueOnce({ sideMode: 'BOTH', qtyAbs: 2 } as any);
-    f.exchange.cancelOrderById.mockImplementation(async () => {
-      f.setStatus(null);
-      f.unlist();
-      throw new Error('lost');
-    });
-    await service.managePositionByOwner('ETHUSDT', f.store.get(), f.store);
-    expect(f.store.get().mode).toBe('LONG_RIDE');
-    expect(f.coordinator.blockedReason()).toBe('CANCEL_MUTATION_PENDING');
-    const restarted = await f.restart();
-    await restarted.coordinator.start();
-    expect(await restarted.protector.reconcileMissingMicroPosition('ETHUSDT', f.store)).toBe(false);
-    expect(f.exchange.cancelOrderById).toHaveBeenCalledTimes(1);
   });
 
   it('collects flush and close failures without abandoning the journal close', async () => {

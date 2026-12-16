@@ -146,12 +146,11 @@ describe('Micro entry recovery with durable state and the runtime protection ser
     contextual.intent.identity.configHash = `sha256:${'a'.repeat(64)}`;
     contextual.intent.identity.codeCommitSha = 'b'.repeat(40);
     contextual.intent.leverage = 20;
-    contextual.intent.positionFraction = 0.9;
+    contextual.intent.positionFraction = 1;
     const policy = createMicroBurstTradePolicy(contextual.intent.identity, {
-      sizingMode: 'MARGIN_FRACTION',
-      marginFraction: 0.9,
-      mediumLeverage: 20,
-      highLeverage: 30,
+      sizingMode: 'RISK_PER_TRADE',
+      perTradePct: 0.005,
+      maxLeverage: 30,
       maxConsecutiveNetLosses: 3,
       resetMode: 'SIGNED_OPERATOR',
       feeReserveBps: 14,

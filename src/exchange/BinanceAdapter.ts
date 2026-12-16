@@ -1525,9 +1525,7 @@ export class BinanceExchange implements Exchange {
   async readTriggeredStop(
     request: import('./Exchange').IdentifiedStopRequest,
     quantity: number,
-  ): Promise<
-    (import('./Exchange').StopOrderReceipt & { executedOrderId: string }) | null
-  > {
+  ): Promise<(import('./Exchange').StopOrderReceipt & { executedOrderId: string }) | null> {
     if (
       !validIdentifiedStop(request) ||
       !Number.isFinite(quantity) ||
@@ -1619,10 +1617,12 @@ export class BinanceExchange implements Exchange {
         typeof order.triggerTime !== 'number' ||
         !Number.isFinite(order.triggerTime) ||
         order.triggerTime !== 0 ||
-        !(['string', 'number'].includes(typeof order.actualPrice) &&
+        !(
+          ['string', 'number'].includes(typeof order.actualPrice) &&
           (typeof order.actualPrice !== 'string' || order.actualPrice.trim() !== '') &&
           Number.isFinite(Number(order.actualPrice)) &&
-          Number(order.actualPrice) === 0))
+          Number(order.actualPrice) === 0
+        ))
     )
       return null;
     return {
@@ -2095,9 +2095,7 @@ export class BinanceExchange implements Exchange {
     this.log.info('api_tp_algo_placed', { symbol, side, tp: triggerPrice });
   }
 
-  async sendMarketCloseOnce(
-    request: import('./Exchange').IdentifiedCloseRequest,
-  ): Promise<void> {
+  async sendMarketCloseOnce(request: import('./Exchange').IdentifiedCloseRequest): Promise<void> {
     if (
       !/^[A-Z0-9]+$/.test(request.symbol) ||
       !['LONG', 'SHORT'].includes(request.side) ||
@@ -2427,12 +2425,15 @@ export class BinanceExchange implements Exchange {
       .digest('hex');
 
     const response = await this.enqueue(() =>
-      fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${queryString}&signature=${signature}`, {
-        method: 'DELETE',
-        headers: {
-          'X-MBX-APIKEY': this.connection.apiKey,
+      fetch(
+        `${this.connection.restBaseUrl}/fapi/v1/algoOrder?${queryString}&signature=${signature}`,
+        {
+          method: 'DELETE',
+          headers: {
+            'X-MBX-APIKEY': this.connection.apiKey,
+          },
         },
-      }),
+      ),
     );
 
     if (!response.ok) {
@@ -2570,7 +2571,13 @@ export class BinanceExchange implements Exchange {
     symbol: string,
     leverage: number,
   ): Promise<MicroBurstEntryRiskEvidence | null> {
-    if (!/^[A-Z0-9]+$/.test(symbol) || ![20, 30].includes(leverage)) return null;
+    if (
+      !/^[A-Z0-9]+$/.test(symbol) ||
+      !Number.isInteger(leverage) ||
+      leverage < 1 ||
+      leverage > 125
+    )
+      return null;
     const observedAtMs = await this.getServerTime();
     const [account, mode] = await Promise.all([
       this.runIndependentRead(
@@ -2596,7 +2603,12 @@ export class BinanceExchange implements Exchange {
         isolated: boolean;
         leverage: string;
       }[];
-      assets?: { asset: string; walletBalance: string; availableBalance: string }[];
+      assets?: {
+        asset: string;
+        walletBalance: string;
+        availableBalance: string;
+        marginBalance?: string;
+      }[];
     };
     const num = (v: unknown) =>
       typeof v === 'string' && v.trim() ? Number(v) : typeof v === 'number' ? v : NaN;
@@ -2606,12 +2618,13 @@ export class BinanceExchange implements Exchange {
       mode.dualSidePosition !== false ||
       !Array.isArray(accountData.positions) ||
       !Array.isArray(accountData.assets) ||
-      accountData.positions.some(
-        (p) => !Number.isFinite(num(p.positionAmt)) || num(p.positionAmt) !== 0,
-      )
+      accountData.positions.some((p) => !Number.isFinite(num(p.positionAmt)))
     )
       return null;
     const positions = accountData.positions.filter((p) => p.symbol === symbol);
+    // Isolated margin: other symbols' positions do not move this one's liquidation;
+    // how many may be open at once is the RiskEngine's max_open_positions decision.
+    if (positions.some((p) => num(p.positionAmt) !== 0)) return null;
     const asset = accountData.assets.filter((a) => a.asset === 'USDT');
     if (
       positions.length !== 1 ||
@@ -2623,6 +2636,9 @@ export class BinanceExchange implements Exchange {
       return null;
     const availableWallet = Math.min(num(asset[0].walletBalance), num(asset[0].availableBalance));
     if (!Number.isFinite(availableWallet) || availableWallet <= 0) return null;
+    const marginBalance = num(asset[0].marginBalance);
+    const equity = Number.isFinite(marginBalance) ? marginBalance : num(asset[0].walletBalance);
+    if (!Number.isFinite(equity) || equity <= 0) return null;
     const [tiers, info, takerFeeRate] = await Promise.all([
       this.runIndependentRead(
         () => this.cli.futuresLeverageBracket({ symbol, recvWindow: 5000 }),
@@ -2676,6 +2692,7 @@ export class BinanceExchange implements Exchange {
       source: 'BINANCE_ISOLATED_USDT_TIERS_V1',
       observedAtMs,
       availableWallet,
+      equity,
       takerFeeRate,
       liquidationFeeRate,
       leverage,

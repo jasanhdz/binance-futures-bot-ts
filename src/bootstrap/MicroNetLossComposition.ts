@@ -37,6 +37,7 @@ export function composeMicroNetLossLedger(
   isTestnet: boolean,
   readServerTime?: (signal: AbortSignal) => Promise<number>,
   clock = readServerTime ? new MicroUtcClock(readServerTime) : undefined,
+  maxConsecutiveLosses = 3,
 ): MicroBurstNetLossLedger | undefined {
   if (!apiKey.trim()) return undefined;
   const { account, environment, databasePath } = microNetLossLedgerPath(apiKey, isTestnet);
@@ -80,5 +81,6 @@ export function composeMicroNetLossLedger(
     environment,
     now: () => clock.now(),
     clockReady: () => clock.ready(),
+    maxConsecutiveLosses,
   });
 }

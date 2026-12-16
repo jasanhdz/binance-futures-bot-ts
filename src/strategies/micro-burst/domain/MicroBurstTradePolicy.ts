@@ -7,6 +7,7 @@ import {
   type MicroBurstConfig,
 } from './MicroBurstTypes';
 import {
+  MICRO_RISK_SIZED_POSITION_FRACTION,
   validMicroBurstContextualRiskPolicy,
   type MicroBurstContextualRiskPolicy,
 } from './MicroBurstContextualRiskPolicy';
@@ -36,17 +37,19 @@ export function createMicroBurstTradePolicy(
     config: {
       ...base,
       contextualPolicyVersion: 'MICRO' as const,
-      maxLeverageHardCap: Math.min(base.maxLeverageHardCap, 30),
+      // Confirmation tiers decide WHETHER to trade; they never raise leverage above
+      // the risk ceiling. Actual leverage/size come from risk-based sizing.
+      maxLeverageHardCap: risk.maxLeverage,
       leverageTiers: {
         high: {
           ...base.leverageTiers.high,
-          leverage: risk.highLeverage,
-          positionFraction: risk.marginFraction,
+          leverage: risk.maxLeverage,
+          positionFraction: MICRO_RISK_SIZED_POSITION_FRACTION,
         },
         medium: {
           ...base.leverageTiers.medium,
-          leverage: risk.mediumLeverage,
-          positionFraction: risk.marginFraction,
+          leverage: risk.maxLeverage,
+          positionFraction: MICRO_RISK_SIZED_POSITION_FRACTION,
         },
       },
     },
@@ -84,13 +87,11 @@ export function isMicroBurstTradePolicy(
       isMicroBurstPolicy(policy.config.contextualPolicyVersion) &&
       validMicroBurstContextualConfig(policy.config) &&
       policy.risk.feeReserveBps >= policy.config.exitEstimatedRoundTripCostBps &&
-      Number.isFinite(policy.config.maxLeverageHardCap) &&
-      policy.config.maxLeverageHardCap >= 20 &&
-      policy.config.maxLeverageHardCap <= 30 &&
-      policy.config.leverageTiers.medium.leverage === 20 &&
-      policy.config.leverageTiers.high.leverage === 30 &&
-      policy.config.leverageTiers.medium.positionFraction === policy.risk.marginFraction &&
-      policy.config.leverageTiers.high.positionFraction === policy.risk.marginFraction &&
+      policy.config.maxLeverageHardCap === policy.risk.maxLeverage &&
+      policy.config.leverageTiers.medium.leverage === policy.risk.maxLeverage &&
+      policy.config.leverageTiers.high.leverage === policy.risk.maxLeverage &&
+      policy.config.leverageTiers.medium.positionFraction === MICRO_RISK_SIZED_POSITION_FRACTION &&
+      policy.config.leverageTiers.high.positionFraction === MICRO_RISK_SIZED_POSITION_FRACTION &&
       digest === `sha256:${createHash('sha256').update(canonical(policy)).digest('hex')}`
     );
   } catch {

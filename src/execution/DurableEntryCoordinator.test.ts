@@ -34,12 +34,11 @@ describe('Micro durable episode identity', () => {
     request.identity.strategyVersion = 'MICRO';
     request.identity.codeCommitSha = 'b'.repeat(40);
     request.identity.configHash = `sha256:${'a'.repeat(64)}`;
-    request.positionFraction = 0.9;
+    request.positionFraction = 1;
     request.metadata.contextualPolicy = createMicroBurstTradePolicy(request.identity, {
-      sizingMode: 'MARGIN_FRACTION',
-      marginFraction: 0.9,
-      mediumLeverage: 20,
-      highLeverage: 30,
+      sizingMode: 'RISK_PER_TRADE',
+      perTradePct: 0.005,
+      maxLeverage: 30,
       maxConsecutiveNetLosses: 3,
       resetMode: 'SIGNED_OPERATOR',
       feeReserveBps: 14,
@@ -61,10 +60,9 @@ describe('Micro durable episode identity', () => {
     duplicate.tradeId = 'new-trade';
     duplicate.identity.configHash = `sha256:${'b'.repeat(64)}`;
     duplicate.metadata.contextualPolicy = createMicroBurstTradePolicy(duplicate.identity, {
-      sizingMode: 'MARGIN_FRACTION',
-      marginFraction: 0.9,
-      mediumLeverage: 20,
-      highLeverage: 30,
+      sizingMode: 'RISK_PER_TRADE',
+      perTradePct: 0.005,
+      maxLeverage: 30,
       maxConsecutiveNetLosses: 3,
       resetMode: 'SIGNED_OPERATOR',
       feeReserveBps: 14,

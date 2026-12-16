@@ -620,16 +620,18 @@ describe('StrategyRuntimeCoordinator', () => {
     });
   });
 
-  it('keeps concrete runtime construction out of TradingService', () => {
-    const tradingService = readFileSync(
-      resolve(__dirname, './TradingService.ts'),
+  it('keeps concrete runtime construction in the composition root only', () => {
+    const composition = readFileSync(
+      resolve(__dirname, '../bootstrap/TradingComposition.ts'),
       'utf8',
     );
+    const runtime = readFileSync(resolve(__dirname, './BotRuntime.ts'), 'utf8');
 
-    expect(tradingService).not.toMatch(/new SharedMarketDataRuntime\(/);
-    expect(tradingService).not.toMatch(/aegis|momentumRide/i);
-    expect(tradingService).not.toMatch(/new MicroBurstRuntime\(/);
-    expect(tradingService.match(/new StrategyRuntimeCoordinator\(/g) ?? []).toHaveLength(1);
+    expect(composition).not.toMatch(/new SharedMarketDataRuntime\(/);
+    expect(composition).not.toMatch(/aegis|momentumRide/i);
+    expect(composition).not.toMatch(/new MicroBurstRuntime\(/);
+    expect(composition.match(/new StrategyRuntimeCoordinator\(/g) ?? []).toHaveLength(1);
+    expect(runtime).not.toMatch(/new [A-Z]\w+(Coordinator|Runtime|Service)\(/);
   });
 
   it('keeps execution authority outside the runtime coordinator', () => {

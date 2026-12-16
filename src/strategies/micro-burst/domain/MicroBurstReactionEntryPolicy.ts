@@ -28,8 +28,15 @@ export function evaluateMicroBurstReactionEntry(
     ...config,
     maxLeverageHardCap: Math.min(config.maxLeverageHardCap, 30),
     leverageTiers: {
-      high: { ...config.leverageTiers.high, leverage: 30 },
-      medium: { ...config.leverageTiers.medium, leverage: 20 },
+      // Research ceilings (30x/20x); a live trade policy lowers both to risk.max_leverage.
+      high: {
+        ...config.leverageTiers.high,
+        leverage: Math.min(config.leverageTiers.high.leverage, 30),
+      },
+      medium: {
+        ...config.leverageTiers.medium,
+        leverage: Math.min(config.leverageTiers.medium.leverage, 20),
+      },
     },
   };
   const reject = (

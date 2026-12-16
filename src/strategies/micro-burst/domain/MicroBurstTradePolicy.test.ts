@@ -13,10 +13,9 @@ const identity: StrategyIdentity = {
   configHash: `sha256:${'b'.repeat(64)}`,
 };
 const risk: MicroBurstContextualRiskPolicy = {
-  sizingMode: 'MARGIN_FRACTION',
-  marginFraction: 0.9,
-  mediumLeverage: 20,
-  highLeverage: 30,
+  sizingMode: 'RISK_PER_TRADE',
+  perTradePct: 0.005,
+  maxLeverage: 30,
   maxConsecutiveNetLosses: 3,
   resetMode: 'SIGNED_OPERATOR',
   feeReserveBps: 14,
@@ -24,16 +23,17 @@ const risk: MicroBurstContextualRiskPolicy = {
 };
 
 describe('Micro immutable contextual trade policy', () => {
-  it('round-trips a resolved snapshot and selects 20/30 from existing confirmation inputs', () => {
-    const snapshot = createMicroBurstTradePolicy(identity, risk);
+  it('round-trips a resolved snapshot; confirmation picks whether to trade, never more leverage', () => {
+    const snapshot = createMicroBurstTradePolicy(identity, { ...risk, maxLeverage: 5 });
     expect(isMicroBurstTradePolicy(JSON.parse(JSON.stringify(snapshot)), identity)).toBe(true);
+    expect(snapshot.config.maxLeverageHardCap).toBe(5);
     expect(selectLeverageTier(0.5, snapshot.config)).toMatchObject({
-      leverage: 20,
-      positionFraction: 0.9,
+      leverage: 5,
+      positionFraction: 1,
     });
     expect(selectLeverageTier(0.7, snapshot.config)).toMatchObject({
-      leverage: 30,
-      positionFraction: 0.9,
+      leverage: 5,
+      positionFraction: 1,
     });
     expect(selectLeverageTier(0.3, snapshot.config).tier).toBe('NO_TRADE');
     expect(defaultMicroBurstConfig().leverageTiers.high.leverage).toBe(40);
@@ -41,8 +41,8 @@ describe('Micro immutable contextual trade policy', () => {
   it('copies inputs and binds stop/risk/config/source fields without granting authority', () => {
     const input = { ...risk };
     const snapshot = createMicroBurstTradePolicy(identity, input);
-    input.marginFraction = 0.5;
-    expect(snapshot.risk.marginFraction).toBe(0.9);
+    input.perTradePct = 0.02;
+    expect(snapshot.risk.perTradePct).toBe(0.005);
     expect(
       isMicroBurstTradePolicy(snapshot, { ...identity, configHash: `sha256:${'c'.repeat(64)}` }),
     ).toBe(false);
@@ -62,6 +62,8 @@ describe('Micro immutable contextual trade policy', () => {
       {},
       { ...snapshot, policyVersion: 'REACTION' },
       { ...snapshot, digest: 'unknown' },
+      { ...snapshot, risk: { ...snapshot.risk, maxLeverage: 50 } },
+      { ...snapshot, risk: { ...snapshot.risk, perTradePct: 0.5 } },
     ])
       expect(isMicroBurstTradePolicy(value, identity)).toBe(false);
     expect(() =>

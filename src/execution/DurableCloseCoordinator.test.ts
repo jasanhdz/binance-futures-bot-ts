@@ -151,10 +151,9 @@ describe('managed Micro durable close with real close/cancel journals', () => {
       codeCommitSha: 'b'.repeat(40),
     };
     const policy = createMicroBurstTradePolicy(identity, {
-      sizingMode: 'MARGIN_FRACTION',
-      marginFraction: 0.9,
-      mediumLeverage: 20,
-      highLeverage: 30,
+      sizingMode: 'RISK_PER_TRADE',
+      perTradePct: 0.005,
+      maxLeverage: 30,
       maxConsecutiveNetLosses: 3,
       resetMode: 'SIGNED_OPERATOR',
       feeReserveBps: 14,

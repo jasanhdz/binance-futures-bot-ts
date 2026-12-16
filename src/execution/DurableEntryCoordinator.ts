@@ -13,6 +13,7 @@ import type {
 } from './ExecutionJournal';
 import type { StrategyExecutionIntent } from '../strategies/StrategyExecution';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
+import { microBurstIntentWithinRiskPolicy } from '../strategies/micro-burst/domain/MicroBurstContextualRiskPolicy';
 
 export interface DurableEntryRequest {
   protocol: 'ENTRY_MUTATION_V1';
@@ -89,7 +90,7 @@ export class DurableEntryCoordinator {
     this.scope = { ...deps.scope };
   }
 
-  /** Bound once by TradingService to its existing state/protection services, before start. */
+  /** Bound once by the composition root to the state/protection services, before start. */
   registerPositionRecovery(
     handler: (
       request: DurableEntryRequest,
@@ -171,9 +172,8 @@ export class DurableEntryCoordinator {
     if (
       contextual &&
       (!isMicroBurstTradePolicy(policy, intent.identity) ||
-        ![20, 30].includes(intent.leverage) ||
-        intent.leverage > policy.config.maxLeverageHardCap ||
-        intent.positionFraction !== policy.risk.marginFraction)
+        !microBurstIntentWithinRiskPolicy(intent, policy.risk) ||
+        intent.leverage > policy.config.maxLeverageHardCap)
     )
       return Promise.resolve({
         ...identity,

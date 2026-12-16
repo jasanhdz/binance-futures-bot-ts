@@ -36,11 +36,19 @@ universe:
     ]
 
 risk:
-  max_trades_per_day: 20 # micro-burst entries per UTC day
+  # Sizing: notional = equity * per_trade_pct / (stop distance + fee_reserve + stop_stress).
+  # Leverage is the smallest integer that fits the available balance, capped by max_leverage.
+  per_trade_pct: 0.005 # equity lost if the stop is hit (fees + stop stress included): 0.5%
+  max_leverage: 5 # ceiling only; confirmation strength never raises it
+  max_open_positions: 1 # across all symbols (in-flight entries count)
+  max_consecutive_losses: 3 # same-day net losses that halt entries until `npm run risk:reset`
+  daily_loss_stop_pct: 0.03 # block entries once daily PnL <= -3% of start balance
+  max_trades_per_day: 20 # entries per UTC day
   min_cooldown_ms: 900000 # wait after an exit before the next entry (15 min)
-  daily_loss_stop_pct: 0.05 # block entries once daily PnL <= -5% of start balance
   max_liquidity_stress: 0.70 # block entries above this liquidity-stress score (0..1)
   require_brackets: true # recovered/adopted positions must carry SL/TP brackets
+  fee_reserve_bps: 14 # round-trip fee reserve (bps of notional)
+  stop_stress_bps: 10 # extra adverse slippage assumed at the stop (bps of notional)
 
 strategies:
   micro_burst:
@@ -48,14 +56,6 @@ strategies:
     #   SOLUSDT: { btc_conflict_threshold_bps: 25 }
     #   LTCUSDT: { enabled: false }
     symbol_overrides: {}
-    contextual_risk:
-      sizing_mode: MARGIN_FRACTION
-      margin_fraction: 0.9 # fraction of available margin per entry (max 0.9)
-      medium_leverage: 20 # fixed by strategy code
-      high_leverage: 30 # fixed by strategy code
-      max_consecutive_net_losses: 3 # net losses in a UTC day that latch the halt (reset: npm run risk:reset)
-      fee_reserve_bps: 14
-      stop_stress_bps: 10
     exit_policy: {} # optional numeric overrides of the exit-policy defaults
     prospective_validation:
       enabled: false
@@ -91,6 +91,7 @@ execution:
 
 runtime:
   tick_interval_ms: 2000
+  adoption_scan_interval_ms: 30000 # how often flat symbols are scanned for manual positions
   trade_history_label: MICRO_LIVE # consecutive-loss history is read back by this label
 
 logging:

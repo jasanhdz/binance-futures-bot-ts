@@ -82,10 +82,9 @@ function fixture(side: 'LONG' | 'SHORT' = 'LONG', leverage = 20) {
   });
   const identity = createMicroBurstIdentity('b'.repeat(40), 'a'.repeat(64));
   const policy = createMicroBurstTradePolicy(identity, {
-    sizingMode: 'MARGIN_FRACTION',
-    marginFraction: 0.9,
-    mediumLeverage: 20,
-    highLeverage: 30,
+    sizingMode: 'RISK_PER_TRADE',
+    perTradePct: 0.005,
+    maxLeverage: 30,
     maxConsecutiveNetLosses: 3,
     resetMode: 'SIGNED_OPERATOR',
     feeReserveBps: 14,
@@ -99,7 +98,7 @@ function fixture(side: 'LONG' | 'SHORT' = 'LONG', leverage = 20) {
     tradeId: 'trade',
     episodeId: 'episode',
     leverage,
-    positionFraction: 0.9,
+    positionFraction: 1,
     requestedAt: now,
     signalSnapshotAtMs: now,
     stopInvalidationPrice: side === 'LONG' ? 99.5 : 100.5,

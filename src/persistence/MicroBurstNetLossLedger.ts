@@ -42,7 +42,7 @@ interface StateRow {
  * Durable, account/environment-specific net-loss ledger for micro-burst.
  *
  * - Every closed trade's verified net PnL is recorded once (cashflows are deduplicated).
- * - Three consecutive net losses within a UTC day LATCH a halt that blocks new entries.
+ * - `maxConsecutiveLosses` (default 3) consecutive net losses within a UTC day LATCH a halt that blocks new entries.
  * - The halt persists across restarts and UTC midnight; only an explicit operator
  *   action clears it (`npm run risk:reset` or Telegram /reset_risk).
  * - The ledger initializes itself on first use.
@@ -54,6 +54,8 @@ export class MicroBurstNetLossLedger {
   private readonly now: () => number;
   private readonly clockReady: () => Promise<void>;
   private lastClock = 0;
+  /** Same-day consecutive net losses that latch the halt (YAML `risk.max_consecutive_losses`). */
+  private readonly maxConsecutiveLosses: number;
 
   constructor(options: {
     databasePath: string;
@@ -61,7 +63,11 @@ export class MicroBurstNetLossLedger {
     environment: string;
     now?: () => number;
     clockReady?: () => Promise<void>;
+    maxConsecutiveLosses?: number;
   }) {
+    this.maxConsecutiveLosses = options.maxConsecutiveLosses ?? 3;
+    if (!Number.isInteger(this.maxConsecutiveLosses) || this.maxConsecutiveLosses < 1)
+      throw new Error('MICRO_NET_LOSS_THRESHOLD_INVALID');
     this.scope = { account: options.account, environment: options.environment };
     this.now = options.now ?? Date.now;
     this.clockReady = options.clockReady ?? (() => Promise.resolve());
@@ -350,7 +356,7 @@ export class MicroBurstNetLossLedger {
             if (outcome.net < 0) streak += 1;
             else if (outcome.net > 0) streak = 0;
             // A later win or corrected chronology cannot release an already observed halt.
-            if (streak >= 3) halted = 1;
+            if (streak >= this.maxConsecutiveLosses) halted = 1;
           }
           this.db
             .prepare(
@@ -488,7 +494,7 @@ export class MicroBurstNetLossLedger {
       for (const outcome of outcomes) {
         if (outcome.net < 0) streak += 1;
         else if (outcome.net > 0) streak = 0;
-        if (streak >= 3) halted = 1;
+        if (streak >= this.maxConsecutiveLosses) halted = 1;
       }
       if (state.initialized) {
         this.db

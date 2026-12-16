@@ -35,7 +35,7 @@ function fixture() {
   return { events, tasks, deps, shutdown: new RuntimeShutdown() };
 }
 
-describe('RuntimeShutdown consumed by TradingService', () => {
+describe('RuntimeShutdown consumed by BotRuntime', () => {
   it.each(['opening', 'replacing-stop', 'closing', 'persisting', 'response-lost'])(
     'drains %s before state and journal close',
     async () => {

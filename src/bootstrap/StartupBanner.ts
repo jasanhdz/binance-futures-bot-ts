@@ -10,7 +10,9 @@ export interface StartupBannerFields {
   maxTradesPerDay: number;
   dailyLossStopPct: number;
   maxConsecutiveNetLosses: number;
-  marginFraction: number;
+  perTradePct: number;
+  maxLeverage: number;
+  maxOpenPositions: number;
   configPath: string;
   configHash: string;
   commit: string;
@@ -26,9 +28,10 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
     symbols: [...config.universe.symbols],
     maxTradesPerDay: config.risk.max_trades_per_day,
     dailyLossStopPct: config.risk.daily_loss_stop_pct,
-    maxConsecutiveNetLosses:
-      config.strategies.micro_burst.contextual_risk.max_consecutive_net_losses,
-    marginFraction: config.strategies.micro_burst.contextual_risk.margin_fraction,
+    maxConsecutiveNetLosses: config.risk.max_consecutive_losses,
+    perTradePct: config.risk.per_trade_pct,
+    maxLeverage: config.risk.max_leverage,
+    maxOpenPositions: config.risk.max_open_positions,
     configPath: relative.startsWith('..') ? ctx.loaded.path : relative,
     configHash: ctx.loaded.hash,
     commit: ctx.build.label,
@@ -48,8 +51,9 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     `Environment: ${fields.environment.toUpperCase()}`,
     `Mode: ${modeLine}`,
     `Symbols (${fields.symbols.length}): ${fields.symbols.join(', ')}`,
-    `Risk: max ${fields.maxTradesPerDay} trades/day, daily loss stop ${(fields.dailyLossStopPct * 100).toFixed(1)}%, ` +
-      `halt after ${fields.maxConsecutiveNetLosses} net losses, margin fraction ${fields.marginFraction}`,
+    `Risk: ${(fields.perTradePct * 100).toFixed(2)}% equity per trade, max ${fields.maxLeverage}x, ` +
+      `${fields.maxOpenPositions} open position(s), max ${fields.maxTradesPerDay} trades/day, ` +
+      `daily loss stop ${(fields.dailyLossStopPct * 100).toFixed(1)}%, halt after ${fields.maxConsecutiveNetLosses} net losses`,
     `Config: ${fields.configPath} (sha256 ${fields.configHash.slice(0, 12)})`,
     `Commit: ${fields.commit}`,
   ].join('\n');

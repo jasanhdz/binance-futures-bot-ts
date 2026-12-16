@@ -22,16 +22,28 @@ import {
 
 /** Shared entry risk limits (YAML `risk:`), camelCase for the runtime. */
 export interface RiskConfig {
+  perTradePct: number;
+  maxLeverage: number;
+  maxOpenPositions: number;
+  maxConsecutiveLosses: number;
   maxTradesPerDay: number;
   minCooldownMs: number;
   dailyLossStopPct: number;
   maxLiquidityStress: number;
   requireBrackets: boolean;
+  feeReserveBps: number;
+  stopStressBps: number;
 }
 
 export function riskConfig(config: BotConfig): RiskConfig {
   const risk = config.risk;
   return {
+    perTradePct: risk.per_trade_pct,
+    maxLeverage: risk.max_leverage,
+    maxOpenPositions: risk.max_open_positions,
+    maxConsecutiveLosses: risk.max_consecutive_losses,
+    feeReserveBps: risk.fee_reserve_bps,
+    stopStressBps: risk.stop_stress_bps,
     maxTradesPerDay: risk.max_trades_per_day,
     minCooldownMs: risk.min_cooldown_ms,
     dailyLossStopPct: risk.daily_loss_stop_pct,
@@ -117,13 +129,12 @@ export function microBurstRuntimeConfig(config: BotConfig): MicroBurstRuntimeCon
   if (!validMicroBurstContextualConfig({ ...defaultMicroBurstConfig(), ...exitPolicy }))
     throw new Error('MICRO_CONTEXTUAL_POLICY_CONFIG_INVALID');
 
-  const r = micro.contextual_risk;
+  const r = config.risk;
   const contextualRisk: MicroBurstContextualRiskPolicy = {
-    sizingMode: r.sizing_mode,
-    marginFraction: r.margin_fraction,
-    mediumLeverage: r.medium_leverage,
-    highLeverage: r.high_leverage,
-    maxConsecutiveNetLosses: r.max_consecutive_net_losses,
+    sizingMode: 'RISK_PER_TRADE',
+    perTradePct: r.per_trade_pct,
+    maxLeverage: r.max_leverage,
+    maxConsecutiveNetLosses: r.max_consecutive_losses,
     resetMode: 'OPERATOR',
     feeReserveBps: r.fee_reserve_bps,
     stopStressBps: r.stop_stress_bps,

@@ -30,23 +30,21 @@ universe:
     ]
 
 risk:
+  per_trade_pct: 0.005
+  max_leverage: 5
+  max_open_positions: 1
+  max_consecutive_losses: 3
+  daily_loss_stop_pct: 0.03
   max_trades_per_day: 20
   min_cooldown_ms: 900000
-  daily_loss_stop_pct: 0.05 # was 0.90 in the old live file; 5% is the deliberate default
   max_liquidity_stress: 0.70
   require_brackets: true
+  fee_reserve_bps: 14
+  stop_stress_bps: 10
 
 strategies:
   micro_burst:
     symbol_overrides: {}
-    contextual_risk:
-      sizing_mode: MARGIN_FRACTION
-      margin_fraction: 0.9
-      medium_leverage: 20
-      high_leverage: 30
-      max_consecutive_net_losses: 3
-      fee_reserve_bps: 14
-      stop_stress_bps: 10
     exit_policy: {}
     prospective_validation:
       enabled: false
@@ -82,6 +80,7 @@ execution:
 
 runtime:
   tick_interval_ms: 2000
+  adoption_scan_interval_ms: 30000
   trade_history_label: MICRO_LIVE
 
 logging:

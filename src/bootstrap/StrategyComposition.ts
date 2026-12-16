@@ -1,13 +1,14 @@
 import { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
 import { credentialsFor } from '../config/secrets';
-import { TradingService, type TradingServiceConfig } from '../runtime/TradingService';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
 import { composeDurableEntryCoordinator } from './DurableEntryComposition';
 import { composeDurableStopCoordinator } from './DurableStopComposition';
 import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
+import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 
+/** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
 export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure) {
   const { ctx, exchange, logger, stateStore, notifier, settings } = infrastructure;
   const { config, secrets } = ctx;
@@ -15,10 +16,11 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   const microBurstProspectiveExit = new MicroBurstProspectiveExitEventBus();
   const lossStates = new StrategyLossStateRegistry();
 
-  const runtimeConfig: TradingServiceConfig = {
+  const runtimeConfig: TradingRuntimeConfig = {
     symbols: [...config.universe.symbols],
     tickIntervalMs: config.runtime.tick_interval_ms,
-    maxTradesPerDay: config.risk.max_trades_per_day,
+    adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
+    supervisionConcurrency: config.runtime.supervision_concurrency,
     tradingMode: config.runtime.trade_history_label,
   };
 
@@ -26,9 +28,11 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     credentialsFor(secrets, config.bot.environment).apiKey,
     isTestnet,
     (signal) => exchange.getServerTimeWithSignal(signal),
+    undefined,
+    config.risk.max_consecutive_losses,
   );
 
-  const service = new TradingService(
+  const trading = composeTradingRuntime(
     {
       exchange,
       logger,
@@ -46,7 +50,8 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   );
 
   return {
-    service,
+    runtime: trading.runtime,
+    trading,
     config: runtimeConfig,
     lossStates,
     microBurstProspectiveExit,

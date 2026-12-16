@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TradingService } from './TradingService';
+import { SettlementReconciler } from './SettlementReconciler';
+import { RuntimeTasks } from '../runtime/RuntimeTasks';
+import { singleStoreRegistry } from '../testing/runtimeFixtures';
 import { BinanceExchange } from '../exchange/BinanceAdapter';
 import { FsStateStore } from '../persistence/FsStateStore';
 import { MicroBurstNetLossLedger } from '../persistence/MicroBurstNetLossLedger';
@@ -15,13 +17,14 @@ afterEach(async () => {
   for (const work of cleanup.splice(0).reverse()) await work();
 });
 
-function fixture() {
+function fixture(maxConsecutiveLosses?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'micro-runtime-settlement-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const options = {
     databasePath: join(dir, 'ledger.sqlite'),
     account: 'simulated',
     environment: 'offline',
+    maxConsecutiveLosses,
   };
   let ledger = new MicroBurstNetLossLedger(options);
   cleanup.push(() => ledger.close());
@@ -35,10 +38,9 @@ function fixture() {
       codeCommitSha: 'b'.repeat(40),
     },
     {
-      sizingMode: 'MARGIN_FRACTION',
-      marginFraction: 0.9,
-      mediumLeverage: 20,
-      highLeverage: 30,
+      sizingMode: 'RISK_PER_TRADE',
+      perTradePct: 0.005,
+      maxLeverage: 30,
       maxConsecutiveNetLosses: 3,
       resetMode: 'SIGNED_OPERATOR',
       feeReserveBps: 14,
@@ -73,11 +75,13 @@ function fixture() {
     cli: client,
     enqueue: async (work: () => Promise<unknown>) => work(),
   });
-  const service = Object.create(TradingService.prototype) as any;
-  Object.assign(service, {
-    activeRuntimeTasks: new Set(),
-    symbolStateStores: new Map([['ETHUSDT', store]]),
-    deps: { microNetLossLedger: ledger, exchange, logger: { info: vi.fn(), error: vi.fn() } },
+  const service = new SettlementReconciler({
+    ledger: () => ledger,
+    exchange,
+    states: singleStoreRegistry(store),
+    symbols: ['ETHUSDT'],
+    tasks: new RuntimeTasks(),
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   });
   const prepare = async (index: number, net = -1) => {
     const openedAtMs = now - 10_000 + index * 100;
@@ -134,27 +138,46 @@ function fixture() {
   const reopen = () => {
     ledger.close();
     ledger = new MicroBurstNetLossLedger(options);
-    service.deps.microNetLossLedger = ledger;
     return ledger;
   };
   return { service, store, client, read, prepare, reopen, ledger: () => ledger };
 }
 
-describe('TradingService -> Binance accounting -> durable net-loss ledger', () => {
+describe('SettlementReconciler -> Binance accounting -> durable net-loss ledger', () => {
+  it('latches the halt at the configured risk.max_consecutive_losses', async () => {
+    const f = fixture(2);
+    for (let i = 1; i <= 2; i++) {
+      await f.prepare(i);
+      await f.service.reconcile();
+    }
+    expect(f.ledger().snapshot().halted).toBe(true);
+    expect(f.service.blockedReason()).toBeDefined();
+  });
+
+  it('reports pending micro safety while any cached Micro position needs reconciliation', async () => {
+    const f = fixture();
+    await f.prepare(1);
+    expect(f.service.hasPendingSafety()).toBe(true);
+    f.store.set({ microBurstPnlUnverified: false, microProtectionBlocked: true });
+    expect(f.service.hasPendingSafety()).toBe(true);
+    f.store.set({ microProtectionBlocked: false });
+    expect(f.service.hasPendingSafety()).toBe(false);
+  });
+
   it('latches three exact net losses, survives restart and cannot be released by a later win', async () => {
     const f = fixture();
     for (let i = 1; i <= 3; i++) {
       await f.prepare(i);
-      await f.service.reconcileMicroNetSettlements();
+      await f.service.reconcile();
       expect(f.store.get().microBurstPnlUnverified).toBe(false);
       expect(f.ledger().snapshot().consecutiveLosses).toBe(i);
       if (i === 2) f.reopen();
     }
-    expect(f.service.microNetLossBlockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    expect(f.service.blockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
     f.reopen();
     await f.prepare(4, 1);
-    await f.service.reconcileMicroNetSettlements();
-    expect(f.service.microNetLossBlockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
+    await f.service.reconcile();
+    expect(f.service.blockedReason()).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
     expect(f.ledger().snapshot().pendingSettlements).toBe(0);
   });
 
@@ -166,7 +189,7 @@ describe('TradingService -> Binance accounting -> durable net-loss ledger', () =
       [3, 1, 0],
     ]) {
       await f.prepare(index, net);
-      await f.service.reconcileMicroNetSettlements();
+      await f.service.reconcile();
       expect(f.ledger().snapshot().consecutiveLosses).toBe(expected);
     }
   });
@@ -178,14 +201,14 @@ describe('TradingService -> Binance accounting -> durable net-loss ledger', () =
       expect(f.ledger().snapshot().pendingSettlements).toBe(1);
       throw new Error('funding unavailable');
     });
-    await f.service.reconcileMicroNetSettlements();
-    expect(f.service.microNetLossBlockedReason()).toBe('MICRO_NET_SETTLEMENT_PENDING');
+    await f.service.reconcile();
+    expect(f.service.blockedReason()).toBe('MICRO_NET_SETTLEMENT_PENDING');
     expect(f.store.get().microBurstPnlUnverified).toBe(true);
     f.reopen();
-    await f.service.reconcileMicroNetSettlements();
+    await f.service.reconcile();
     expect(f.ledger().snapshot().consecutiveLosses).toBe(1);
     f.store.set({ microBurstPnlUnverified: true });
-    await f.service.reconcileMicroNetSettlements();
+    await f.service.reconcile();
     expect(f.ledger().snapshot().consecutiveLosses).toBe(1);
   });
 
@@ -203,7 +226,7 @@ describe('TradingService -> Binance accounting -> durable net-loss ledger', () =
               ? { positionOwner: 'EXTERNAL' }
               : { microBurstSettlement: undefined },
       );
-      await f.service.reconcileMicroNetSettlements();
+      await f.service.reconcile();
       expect(f.read).not.toHaveBeenCalled();
       expect(f.store.get().microBurstPnlUnverified).toBe(true);
     },
@@ -213,9 +236,9 @@ describe('TradingService -> Binance accounting -> durable net-loss ledger', () =
     const f = fixture();
     await f.prepare(1);
     vi.spyOn(f.store, 'flush').mockRejectedValueOnce(new Error('disk failure'));
-    await f.service.reconcileMicroNetSettlements();
+    await f.service.reconcile();
     expect(f.store.get().microBurstPnlUnverified).toBe(true);
-    await f.service.reconcileMicroNetSettlements();
+    await f.service.reconcile();
     expect(f.store.get().microBurstPnlUnverified).toBe(false);
     expect(f.ledger().snapshot().consecutiveLosses).toBe(1);
   });
@@ -230,13 +253,13 @@ describe('TradingService -> Binance accounting -> durable net-loss ledger', () =
     vi.spyOn(f.store, 'flush').mockImplementationOnce(async () => {
       await wait;
     });
-    const task = f.service.reconcileMicroNetSettlements();
-    expect(f.service.reconcileMicroNetSettlements()).toBe(task);
+    const task = f.service.reconcile();
+    expect(f.service.reconcile()).toBe(task);
     await vi.waitFor(() => expect(f.store.get().microBurstPnlUnverified).toBe(false));
-    expect(f.service.hasPendingMicroSafety()).toBe(true);
-    expect(f.service.microNetLossBlockedReason()).toBe('MICRO_NET_SETTLEMENT_RECONCILING');
+    expect(f.service.hasPendingSafety()).toBe(true);
+    expect(f.service.blockedReason()).toBe('MICRO_NET_SETTLEMENT_RECONCILING');
     finish();
     await task;
-    expect(f.service.hasPendingMicroSafety()).toBe(false);
+    expect(f.service.hasPendingSafety()).toBe(false);
   });
 });

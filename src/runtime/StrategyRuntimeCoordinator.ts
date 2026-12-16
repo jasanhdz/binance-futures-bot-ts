@@ -89,7 +89,7 @@ const DEFAULT_FACTORIES: StrategyRuntimeCoordinatorFactories = {
 /**
  * Owns construction and lifecycle of strategy-facing market runtimes.
  *
- * TradingService retains operational orchestration and trading authority. This
+ * BotRuntime and the execution modules retain trading authority. This
  * coordinator only owns observational/read-only runtime state and exposes typed
  * views to the strategies. It has no strategy execution port.
  */
