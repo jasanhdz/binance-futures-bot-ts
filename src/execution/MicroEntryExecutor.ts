@@ -77,6 +77,14 @@ export interface MicroEntryExecutorDeps {
   riskSession: Pick<StrategyRiskSessionService, 'recordConfirmedOpen'>;
   prospective?: MicroBurstProspectiveExitEventBus;
   prolongedAfterMs?: number;
+  /**
+   * Market reduce-only close through the durable close coordinator, used when a
+   * fresh position's protective stop was definitively rejected or never confirmed.
+   */
+  closeUnprotected?: (symbol: string, store: StateStore) => Promise<boolean>;
+  /** `execution.block_symbol_after_stop_failure_ms`: entry block after such a failure. */
+  blockSymbolAfterStopFailureMs?: number;
+  now?: () => number;
 }
 
 const finite = (value: unknown): value is number =>
@@ -182,6 +190,12 @@ export class MicroEntryExecutor {
   ): Promise<boolean> {
     const { deps } = this;
     const symbolState = deps.states.forSymbol(request.symbol);
+    const blockedUntil = symbolState.get().entryBlockedUntilMs;
+    if (blockedUntil !== undefined && blockedUntil > this.now())
+      return this.deny(request, 'SYMBOL_BLOCKED_AFTER_STOP_FAILURE', {
+        blockedUntil,
+        blockedReason: symbolState.get().entryBlockedReason,
+      });
     if (symbolState.get().microBurstPnlUnverified === true) {
       const sample = {
         ...this.sample(request),
@@ -245,6 +259,7 @@ export class MicroEntryExecutor {
     );
     if (execution.status !== 'OPENED') {
       this.handleNotOpened(request, policy, execution, symbolState, tradeId, plan.leverage);
+      await this.closeIfUnprotected(request, execution, symbolState);
       return false;
     }
     await persistOpenedMicroPosition(
@@ -483,6 +498,64 @@ export class MicroEntryExecutor {
       metadata.marketOpenTransportAttempted === true
         ? 'SEND_OR_RECONCILIATION'
         : 'PRE_SEND_BLOCKED',
+    );
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  /**
+   * The position is open but its protective stop was definitively rejected or not
+   * confirmed within execution.max_unprotected_ms: close it now (durable market
+   * reduce-only close, while this entry still holds the symbol lock), alert, and
+   * block new entries on the symbol for block_symbol_after_stop_failure_ms or until
+   * an operator /reset_risk. If the close cannot complete here, the owned state
+   * keeps the position under supervision, which retries the close/protection.
+   */
+  private async closeIfUnprotected(
+    request: MicroBurstLiveEntryRequest,
+    execution: FailedExecution,
+    symbolState: StateStore,
+  ): Promise<void> {
+    const metadata = execution.metadata as Record<string, unknown>;
+    if (metadata.positionStillOpen !== true) return;
+    if (metadata.stopRejected !== true && metadata.unprotectedTimeout !== true) return;
+    const { deps } = this;
+    const reason =
+      metadata.stopRejected === true
+        ? `STOP_REJECTED_${String(metadata.stopRejectCode ?? 'UNKNOWN')}`
+        : 'STOP_UNCONFIRMED_TIMEOUT';
+    const blockMs = deps.blockSymbolAfterStopFailureMs ?? 3_600_000;
+    const blockedUntil = this.now() + blockMs;
+    symbolState.set({ entryBlockedUntilMs: blockedUntil, entryBlockedReason: reason });
+    const sample = {
+      ...this.sample(request),
+      reason: 'MICRO_UNPROTECTED_POSITION_CLOSING',
+      reasonDetail: reason,
+      orderState: 'OPEN',
+      orderSent: true,
+      blockedUntil,
+    };
+    deps.logger.error('micro_burst_unprotected_position_closing', sample);
+    deps.notifier.entryOutcome(sample, 'PROTECTION_FAILED');
+    let closed = false;
+    try {
+      closed = (await deps.closeUnprotected?.(request.symbol, symbolState)) === true;
+    } catch (error) {
+      deps.logger.error('micro_burst_unprotected_close_failed', {
+        symbol: request.symbol,
+        error: String(error),
+      });
+    }
+    deps.logger[closed ? 'warn' : 'error'](
+      closed ? 'micro_burst_unprotected_position_closed' : 'micro_burst_unprotected_close_pending',
+      { symbol: request.symbol, side: request.side, reason, blockedUntil },
+    );
+    void deps.notifier.error(
+      request.symbol,
+      closed ? 'UNPROTECTED_POSITION_CLOSED' : 'UNPROTECTED_POSITION_CLOSE_PENDING',
+      `${reason}; entries blocked until ${new Date(blockedUntil).toISOString()}`,
     );
   }
 

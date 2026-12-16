@@ -23,6 +23,9 @@ function storeFactory() {
 }
 
 function harness(maxOpenPositions = 1) {
+  let now = Date.now();
+  const closeUnprotected = vi.fn(async (_symbol: string, _store: unknown) => true);
+  const notifyError = vi.fn(async () => undefined);
   const states = new SymbolStateRegistry(storeFactory());
   const tasks = new RuntimeTasks();
   const locks = new KeyedMutex();
@@ -130,10 +133,14 @@ function harness(maxOpenPositions = 1) {
     notifier: {
       entryDenied: (sample: Record<string, unknown>) => denied.push(sample),
       entryOutcome: vi.fn(),
+      error: notifyError,
     } as any,
     admissionDiagnostics: { record: vi.fn() },
     historyLogger: { logTradeOpen: vi.fn() } as any,
     riskSession: { recordConfirmedOpen: vi.fn() },
+    closeUnprotected,
+    blockSymbolAfterStopFailureMs: 3_600_000,
+    now: () => now,
   });
   const request = (symbol: string) => ({
     symbol,
@@ -147,7 +154,18 @@ function harness(maxOpenPositions = 1) {
     destinationPrice: 102,
     diagnostics: { episodeId: `MB-EP-${symbol}`, decisionId: `decision-${symbol}` },
   });
-  return { entries, locks, execute, denied, states, request, tasks };
+  return {
+    entries,
+    locks,
+    execute,
+    denied,
+    states,
+    request,
+    tasks,
+    closeUnprotected,
+    notifyError,
+    advance: (ms: number) => (now += ms),
+  };
 }
 
 describe('MicroEntryExecutor', () => {
@@ -184,5 +202,77 @@ describe('MicroEntryExecutor', () => {
     h.tasks.acceptingEntries = false;
     expect(await h.entries.open(h.request('BTCUSDT'))).toBe(false);
     expect(h.denied[h.denied.length - 1]?.reason).toBe('ENTRY_ADMISSION_CLOSED');
+  });
+
+  it.each([
+    ['stopRejected', { stopRejected: true, stopRejectCode: -2021 }, 'STOP_REJECTED_-2021'],
+    ['unprotectedTimeout', { unprotectedTimeout: true }, 'STOP_UNCONFIRMED_TIMEOUT'],
+  ] as const)(
+    'closes immediately through the durable close and blocks the symbol on %s',
+    async (_name, failure, reason) => {
+      const h = harness();
+      h.execute.mockImplementationOnce(
+        async (intent: any) =>
+          ({
+            status: 'FAILED' as const,
+            identity: intent.identity,
+            tradeId: intent.tradeId,
+            symbol: intent.symbol,
+            side: intent.side,
+            reason: 'BRACKETS_FAILED' as const,
+            metadata: {
+              positionStillOpen: true,
+              protectionPending: true,
+              orderId: 'order-1',
+              entryPrice: 100,
+              quantity: 2,
+              ...failure,
+            },
+          }) as any,
+      );
+      expect(await h.entries.open(h.request('ETHUSDT'))).toBe(false);
+      const store = h.states.forSymbol('ETHUSDT');
+      expect(h.closeUnprotected).toHaveBeenCalledExactlyOnceWith('ETHUSDT', store);
+      // The close runs on the owned position state written by the failed entry.
+      expect(store.get()).toMatchObject({
+        mode: 'LONG_RIDE',
+        positionOwner: 'BOT',
+        entryBlockedReason: reason,
+      });
+      expect(h.notifyError).toHaveBeenCalledWith(
+        'ETHUSDT',
+        'UNPROTECTED_POSITION_CLOSED',
+        expect.stringContaining(reason),
+      );
+      // Position closed and its accounting settled: only the stop-failure block remains.
+      store.set({ mode: 'IDLE', positionOwner: undefined, microBurstPnlUnverified: undefined });
+      expect(await h.entries.open(h.request('ETHUSDT'))).toBe(false);
+      expect(h.denied[h.denied.length - 1]?.reason).toBe('SYMBOL_BLOCKED_AFTER_STOP_FAILURE');
+      expect(h.execute).toHaveBeenCalledTimes(1);
+      // Other symbols are unaffected; the block lifts after the configured cooldown.
+      await h.entries.open(h.request('BTCUSDT'));
+      expect(h.execute).toHaveBeenCalledTimes(2);
+      h.advance(3_600_001);
+      await h.entries.open(h.request('ETHUSDT'));
+      expect(h.execute).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('does not close on an ordinary pending protection without a stop failure verdict', async () => {
+    const h = harness();
+    h.execute.mockImplementationOnce(
+      async (intent: any) =>
+        ({
+          status: 'FAILED' as const,
+          identity: intent.identity,
+          tradeId: intent.tradeId,
+          symbol: intent.symbol,
+          reason: 'POSITION_CONFIRMATION_FAILED' as const,
+          metadata: { positionStillOpen: true },
+        }) as any,
+    );
+    await h.entries.open(h.request('ETHUSDT'));
+    expect(h.closeUnprotected).not.toHaveBeenCalled();
+    expect(h.states.forSymbol('ETHUSDT').get().entryBlockedUntilMs).toBeUndefined();
   });
 });

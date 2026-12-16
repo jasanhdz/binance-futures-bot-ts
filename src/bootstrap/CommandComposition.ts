@@ -35,14 +35,20 @@ export function createCommandListener(
         tradingMode: tradingConfig.tradingMode ?? ctx.config.runtime.trade_history_label,
         getRuntimeSnapshot: () => botRuntime.getRuntimeSnapshot(),
         getActiveSymbols: () => tradingConfig.symbols,
-        resetRisk: microNetLossLedger
-          ? (reason, actor) => {
-              const result = microNetLossLedger.resetLossHalt({ reason, actor });
-              return result.cleared
-                ? 'Halt por pérdidas consecutivas liberado.'
-                : 'No había halt activo; nada que liberar.';
-            }
-          : undefined,
+        resetRisk: (reason, actor) => {
+          // Operator reset also lifts per-symbol blocks left by protective-stop failures.
+          const unblocked = runtime.trading.clearSymbolEntryBlocks(actor, reason);
+          const suffix = unblocked.length
+            ? ` Símbolos desbloqueados: ${unblocked.join(', ')}.`
+            : '';
+          if (!microNetLossLedger) return `Sin ledger de pérdidas activo.${suffix}`;
+          const result = microNetLossLedger.resetLossHalt({ reason, actor });
+          return (
+            (result.cleared
+              ? 'Halt por pérdidas consecutivas liberado.'
+              : 'No había halt activo; nada que liberar.') + suffix
+          );
+        },
       }),
       {
         allowedChatIds: [ctx.secrets.telegram.chatId].filter(Boolean),

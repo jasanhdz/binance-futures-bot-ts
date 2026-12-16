@@ -63,6 +63,9 @@ export type BotState = {
   lastOrderId?: string;
   marketOpenAmbiguous?: boolean;
   marketOpenClientOrderId?: string;
+  /** New entries on this symbol are refused until then (protective stop failure); cleared by /reset_risk. */
+  entryBlockedUntilMs?: number;
+  entryBlockedReason?: string;
   /** Manual/external history remains economically unresolved after operational retirement. */
   historicalAccountingStatus?: 'UNRESOLVED' | 'VERIFIED';
   historicalResolution?: {

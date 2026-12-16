@@ -340,6 +340,9 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     historyLogger,
     riskSession,
     prospective: deps.microBurstProspectiveExit,
+    closeUnprotected: (symbol, store) =>
+      deps.closeCoordinator.closeManaged(symbol, store, protection),
+    blockSymbolAfterStopFailureMs: settings.execution.blockSymbolAfterStopFailureMs,
   });
 
   // ── supervision ────────────────────────────────────────────────────────────
@@ -511,9 +514,24 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     },
   });
 
+  /** Lifts the per-symbol entry blocks set after protective-stop failures (operator reset). */
+  const clearSymbolEntryBlocks = (actor: string, reason: string): string[] => {
+    const cleared: string[] = [];
+    for (const symbol of config.symbols) {
+      const store = states.forSymbol(symbol);
+      if (store.get().entryBlockedUntilMs === undefined) continue;
+      store.set({ entryBlockedUntilMs: undefined, entryBlockedReason: undefined });
+      cleared.push(symbol);
+    }
+    if (cleared.length)
+      logger.warn('symbol_entry_blocks_cleared', { symbols: cleared, actor, reason });
+    return cleared;
+  };
+
   return {
     runtime,
     entries,
+    clearSymbolEntryBlocks,
     supervisor,
     settlement,
     risk,
