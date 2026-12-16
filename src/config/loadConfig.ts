@@ -131,7 +131,7 @@ function formatZodError(error: ZodError): string[] {
     const where = issue.path.length ? issue.path.join('.') : '(root)';
     if (issue.code === 'unrecognized_keys')
       return `${where}: unknown key(s) ${issue.keys.map((k) => `"${k}"`).join(', ')}`;
-    if (issue.code === 'invalid_type' && issue.received === 'undefined')
+    if (issue.code === 'invalid_type' && /received undefined$/.test(issue.message))
       return `${where}: is required`;
     return `${where}: ${issue.message}`;
   });

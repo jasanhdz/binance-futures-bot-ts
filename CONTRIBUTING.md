@@ -53,7 +53,8 @@ lógico por commit; los cambios de formato van aparte.
 ## Añadir una clave de configuración
 
 1. Añádela en `src/config/schema.ts`, en su sección, con tipo, rango, `.default(...)` y
-   un comentario `/** ... */`.
+   un comentario `/** ... */`. Una sección nueva (objeto) usa `.prefault({})`, no
+   `.default({})`: en zod 4 solo `prefault` aplica los defaults de sus campos.
 2. Si el runtime la necesita con otra forma, mapea en `src/config/views.ts` o
    `TradingSettings.ts`; pásala por constructor desde `src/bootstrap/`.
 3. Añádela a `config/bot.yaml` y `config/bot.mainnet.yaml` con un comentario corto

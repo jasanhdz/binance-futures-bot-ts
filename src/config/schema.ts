@@ -6,7 +6,8 @@
  * - Every object is `.strict()`: an unknown or misspelled key is a startup
  *   error that names the exact path, instead of being silently ignored.
  * - Defaults live here, next to the field they describe. A missing section
- *   falls back to safe values (`environment: testnet`, `mode: shadow`).
+ *   falls back to safe values (`environment: testnet`, `mode: shadow`): sections use
+ *   zod 4 `.prefault({})`, so an omitted section is parsed and gets its field defaults.
  * - Secrets (API keys, Telegram token) never live here; see `secrets.ts`.
  *
  * YAML keys are snake_case. The parsed `BotConfig` keeps the same snake_case
@@ -16,7 +17,7 @@ import { z } from 'zod';
 
 const pct = (label: string) =>
   z
-    .number({ invalid_type_error: `${label} must be a number` })
+    .number({ error: `${label} must be a number` })
     .min(0, `${label} must be between 0 and 1`)
     .max(1, `${label} must be between 0 and 1`);
 const positiveInt = () => z.number().int().positive();
@@ -170,16 +171,16 @@ export const MicroBurstMarketArchiveSchema = z
 export const MicroBurstSchema = z
   .object({
     /** Per-symbol tweaks. Every universe symbol is traded unless overridden with enabled: false. */
-    symbol_overrides: z.record(symbol, MicroBurstSymbolOverrideSchema).default({}),
-    exit_policy: MicroBurstExitPolicySchema.default({}),
-    prospective_validation: MicroBurstProspectiveValidationSchema.default({}),
-    market_archive: MicroBurstMarketArchiveSchema.default({}),
+    symbol_overrides: z.record(symbol, MicroBurstSymbolOverrideSchema).prefault({}),
+    exit_policy: MicroBurstExitPolicySchema.prefault({}),
+    prospective_validation: MicroBurstProspectiveValidationSchema.prefault({}),
+    market_archive: MicroBurstMarketArchiveSchema.prefault({}),
   })
   .strict();
 
 export const StrategiesSchema = z
   .object({
-    micro_burst: MicroBurstSchema.default({}),
+    micro_burst: MicroBurstSchema.prefault({}),
   })
   .strict();
 
@@ -309,7 +310,7 @@ export const TelegramSchema = z
         system_errors: z.boolean().default(true),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     system_error_dedupe_ms: z.number().int().min(60_000).default(900_000),
     /** Inbound /commands. Only TELEGRAM_CHAT_ID may use them; /reset_risk also needs an allowed user id. */
     commands_enabled: z.boolean().default(false),
@@ -328,18 +329,18 @@ export const DiagnosticsSchema = z
 // ─── root ───────────────────────────────────────────────────────────────────
 export const BotConfigSchema = z
   .object({
-    bot: BotSectionSchema.default({}),
+    bot: BotSectionSchema.prefault({}),
     universe: UniverseSchema,
-    risk: RiskSchema.default({}),
-    strategies: StrategiesSchema.default({}),
-    protection: ProtectionSchema.default({}),
-    execution: ExecutionSchema.default({}),
-    market_data: MarketDataSchema.default({}),
-    user_data_stream: UserDataStreamSchema.default({}),
-    runtime: RuntimeSchema.default({}),
-    logging: LoggingSchema.default({}),
-    telegram: TelegramSchema.default({}),
-    diagnostics: DiagnosticsSchema.default({}),
+    risk: RiskSchema.prefault({}),
+    strategies: StrategiesSchema.prefault({}),
+    protection: ProtectionSchema.prefault({}),
+    execution: ExecutionSchema.prefault({}),
+    market_data: MarketDataSchema.prefault({}),
+    user_data_stream: UserDataStreamSchema.prefault({}),
+    runtime: RuntimeSchema.prefault({}),
+    logging: LoggingSchema.prefault({}),
+    telegram: TelegramSchema.prefault({}),
+    diagnostics: DiagnosticsSchema.prefault({}),
   })
   .strict()
   .superRefine((config, ctx) => {

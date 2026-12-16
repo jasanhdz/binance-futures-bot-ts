@@ -134,3 +134,6 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
 - Nuevo [docs/history/evidence/live-and-shadow-results-2026.md](docs/history/evidence/live-and-shadow-results-2026.md)
   con las cifras verificadas (14 operaciones reales, auditoría de 310 salidas, era Aegis),
   enlazado desde "Evidencia y estado" de la estrategia.
+- `zod` 3 → 4 (advisory GHSA-mrhx-c7xc-m3w5, alta): las secciones usan `.prefault({})`
+  para seguir aplicando los defaults de sus campos; los mensajes de error de config
+  conservan el formato `ruta: problema`. `npm audit --omit=dev`: 0 vulnerabilidades.
