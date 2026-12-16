@@ -30,6 +30,7 @@ logs/*
 
 # Generated reports, charts, and exports (small evidence lives in docs/history/evidence/)
 reports/
+!docs/research/reports/
 analysis/*.png
 analysis/*.csv
 *.csv
