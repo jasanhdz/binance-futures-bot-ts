@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BinanceExchange } from './BinanceAdapter';
+import { testBinanceConnection } from '../../testing/testConfig';
 import {
   reconcileMicroBurstSettlement,
   reconcileMicroBurstEconomics,
@@ -51,6 +52,7 @@ function fixture(side: 'LONG' | 'SHORT' = 'LONG') {
   };
   const exchange = Object.create(BinanceExchange.prototype) as BinanceExchange;
   Object.assign(exchange, {
+    connection: testBinanceConnection(),
     cli: client,
     enqueue: vi.fn(async (work: () => Promise<unknown>) => work()),
   });

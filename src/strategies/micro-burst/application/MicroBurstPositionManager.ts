@@ -19,7 +19,6 @@ import {
   microBurstExitDeadline,
 } from '../domain/MicroBurstExitPolicy';
 import { MicroBurstExitObservation } from './MicroBurstExitObservation';
-import { MICRO_BURST_LIVE_AUTHORITY_ENABLED } from '../domain/MicroBurstIdentity';
 import { isMicroBurstTradePolicy } from '../domain/MicroBurstTradePolicy';
 
 export interface MicroBurstPositionManagementContext extends StrategyPositionLifecycleContext {
@@ -72,7 +71,7 @@ export class MicroBurstPositionManager
     _lifecycle: StrategyPositionLifecycleCore,
     config?: Partial<MicroBurstConfig>,
     private readonly execution?: MicroBurstPositionManagerExecution,
-    private readonly liveAuthorityEnabled = MICRO_BURST_LIVE_AUTHORITY_ENABLED,
+    private readonly liveAuthorityEnabled = true,
     private readonly observation?: MicroBurstExitObservation,
     private readonly now: () => number = Date.now,
   ) {

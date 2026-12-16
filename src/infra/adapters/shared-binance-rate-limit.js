@@ -22,8 +22,8 @@ const SQLITE_BUSY_JITTER_MAX_MS = 35;
 class SharedBinanceRateLimiter {
   constructor(
     processName,
-    dbPath = process.env.BINANCE_SHARED_RATE_LIMIT_DB ??
-      (process.env.NODE_ENV === 'test' ? `${DEFAULT_DB}.${process.pid}` : DEFAULT_DB),
+    // Test runs get a per-process file so parallel workers never share limiter state.
+    dbPath = process.env.NODE_ENV === 'test' ? `${DEFAULT_DB}.${process.pid}` : DEFAULT_DB,
   ) {
     this.processName = processName;
     this.metrics = {

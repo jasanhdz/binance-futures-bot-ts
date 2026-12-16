@@ -1,5 +1,5 @@
-import { CONFIG } from '../../infra/config/environment';
 import { StrategyLossStateRegistry } from '../../infra/state/StrategyLossStateRegistry';
+import { credentialsFor } from '../../config/secrets';
 import { TradingService, type TradingServiceConfig } from '../services/TradingService';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
 import { composeDurableEntryCoordinator } from './DurableEntryComposition';
@@ -9,22 +9,24 @@ import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 import { MicroBurstProspectiveExitEventBus } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 
 export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure) {
-  const { exchange, logger, stateStore, notifier, configManager } = infrastructure;
+  const { ctx, exchange, logger, stateStore, notifier, settings } = infrastructure;
+  const { config, secrets } = ctx;
+  const isTestnet = config.bot.environment === 'testnet';
   const microBurstProspectiveExit = new MicroBurstProspectiveExitEventBus();
-
   const lossStates = new StrategyLossStateRegistry();
 
-  const symbols = configManager.getUniverseSymbols();
-  if (symbols.length === 0) {
-    throw new Error('STARTUP_NO_ACTIVE_SYMBOLS: configure universe.symbols in the YAML config');
-  }
-
-  const config: TradingServiceConfig = {
-    symbols,
-    tickIntervalMs: configManager.system.tick_interval_ms ?? 10_000,
-    maxTradesPerDay: configManager.getRiskConfig().maxTradesPerDay,
-    tradingMode: CONFIG.TRADING_MODE,
+  const runtimeConfig: TradingServiceConfig = {
+    symbols: [...config.universe.symbols],
+    tickIntervalMs: config.runtime.tick_interval_ms,
+    maxTradesPerDay: config.risk.max_trades_per_day,
+    tradingMode: config.runtime.trade_history_label,
   };
+
+  const microNetLossLedger = composeMicroNetLossLedger(
+    credentialsFor(secrets, config.bot.environment).apiKey,
+    isTestnet,
+    (signal) => exchange.getServerTimeWithSignal(signal),
+  );
 
   const service = new TradingService(
     {
@@ -32,21 +34,22 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
       logger,
       state: stateStore,
       notifier,
-      configManager,
+      settings,
       strategyLossStateRegistry: lossStates,
-      entryCoordinator: composeDurableEntryCoordinator(exchange, CONFIG.IS_TESTNET, stateStore),
-      stopCoordinator: composeDurableStopCoordinator(exchange, CONFIG.IS_TESTNET),
-      closeCoordinator: composeDurableCloseCoordinator(exchange, CONFIG.IS_TESTNET),
-      microNetLossLedger: composeMicroNetLossLedger(
-        CONFIG.API_KEY,
-        CONFIG.IS_TESTNET,
-        undefined,
-        (signal) => exchange.getServerTimeWithSignal(signal),
-      ),
+      entryCoordinator: composeDurableEntryCoordinator(exchange, isTestnet, stateStore),
+      stopCoordinator: composeDurableStopCoordinator(exchange, isTestnet),
+      closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet),
+      microNetLossLedger,
       microBurstProspectiveExit,
     },
-    config,
+    runtimeConfig,
   );
 
-  return { service, config, lossStates, microBurstProspectiveExit };
+  return {
+    service,
+    config: runtimeConfig,
+    lossStates,
+    microBurstProspectiveExit,
+    microNetLossLedger,
+  };
 }

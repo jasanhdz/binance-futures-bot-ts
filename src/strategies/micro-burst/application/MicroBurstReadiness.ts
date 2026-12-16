@@ -1,5 +1,3 @@
-import { MICRO_BURST_LIVE_AUTHORITY_ENABLED } from '../domain/MicroBurstIdentity';
-
 export interface MicroBurstReadinessChecks {
   code: boolean;
   config: boolean;
@@ -91,9 +89,7 @@ export function assessMicroBurstReadiness(
     BTC: input.btcHealthy === true,
     AggTrade: input.aggTradeHealthy === true,
     mutation: input.mutationAuditAvailable === true,
-    liveFlags:
-      input.mode === 'SHADOW' ||
-      (input.mode === 'LIVE' && MICRO_BURST_LIVE_AUTHORITY_ENABLED === true),
+    liveFlags: input.mode === 'SHADOW' || input.mode === 'LIVE',
     preregistration: input.enabled && input.preregistrationEnabled,
     schema: input.schemaValid === true,
     episode: input.episodeDefinitionValid === true,
@@ -107,8 +103,6 @@ export function assessMicroBurstReadiness(
   const warnings: string[] = [];
   if (input.officialCohortReady !== true)
     warnings.push('Official cohort authority was not asserted.');
-  if (input.mode === 'LIVE' && MICRO_BURST_LIVE_AUTHORITY_ENABLED !== true)
-    warnings.push('LIVE mode is rejected; no exchange authority is granted.');
   const readyForSoak = soakBlockers.length === 0;
   const readyForFreeze = readyForSoak && input.officialCohortReady === true;
   const officialAuthority = readyForFreeze;
@@ -119,7 +113,7 @@ export function assessMicroBurstReadiness(
     readyForFreeze,
     official: false,
     officialAuthority,
-    liveAuthority: input.mode === 'LIVE' && MICRO_BURST_LIVE_AUTHORITY_ENABLED === true,
+    liveAuthority: input.mode === 'LIVE',
     checks,
     blockers,
     warnings,

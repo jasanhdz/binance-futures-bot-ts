@@ -4,22 +4,45 @@ import { createHash } from 'node:crypto';
 import { MicroBurstNetLossLedger } from '../../infra/state/MicroBurstNetLossLedger';
 import { MicroUtcClock } from '../../infra/state/MicroUtcClock';
 
-/** No key means no Micro admission. Initialization/reset remain externally signed operations. */
+/** Directory holding one ledger file per (API key, environment). */
+export function microNetLossLedgerDirectory(cwd = process.cwd()): string {
+  return path.join(cwd, 'data', 'runtime', 'micro-net-loss');
+}
+
+/** Ledger file for an API key; the key itself is only stored as a sha256 digest. */
+export function microNetLossLedgerPath(apiKey: string, isTestnet: boolean, cwd = process.cwd()) {
+  const account = microNetLossAccount(apiKey);
+  const environment = isTestnet ? 'testnet' : 'production';
+  return {
+    account,
+    environment,
+    databasePath: path.join(
+      microNetLossLedgerDirectory(cwd),
+      `micro-net-loss-${account}-${environment}.sqlite`,
+    ),
+  };
+}
+
+export function microNetLossAccount(apiKey: string): string {
+  return `binance-key-${createHash('sha256').update(apiKey).digest('hex')}`;
+}
+
+/**
+ * Opens the durable net-loss ledger for the trading account. Without an API key there
+ * is no account to protect (public-data shadow mode) and no ledger is opened; LIVE
+ * entries are then refused with MICRO_NET_LOSS_LEDGER_UNAVAILABLE.
+ */
 export function composeMicroNetLossLedger(
   apiKey: string,
   isTestnet: boolean,
-  publicKeyFile = process.env.MICRO_NET_LOSS_OPERATOR_PUBLIC_KEY_FILE,
   readServerTime?: (signal: AbortSignal) => Promise<number>,
   clock = readServerTime ? new MicroUtcClock(readServerTime) : undefined,
 ): MicroBurstNetLossLedger | undefined {
-  if (!publicKeyFile) return undefined;
-  if (!apiKey.trim()) throw new Error('MICRO_NET_LOSS_ACCOUNT_CREDENTIAL_REQUIRED');
-  const account = `binance-key-${createHash('sha256').update(apiKey).digest('hex')}`;
-  const environment = isTestnet ? 'testnet' : 'production';
+  if (!apiKey.trim()) return undefined;
+  const { account, environment, databasePath } = microNetLossLedgerPath(apiKey, isTestnet);
   const data = path.join(process.cwd(), 'data');
   const runtime = path.join(data, 'runtime');
   const directory = path.join(runtime, 'micro-net-loss');
-  const operatorPublicKey = fs.readFileSync(publicKeyFile, 'utf8');
   for (const parent of [process.cwd(), data, runtime, directory]) {
     try {
       fs.lstatSync(parent);
@@ -39,7 +62,6 @@ export function composeMicroNetLossLedger(
       fs.closeSync(fd);
     }
   }
-  const databasePath = path.join(directory, `micro-net-loss-${account}-${environment}.sqlite`);
   for (const file of [databasePath, `${databasePath}-wal`, `${databasePath}-shm`]) {
     let stat: fs.Stats;
     try {
@@ -56,7 +78,6 @@ export function composeMicroNetLossLedger(
     databasePath,
     account,
     environment,
-    operatorPublicKey,
     now: () => clock.now(),
     clockReady: () => clock.ready(),
   });

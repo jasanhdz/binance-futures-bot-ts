@@ -78,10 +78,8 @@ it('creates a child environment from an allowlist and blanks all Binance credent
     const env = sanitizedCollectorEnvironment(plan.collectorRoot, plan.monitorDirectory);
     expect(env.BINANCE_API_KEY).toBe('');
     expect(env.BINANCE_API_SECRET).toBe('');
-    expect(env.DOTENV_CONFIG_PATH).toBe('/dev/null');
-    expect(env.REGIME_CONFIG).toBe('/tmp/frozen-collector/regime_config.live.yaml');
-    expect(env.BINANCE_SHARED_RATE_LIMIT_DB).toBe(
-      '/tmp/frozen-collector-monitor/public-rate-limit.sqlite3',
+    expect(Object.keys(env).sort()).toEqual(
+      ['BINANCE_API_KEY', 'BINANCE_API_SECRET', 'HOME', 'PATH', 'TMPDIR'].sort(),
     );
     expect(env.TELEGRAM_BOT_TOKEN).toBeUndefined();
     expect(env.ML_SERVICE_URL).toBeUndefined();

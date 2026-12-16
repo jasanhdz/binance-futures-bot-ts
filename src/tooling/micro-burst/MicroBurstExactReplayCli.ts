@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { replayMicroBurstExact } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
+import { minimalChildEnv } from '../../config/secrets';
 
 /** Offline, read-only, bounded single-record CLI. No application config or adapter imports. */
 function checkedCodeRevision(): string {
@@ -10,7 +11,7 @@ function checkedCodeRevision(): string {
     cwd,
     encoding: 'utf8' as const,
     timeout: 5000,
-    env: { PATH: process.env.PATH ?? '' },
+    env: minimalChildEnv(),
   };
   const dirty = execFileSync(
     'git',

@@ -1,5 +1,3 @@
-import { TelegramService } from '../../infra/adapters/TelegramAdapter';
-import { CONFIG } from '../../infra/config/environment';
 import { TelegramBotCommandListener } from '../../infra/telegram/TelegramBotCommandListener';
 import { TelegramCommandHandlers } from '../telegram/TelegramCommandHandlers';
 import { TelegramCommandRouter } from '../telegram/TelegramCommandRouter';
@@ -8,35 +6,47 @@ import type { composeStrategyRuntime } from './StrategyComposition';
 
 type StrategyRuntimeComposition = ReturnType<typeof composeStrategyRuntime>;
 
+/**
+ * Inbound Telegram commands (`telegram.commands_enabled`). Only TELEGRAM_CHAT_ID may talk
+ * to the bot; /reset_risk additionally requires the sender in TELEGRAM_ALLOWED_USER_IDS.
+ */
 export function createCommandListener(
   infrastructure: ApplicationInfrastructure,
   runtime: StrategyRuntimeComposition,
 ): TelegramBotCommandListener | null {
-  if (!CONFIG.TELEGRAM_COMMANDS_ENABLED) return null;
-  if (CONFIG.TELEGRAM_ALLOWED_CHAT_IDS.length === 0) {
-    infrastructure.logger.warn('telegram_commands_disabled_no_allowed_chats', {});
+  const { ctx, exchange, stateStore: state, settings, logger, telegram } = infrastructure;
+  if (!ctx.config.telegram.commands_enabled) return null;
+  if (!telegram) {
+    logger.warn('telegram_commands_disabled_telegram_unavailable', {});
     return null;
   }
-
-  const { exchange, stateStore: state, configManager, logger } = infrastructure;
-  const { service: tradingService, config: tradingConfig } = runtime;
+  const { service: tradingService, config: tradingConfig, microNetLossLedger } = runtime;
 
   return new TelegramBotCommandListener({
-    token: TelegramService.getAlertBotToken(),
+    token: telegram.botToken,
+    client: telegram,
     logger,
     router: new TelegramCommandRouter(
       new TelegramCommandHandlers({
         exchange,
         state,
-        configManager,
+        settings,
         logger,
-        tradingMode: tradingConfig.tradingMode || CONFIG.TRADING_MODE,
+        tradingMode: tradingConfig.tradingMode ?? ctx.config.runtime.trade_history_label,
         getRuntimeSnapshot: () => tradingService.getRuntimeSnapshot(),
         getActiveSymbols: () => tradingConfig.symbols,
+        resetRisk: microNetLossLedger
+          ? (reason, actor) => {
+              const result = microNetLossLedger.resetLossHalt({ reason, actor });
+              return result.cleared
+                ? 'Halt por pérdidas consecutivas liberado.'
+                : 'No había halt activo; nada que liberar.';
+            }
+          : undefined,
       }),
       {
-        allowedChatIds: CONFIG.TELEGRAM_ALLOWED_CHAT_IDS,
-        allowedUserIds: CONFIG.TELEGRAM_ALLOWED_USER_IDS,
+        allowedChatIds: [ctx.secrets.telegram.chatId].filter(Boolean),
+        allowedUserIds: [...ctx.secrets.telegram.allowedUserIds],
       },
     ),
   });

@@ -6,11 +6,7 @@ import {
   formatConfigMessage,
   formatPositionsMessage,
 } from '../messages/StatusMessageFormatter';
-import {
-  DEFAULT_PROTECTION_CONFIG,
-  DEFAULT_RISK_CONFIG,
-  RiskConfig,
-} from '../../infra/config/ConfigLoader';
+import type { RiskConfig } from '../../config/views';
 import type { ProtectionConfig } from '../ports/ProtectionConfig';
 import { TelegramCommandHandlerDeps, TelegramCommandHandlersPort } from './TelegramCommandTypes';
 
@@ -126,8 +122,9 @@ export class TelegramCommandHandlers implements TelegramCommandHandlersPort {
       `📋 /trades - Resumen de operaciones activas\n` +
       `⚙️ /config - Configuración efectiva\n` +
       `🛡️ /risk - Riesgo y límites\n` +
-      `🧷 /brackets - Estado de brackets\n\n` +
-      `🔒 **Solo lectura**.`
+      `🧷 /brackets - Estado de brackets\n` +
+      `♻️ /reset_risk <motivo> - Liberar el halt por pérdidas consecutivas (usuarios autorizados)\n\n` +
+      `🔒 Todo lo demás es **solo lectura**.`
     );
   }
 
@@ -521,18 +518,25 @@ export class TelegramCommandHandlers implements TelegramCommandHandlersPort {
     );
   }
 
+  async handleResetRisk(reason: string, actor: string): Promise<string> {
+    if (!this.deps.resetRisk) return '♻️ Reset no disponible: no hay ledger de pérdidas activo.';
+    if (!reason.trim()) return '♻️ Uso: /reset_risk <motivo>';
+    try {
+      const result = this.deps.resetRisk(reason.trim(), actor);
+      this.deps.logger?.warn('telegram_risk_reset', { actor, reason: reason.trim(), result });
+      return `♻️ ${result}`;
+    } catch (error) {
+      this.deps.logger?.error('telegram_risk_reset_failed', { actor, error: String(error) });
+      return `♻️ Reset falló: ${String(error)}`;
+    }
+  }
+
   private protectionConfig(): ProtectionConfig {
-    const manager = this.deps.configManager as Partial<TelegramCommandHandlerDeps['configManager']>;
-    return typeof manager.getProtectionConfig === 'function'
-      ? manager.getProtectionConfig()
-      : { ...DEFAULT_PROTECTION_CONFIG };
+    return this.deps.settings.getProtectionConfig();
   }
 
   private riskConfig(): RiskConfig {
-    const manager = this.deps.configManager as Partial<TelegramCommandHandlerDeps['configManager']>;
-    return typeof manager.getRiskConfig === 'function'
-      ? manager.getRiskConfig()
-      : { ...DEFAULT_RISK_CONFIG };
+    return this.deps.settings.getRiskConfig();
   }
 
   private stateForSymbol(symbol?: string) {

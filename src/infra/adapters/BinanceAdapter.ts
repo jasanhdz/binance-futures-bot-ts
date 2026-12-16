@@ -14,7 +14,7 @@ import {
   IdentifiedStopRequest,
 } from '../../app/ports/Exchange';
 import { Candle, Side } from '../../core/types';
-import { CONFIG } from '../config/environment';
+import type { BinanceConnection } from '../../config/views';
 import { Logger } from '../../app/ports/Logger';
 import {
   getRateLimitMetrics,
@@ -91,16 +91,19 @@ function quantityUnits(value: string | number): bigint | undefined {
   return digits % divisor === BigInt(0) ? digits / divisor : undefined;
 }
 
-const DEFAULT_MIN_REQ_GAP_MS = Number(process.env.BINANCE_REQ_GAP_MS ?? 40);
-const EXCHANGE_INFO_TTL_MS = Number(process.env.BINANCE_EXCHANGEINFO_TTL_MS ?? 5 * 60_000);
-const LEVERAGE_BRACKET_TTL_MS = Number(process.env.BINANCE_BRACKET_TTL_MS ?? 2 * 60_000);
-const LEVERAGE_CACHE_TTL_MS = Number(process.env.BINANCE_LEVERAGE_TTL_MS ?? 30_000);
+// Request pacing and cache lifetimes (implementation details, not trading decisions).
+const DEFAULT_MIN_REQ_GAP_MS = 40;
+const EXCHANGE_INFO_TTL_MS = 5 * 60_000;
+const LEVERAGE_BRACKET_TTL_MS = 2 * 60_000;
+const LEVERAGE_CACHE_TTL_MS = 30_000;
+const ACCOUNT_INFO_TTL_MS = 250;
 const DEFAULT_REQUEST_WEIGHT = 5;
 const REQUEST_WEIGHT_WINDOW_MS = 60_000;
-const MAX_REQUEST_WEIGHT_PER_MINUTE = Number(
-  process.env.BINANCE_MAX_REQUEST_WEIGHT_PER_MINUTE ?? 2_000,
-);
-const CANDLE_REQUEST_TIMEOUT_MS = Number(process.env.BINANCE_CANDLE_TIMEOUT_MS ?? 15_000);
+/** Local REST weight budget per minute (Binance's hard limit is 2400). */
+const MAX_REQUEST_WEIGHT_PER_MINUTE = 2_000;
+const CANDLE_REQUEST_TIMEOUT_MS = 15_000;
+/** Shown only if Binance omits a position's leverage. */
+const FALLBACK_POSITION_LEVERAGE = 10;
 
 type CandleCacheEntry = {
   candles: Candle[];
@@ -206,10 +209,10 @@ import type {
 
 export class BinanceExchange implements Exchange {
   private cli = Binance({
-    apiKey: CONFIG.API_KEY,
-    apiSecret: CONFIG.API_SECRET,
-    httpFutures: CONFIG.HTTP_FUTURES,
-    wsFutures: CONFIG.WS_FUTURES,
+    apiKey: this.connection.apiKey,
+    apiSecret: this.connection.apiSecret,
+    httpFutures: this.connection.restBaseUrl,
+    wsFutures: this.connection.wsBaseUrl,
   });
   private wsManager: WebSocketManager;
 
@@ -242,7 +245,10 @@ export class BinanceExchange implements Exchange {
   private nextRequestAt = 0;
   private readonly minReqGapMs = Math.max(0, DEFAULT_MIN_REQ_GAP_MS);
   private readonly recentRequestWeights: Array<{ at: number; weight: number }> = [];
-  private readonly sharedRateLimiter = new SharedBinanceRateLimiter('01-Trading-Bot');
+  private readonly sharedRateLimiter = new SharedBinanceRateLimiter(
+    '01-Trading-Bot',
+    this.connection.rateLimitDbPath,
+  );
   private readonly depthSnapshotInflight = new Map<string, Promise<BinanceDepthSnapshot>>();
   private requestMetrics = {
     requests: 0,
@@ -254,17 +260,24 @@ export class BinanceExchange implements Exchange {
     maxQueueWaitMs: 0,
     maxRequestDurationMs: 0,
   };
-  private readonly accountInfoTtlMs = Number(process.env.BINANCE_ACCOUNTINFO_TTL_MS ?? 250);
+  private readonly accountInfoTtlMs = ACCOUNT_INFO_TTL_MS;
 
-  constructor(private log: Logger) {
-    this.wsManager = new WebSocketManager(this.cli, log, { isTestnet: CONFIG.IS_TESTNET });
-    const isTestnet = process.env.IS_TESTNET === '1';
+  /**
+   * @param connection venue + credentials, built from the YAML config and .env secrets
+   *   (see `binanceConnection` in src/config/views.ts).
+   */
+  constructor(
+    private log: Logger,
+    private readonly connection: BinanceConnection,
+  ) {
+    const isTestnet = connection.environment === 'testnet';
+    this.wsManager = new WebSocketManager(this.cli, log, { isTestnet });
     void this.enqueue(() => this.cli.futuresPing(), DEFAULT_REQUEST_WEIGHT, 'ping')
       .then(() => {
         this.log.info('binance_connected', {
           net: isTestnet ? 'TESTNET' : 'PROD',
-          http: CONFIG.HTTP_FUTURES,
-          ws: CONFIG.WS_FUTURES,
+          http: connection.restBaseUrl,
+          ws: connection.wsBaseUrl,
         });
         this.log.info('ping_ok');
       })
@@ -493,7 +506,7 @@ export class BinanceExchange implements Exchange {
         () =>
           this.cli.futuresLeverageBracket({
             symbol,
-            recvWindow: Number(process.env.BINANCE_RECV_WINDOW ?? 20_000),
+            recvWindow: this.connection.recvWindowMs,
           }),
         DEFAULT_REQUEST_WEIGHT,
         'leverage_bracket',
@@ -587,7 +600,7 @@ export class BinanceExchange implements Exchange {
   async getServerTimeWithSignal(signal: AbortSignal): Promise<number> {
     return this.runIndependentRead(
       async () => {
-        const response = await fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/time`, { signal });
+        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/time`, { signal });
         if (!response.ok) {
           const error = new Error(`BINANCE_SERVER_TIME_HTTP_${response.status}`) as Error & {
             status?: number;
@@ -1182,7 +1195,7 @@ export class BinanceExchange implements Exchange {
       sideMode: (pos.positionSide as any) || 'BOTH',
       qtyAbs: Math.abs(+pos.positionAmt),
       entryPrice: +pos.entryPrice,
-      leverage: +(pos.leverage || CONFIG.LEVERAGE),
+      leverage: +(pos.leverage || FALLBACK_POSITION_LEVERAGE),
       isolatedMargin: pos.isolatedWallet
         ? Number(pos.isolatedWallet)
         : pos.positionInitialMargin
@@ -1769,14 +1782,14 @@ export class BinanceExchange implements Exchange {
     }
 
     const timestamp = Date.now();
-    const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+    const recvWindow = this.connection.recvWindowMs;
     const queryString =
       Object.keys(params)
         .map((key) => `${key}=${encodeURIComponent(params[key])}`)
         .join('&') + `&timestamp=${timestamp}&recvWindow=${recvWindow}`;
 
     const signature = require('crypto')
-      .createHmac('sha256', CONFIG.API_SECRET)
+      .createHmac('sha256', this.connection.apiSecret)
       .update(queryString)
       .digest('hex');
 
@@ -1789,10 +1802,10 @@ export class BinanceExchange implements Exchange {
 
     await this.enqueue(
       async () => {
-        const response = await fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder`, {
+        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder`, {
           method: 'POST',
           headers: {
-            'X-MBX-APIKEY': CONFIG.API_KEY,
+            'X-MBX-APIKEY': this.connection.apiKey,
             'Content-Type': 'application/x-www-form-urlencoded',
           },
           body: new URLSearchParams(signedParams as any).toString(),
@@ -1979,14 +1992,14 @@ export class BinanceExchange implements Exchange {
 
   private async placeAlgoOrderRaw(params: any, method: 'POST' | 'GET' = 'POST'): Promise<any> {
     const timestamp = params.timestamp || Date.now();
-    const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+    const recvWindow = this.connection.recvWindowMs;
     const qsParams = { ...params, timestamp, recvWindow };
     const queryString = Object.keys(qsParams)
       .map((key) => `${key}=${encodeURIComponent(qsParams[key])}`)
       .join('&');
 
     const signature = require('crypto')
-      .createHmac('sha256', CONFIG.API_SECRET)
+      .createHmac('sha256', this.connection.apiSecret)
       .update(queryString)
       .digest('hex');
 
@@ -1998,11 +2011,11 @@ export class BinanceExchange implements Exchange {
     };
 
     const res = await fetch(
-      `${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder${method === 'GET' ? `?${queryString}&signature=${signature}` : ''}`,
+      `${this.connection.restBaseUrl}/fapi/v1/algoOrder${method === 'GET' ? `?${queryString}&signature=${signature}` : ''}`,
       {
         method,
         headers: {
-          'X-MBX-APIKEY': CONFIG.API_KEY,
+          'X-MBX-APIKEY': this.connection.apiKey,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: method === 'POST' ? new URLSearchParams(signedParams).toString() : undefined,
@@ -2034,14 +2047,14 @@ export class BinanceExchange implements Exchange {
     }
 
     const timestamp = Date.now();
-    const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+    const recvWindow = this.connection.recvWindowMs;
     const queryString =
       Object.keys(params)
         .map((key) => `${key}=${encodeURIComponent(params[key])}`)
         .join('&') + `&timestamp=${timestamp}&recvWindow=${recvWindow}`;
 
     const signature = require('crypto')
-      .createHmac('sha256', CONFIG.API_SECRET)
+      .createHmac('sha256', this.connection.apiSecret)
       .update(queryString)
       .digest('hex');
 
@@ -2054,10 +2067,10 @@ export class BinanceExchange implements Exchange {
 
     await this.enqueue(
       async () => {
-        const response = await fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder`, {
+        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder`, {
           method: 'POST',
           headers: {
-            'X-MBX-APIKEY': CONFIG.API_KEY,
+            'X-MBX-APIKEY': this.connection.apiKey,
             'Content-Type': 'application/x-www-form-urlencoded',
           },
           body: new URLSearchParams(signedParams as any).toString(),
@@ -2248,18 +2261,18 @@ export class BinanceExchange implements Exchange {
       // Necesario porque la App de Binance a veces crea estos stops
       try {
         const timestamp = Date.now();
-        const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+        const recvWindow = this.connection.recvWindowMs;
         const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
         const signature = require('crypto')
-          .createHmac('sha256', CONFIG.API_SECRET)
+          .createHmac('sha256', this.connection.apiSecret)
           .update(queryString)
           .digest('hex');
 
         const response = await this.enqueue(() =>
           fetch(
-            `${CONFIG.HTTP_FUTURES}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
+            `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
             {
-              headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+              headers: { 'X-MBX-APIKEY': this.connection.apiKey },
             },
           ),
         );
@@ -2286,14 +2299,14 @@ export class BinanceExchange implements Exchange {
               const cancelParams: any = { symbol, algoId: o.algoId };
               const qs = `symbol=${symbol}&algoId=${o.algoId}&timestamp=${Date.now()}&recvWindow=${recvWindow}`;
               const sig = require('crypto')
-                .createHmac('sha256', CONFIG.API_SECRET)
+                .createHmac('sha256', this.connection.apiSecret)
                 .update(qs)
                 .digest('hex');
 
               const delRes = await this.enqueue(() =>
-                fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
+                fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
                   method: 'DELETE',
-                  headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+                  headers: { 'X-MBX-APIKEY': this.connection.apiKey },
                 }),
               );
 
@@ -2340,18 +2353,18 @@ export class BinanceExchange implements Exchange {
       // 2. Cancelar Órdenes Algo (Conditional Orders) - SOLO STOPS
       try {
         const timestamp = Date.now();
-        const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+        const recvWindow = this.connection.recvWindowMs;
         const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
         const signature = require('crypto')
-          .createHmac('sha256', CONFIG.API_SECRET)
+          .createHmac('sha256', this.connection.apiSecret)
           .update(queryString)
           .digest('hex');
 
         const response = await this.enqueue(() =>
           fetch(
-            `${CONFIG.HTTP_FUTURES}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
+            `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
             {
-              headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+              headers: { 'X-MBX-APIKEY': this.connection.apiKey },
             },
           ),
         );
@@ -2371,14 +2384,14 @@ export class BinanceExchange implements Exchange {
             if (isStop) {
               const qs = `symbol=${symbol}&algoId=${o.algoId}&timestamp=${Date.now()}&recvWindow=${recvWindow}`;
               const sig = require('crypto')
-                .createHmac('sha256', CONFIG.API_SECRET)
+                .createHmac('sha256', this.connection.apiSecret)
                 .update(qs)
                 .digest('hex');
 
               const delRes = await this.enqueue(() =>
-                fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
+                fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${qs}&signature=${sig}`, {
                   method: 'DELETE',
-                  headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+                  headers: { 'X-MBX-APIKEY': this.connection.apiKey },
                 }),
               );
 
@@ -2407,18 +2420,18 @@ export class BinanceExchange implements Exchange {
 
   private async cancelAlgoOrderRaw(symbol: string, algoId: string) {
     const timestamp = Date.now();
-    const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+    const recvWindow = this.connection.recvWindowMs;
     const queryString = `symbol=${symbol}&algoId=${algoId}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
     const signature = require('crypto')
-      .createHmac('sha256', CONFIG.API_SECRET)
+      .createHmac('sha256', this.connection.apiSecret)
       .update(queryString)
       .digest('hex');
 
     const response = await this.enqueue(() =>
-      fetch(`${CONFIG.HTTP_FUTURES}/fapi/v1/algoOrder?${queryString}&signature=${signature}`, {
+      fetch(`${this.connection.restBaseUrl}/fapi/v1/algoOrder?${queryString}&signature=${signature}`, {
         method: 'DELETE',
         headers: {
-          'X-MBX-APIKEY': CONFIG.API_KEY,
+          'X-MBX-APIKEY': this.connection.apiKey,
         },
       }),
     );
@@ -2522,13 +2535,13 @@ export class BinanceExchange implements Exchange {
           recvWindow: '5000',
         });
         const signature = require('node:crypto')
-          .createHmac('sha256', CONFIG.API_SECRET)
+          .createHmac('sha256', this.connection.apiSecret)
           .update(params.toString())
           .digest('hex');
         return fetch(
-          `${CONFIG.HTTP_FUTURES}/fapi/v1/commissionRate?${params}&signature=${signature}`,
+          `${this.connection.restBaseUrl}/fapi/v1/commissionRate?${params}&signature=${signature}`,
           {
-            headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+            headers: { 'X-MBX-APIKEY': this.connection.apiKey },
             signal: AbortSignal.timeout(5000),
           },
         );
@@ -2859,13 +2872,13 @@ export class BinanceExchange implements Exchange {
           recvWindow: '5000',
         }).toString();
         const signature = require('crypto')
-          .createHmac('sha256', CONFIG.API_SECRET)
+          .createHmac('sha256', this.connection.apiSecret)
           .update(query)
           .digest('hex');
         const response = await fetch(
-          `${CONFIG.HTTP_FUTURES}/fapi/v1/openAlgoOrders?${query}&signature=${signature}`,
+          `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${query}&signature=${signature}`,
           {
-            headers: { 'X-MBX-APIKEY': CONFIG.API_KEY },
+            headers: { 'X-MBX-APIKEY': this.connection.apiKey },
             signal: AbortSignal.timeout(5000),
             redirect: 'error',
           },
@@ -3194,19 +3207,19 @@ export class BinanceExchange implements Exchange {
     // 2. Check Algo Orders
     try {
       const timestamp = Date.now();
-      const recvWindow = Number(process.env.BINANCE_RECV_WINDOW ?? 20_000);
+      const recvWindow = this.connection.recvWindowMs;
       const queryString = `symbol=${symbol}&timestamp=${timestamp}&recvWindow=${recvWindow}`;
       const signature = require('crypto')
-        .createHmac('sha256', CONFIG.API_SECRET)
+        .createHmac('sha256', this.connection.apiSecret)
         .update(queryString)
         .digest('hex');
 
       const response = await this.enqueue(() =>
         fetch(
-          `${CONFIG.HTTP_FUTURES}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
+          `${this.connection.restBaseUrl}/fapi/v1/openAlgoOrders?${queryString}&signature=${signature}`,
           {
             headers: {
-              'X-MBX-APIKEY': CONFIG.API_KEY,
+              'X-MBX-APIKEY': this.connection.apiKey,
             },
           },
         ),

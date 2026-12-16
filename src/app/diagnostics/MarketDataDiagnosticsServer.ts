@@ -2,7 +2,10 @@ import { createServer, type Server } from 'node:http';
 import type { Logger } from '../ports/Logger';
 
 export interface MarketDataDiagnosticsServerOptions {
+  /** YAML `diagnostics.port` (0 = pick a free port, used by tests). */
   readonly port?: number;
+  /** YAML `diagnostics.host`. */
+  readonly host?: string;
   readonly getDiagnostics: () => Record<string, unknown>;
   readonly logger: Pick<Logger, 'info' | 'error'>;
 }
@@ -33,12 +36,13 @@ export class MarketDataDiagnosticsServer {
   }
 
   start(): void {
-    const port = this.options.port ?? Number(process.env.BOT_DIAGNOSTICS_PORT ?? 8010);
+    const port = this.options.port ?? 8010;
+    const host = this.options.host ?? '127.0.0.1';
     this.server.on('error', (error) =>
       this.options.logger.error('market_data_diagnostics_server_error', { error: String(error) }),
     );
-    this.server.listen(port, '127.0.0.1', () => {
-      this.options.logger.info('market_data_diagnostics_started', { host: '127.0.0.1', port });
+    this.server.listen(port, host, () => {
+      this.options.logger.info('market_data_diagnostics_started', { host, port });
     });
   }
 

@@ -13,6 +13,7 @@ function handlers(): TelegramCommandHandlersPort {
     handleConfig: vi.fn(async () => 'CONFIG'),
     handleRisk: vi.fn(async () => 'RISK'),
     handleBrackets: vi.fn(async () => 'BRACKETS'),
+    handleResetRisk: vi.fn(async () => 'RESET'),
   };
 }
 
@@ -101,5 +102,31 @@ describe('TelegramCommandRouter', () => {
     const h = handlers();
     const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => 1000 });
     await expect(router.handleMessage({ chatId: '123', text })).resolves.toBe('HELP');
+  });
+
+  it('allows /reset_risk only for explicitly allowed user ids and passes the reason', async () => {
+    const h = handlers();
+    let now = 1000;
+    const router = new TelegramCommandRouter(h, {
+      allowedChatIds: ['123'],
+      allowedUserIds: ['42'],
+      now: () => (now += 5000),
+    });
+    await expect(
+      router.handleMessage({ chatId: '123', text: '/reset_risk reviewed', fromUserId: '7' }),
+    ).resolves.toContain('Unauthorized');
+    await expect(
+      router.handleMessage({ chatId: '123', text: '/reset_risk reviewed' }),
+    ).resolves.toContain('Unauthorized');
+    expect(h.handleResetRisk).not.toHaveBeenCalled();
+    await expect(
+      router.handleMessage({
+        chatId: '123',
+        text: '/reset_risk reviewed losses',
+        fromUserId: '42',
+        fromUsername: 'owner',
+      }),
+    ).resolves.toBe('RESET');
+    expect(h.handleResetRisk).toHaveBeenCalledWith('reviewed losses', 'telegram:42:owner');
   });
 });

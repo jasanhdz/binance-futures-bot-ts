@@ -13,6 +13,7 @@ import { BinanceExchange } from './BinanceAdapter';
 import { WebSocketManager } from './WebSocketManager';
 import { MarketDataCandleProvider } from '../../core/market-data/MarketDataCandleProvider';
 import { prepareClosedCandles } from '../../core/market-data/CandleIntegrity';
+import { publicBinanceConnection } from '../../config/views';
 
 const logger = {
   info: vi.fn(),
@@ -34,7 +35,7 @@ describe('BinanceExchange candle compatibility path', () => {
         release = resolve;
       });
     });
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     const candles = exchange.getCandles('ETHUSDT', '1m', 1);
     await entered;
     let prepared = false;
@@ -53,7 +54,7 @@ describe('BinanceExchange candle compatibility path', () => {
     }
   });
   it('retains cache origin when a forming REST-derived value becomes application-closed', async () => {
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     let exchangeNow = 59_998;
     const provider = new MarketDataCandleProvider(
       {
@@ -98,7 +99,7 @@ describe('BinanceExchange candle compatibility path', () => {
   });
 
   it('preserves REST candle normalization and cache reads', async () => {
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
 
     const candles = await exchange.getCandles('ETHUSDT', '1m', 1);
     const cached = exchange.getCachedCandles('ETHUSDT', '1m', 1);
@@ -127,7 +128,7 @@ describe('BinanceExchange candle compatibility path', () => {
           resolve = done;
         }),
     );
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     try {
       const first = exchange.getCandles('ETHUSDT', '1m', 1);
       const second = exchange.getCandles('ETHUSDT', '1m', 1);
@@ -178,7 +179,7 @@ describe('BinanceExchange candle compatibility path', () => {
           closeTime: index + 1,
         })),
       );
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     const first = exchange.getCandles('ETHUSDT', '1d', 1);
     const larger = exchange.getCandles('ETHUSDT', '1d', 6);
     await vi.waitFor(() => expect(mockClient.futuresCandles).toHaveBeenCalledOnce());
@@ -231,7 +232,7 @@ describe('BinanceExchange candle compatibility path', () => {
         return aggTradeUnsubscribe;
       });
 
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     const unsubscribe = exchange.subscribeToCandles('ETHUSDT');
     const current = await exchange.getLastCandle('ETHUSDT');
 

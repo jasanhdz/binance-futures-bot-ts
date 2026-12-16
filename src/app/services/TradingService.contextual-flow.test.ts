@@ -1,15 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../infra/config/environment', async (original) => {
-  const module = await original<typeof import('../../infra/config/environment')>();
-  return {
-    ...module,
-    CONFIG: { ...module.CONFIG },
-  };
-});
 import { TradingService } from './TradingService';
 import { BinanceExchange } from '../../infra/adapters/BinanceAdapter';
 import { FsStateStore } from '../../infra/logging/FsStateStore';
@@ -24,17 +16,14 @@ import { createMicroBurstIdentity } from '../../strategies/micro-burst/domain/Mi
 import { defaultMicroBurstConfig } from '../../strategies/micro-burst/domain/MicroBurstTypes';
 import { sizeMicroBurstLiveEntry } from '../../strategies/micro-burst/application/MicroBurstLiveSizing';
 import { validateMicroBurstEntryMarket } from '../../strategies/micro-burst/domain/MicroBurstEntryMarketGuard';
-import {
-  MicroBurstNetLossLedger,
-  microBurstLossResetPayload,
-  type MicroBurstLossResetCommand,
-} from '../../infra/state/MicroBurstNetLossLedger';
+import { MicroBurstNetLossLedger } from '../../infra/state/MicroBurstNetLossLedger';
 import type { TradingExchangePort } from '../ports/Exchange';
 import { MicroBurstProspectiveExitEventBus } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitEventBus';
 import { createMicroBurstProspectiveExitRuntime } from '../../strategies/micro-burst/research/MicroBurstProspectiveExitRuntime';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
 import { StrategyRouter } from '../../core/strategy/StrategyRouter';
 import type { MicroBurstStrategyContext } from '../../strategies/micro-burst/domain/MicroBurstStrategy';
+import { testBinanceConnection } from '../../testing/testConfig';
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
@@ -78,31 +67,13 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     prospectiveValidation: prospective ? { enabled: true } : undefined,
   };
   const scope = { account: 'simulated-account', environment: 'offline' };
-  const keys = generateKeyPairSync('ed25519');
   const ledgerOptions = {
     ...scope,
     databasePath: path.join(dir, 'ledger.sqlite'),
-    operatorPublicKey: keys.publicKey,
   };
   let ledger = new MicroBurstNetLossLedger(ledgerOptions);
   cleanups.push(() => ledger.close());
   const now = Date.now();
-  const command: MicroBurstLossResetCommand = {
-    schemaVersion: 1,
-    action: 'INITIALIZE',
-    ...scope,
-    strategyId: 'MICRO_BURST',
-    policyVersion: 'MICRO',
-    expectedRevision: 0,
-    nonce: 'offline-full-flow-initialization',
-    issuedAtMs: now,
-    expiresAtMs: now + 60_000,
-    reason: 'Synthetic integration only',
-  };
-  ledger.applyOperatorCommand(
-    command,
-    sign(null, microBurstLossResetPayload(command), keys.privateKey).toString('base64'),
-  );
   let quantity = 0,
     sequence = 100,
     price = 100,
@@ -218,6 +189,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
     },
   );
   Object.assign(exchange, {
+    connection: testBinanceConnection(),
     cli: client,
     readRecoverableEntryPosition: async (_symbol: string, clientOrderId: string) => {
       const order = [...orders.values()].find(

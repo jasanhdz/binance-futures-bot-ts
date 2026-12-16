@@ -1,21 +1,15 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import {
-  MicroBurstNetLossLedger,
-  microBurstLossResetPayload,
-  type MicroBurstLossResetCommand,
-} from './MicroBurstNetLossLedger';
+import { MicroBurstNetLossLedger } from './MicroBurstNetLossLedger';
 import {
   reconcileMicroBurstSettlement,
   type MicroBurstSettlementEvidence,
   type MicroBurstSettlementIdentity,
 } from '../../strategies/micro-burst/domain/MicroBurstSettlement';
 
-const keys = generateKeyPairSync('ed25519');
 const now = 100_000;
 const dirs: string[] = [];
 const ledgers: MicroBurstNetLossLedger[] = [];
@@ -110,7 +104,6 @@ function fixture() {
     databasePath,
     account: 'fixture-account',
     environment: 'SIMULATED',
-    operatorPublicKey: keys.publicKey,
     now: () => now,
   };
   const reopen = () => {
@@ -119,28 +112,9 @@ function fixture() {
     return ledger;
   };
   const ledger = reopen();
-  const command = (
-    instance = ledger,
-    action: MicroBurstLossResetCommand['action'] = 'INITIALIZE',
-  ): MicroBurstLossResetCommand => ({
-    schemaVersion: 1,
-    action,
-    account: options.account,
-    environment: options.environment,
-    strategyId: 'MICRO_BURST',
-    policyVersion: 'MICRO',
-    expectedRevision: instance.snapshot().revision,
-    nonce: `operator_nonce_${instance.snapshot().revision}`,
-    issuedAtMs: now,
-    expiresAtMs: now + 1000,
-    reason: 'Explicit synthetic operator checkpoint',
-  });
-  const apply = (instance: MicroBurstNetLossLedger, value: MicroBurstLossResetCommand) =>
-    instance.applyOperatorCommand(
-      value,
-      sign(null, microBurstLossResetPayload(value), keys.privateKey).toString('base64'),
-    );
-  return { ledger, reopen, command, apply, options };
+  const reset = (instance: MicroBurstNetLossLedger, reason = 'Explicit synthetic operator reset') =>
+    instance.resetLossHalt({ reason, actor: 'test-operator' });
+  return { ledger, reopen, reset, options };
 }
 
 describe('Micro net settlement economics', () => {
@@ -197,10 +171,9 @@ describe('Micro net settlement economics', () => {
 
 describe('Micro durable three-net-loss latch', () => {
   it.each([0, 3])(
-    'opens the persisted legacy identity without resetting revision, signed commands or %s losses',
+    'opens the persisted legacy (signed-era) identity without resetting revision, commands or %s losses',
     (losses) => {
       const f = fixture();
-      f.apply(f.ledger, f.command());
       for (let i = 1; i <= losses; i++) {
         const trade = settlement(i);
         f.ledger.observe(trade.identity, trade.evidence);
@@ -217,6 +190,8 @@ describe('Micro durable three-net-loss latch', () => {
       );
       identity[3] = 'MICRO_BURST_V1';
       identity[4] = 'CONTEXTUAL_V3';
+      // Older builds also stored an operator public-key fingerprint; it is ignored now.
+      identity[6] = 'ab'.repeat(32);
       const legacy = JSON.stringify(identity);
       db.prepare('UPDATE micro_loss_meta SET identity = ? WHERE id = 1').run(legacy);
       const commands = db.prepare('SELECT * FROM micro_loss_commands').all();
@@ -232,19 +207,14 @@ describe('Micro durable three-net-loss latch', () => {
       });
       expect(observed.prepare('SELECT * FROM micro_loss_commands').all()).toEqual(commands);
       observed.close();
-      expect(
-        () =>
-          new MicroBurstNetLossLedger({
-            ...f.options,
-            operatorPublicKey: generateKeyPairSync('ed25519').publicKey,
-          }),
-      ).toThrow('SCOPE_OR_KEY_MISMATCH');
+      expect(() => new MicroBurstNetLossLedger({ ...f.options, account: 'other' })).toThrow(
+        'SCOPE_MISMATCH',
+      );
     },
   );
-  it('requires signed initialization and cannot use a restart or later win to release a halt', () => {
+  it('initializes automatically and only an explicit reset (not a restart or a win) releases a halt', () => {
     const f = fixture();
-    expect(f.ledger.snapshot().blockedReason).toBe('MICRO_NET_LOSS_NOT_INITIALIZED');
-    f.apply(f.ledger, f.command());
+    expect(f.ledger.snapshot()).toMatchObject({ initialized: true, epoch: 1, blockedReason: null });
     for (let i = 1; i <= 3; i++) {
       const trade = settlement(i);
       f.ledger.observe(trade.identity, trade.evidence);
@@ -256,15 +226,13 @@ describe('Micro durable three-net-loss latch', () => {
     const win = settlement(4, 1);
     restored.observe(win.identity, win.evidence);
     expect(restored.snapshot()).toMatchObject({ consecutiveLosses: 0, halted: true });
-    const reset = f.command(restored, 'RESET_LOSS_HALT');
-    f.apply(restored, reset);
+    expect(f.reset(restored)).toMatchObject({ cleared: true, after: { halted: false, epoch: 2 } });
     expect(restored.snapshot()).toMatchObject({ halted: false, consecutiveLosses: 0, epoch: 2 });
-    expect(() => f.apply(restored, reset)).toThrow('STALE_OR_UNSAFE');
+    expect(f.reset(restored).cleared).toBe(false);
   });
 
   it('counts net losses even when gross PnL is positive, deduplicates, and treats zero as no win', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     const trade = settlement(1, -0.125);
     expect(trade.evidence.fills[1].realizedPnlUsdt).toBeGreaterThan(0);
     f.ledger.observe(trade.identity, trade.evidence);
@@ -292,9 +260,8 @@ describe('Micro durable three-net-loss latch', () => {
     expect(f.ledger.snapshot()).toMatchObject({ consecutiveLosses: 0, halted: false });
   });
 
-  it('persists unknown/nonfinite accounting and blocks reset until evidence is complete', () => {
+  it('persists unknown/nonfinite accounting; a reset clears the halt but pending evidence still blocks', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     for (let i = 1; i <= 3; i++) {
       const t = settlement(i);
       f.ledger.observe(t.identity, t.evidence);
@@ -305,18 +272,18 @@ describe('Micro durable three-net-loss latch', () => {
     f.ledger.close();
     const restored = f.reopen();
     expect(restored.snapshot()).toMatchObject({ halted: true, pendingSettlements: 1 });
-    expect(() => f.apply(restored, f.command(restored, 'RESET_LOSS_HALT'))).toThrow(
-      'STALE_OR_UNSAFE',
-    );
+    expect(f.reset(restored).cleared).toBe(true);
+    expect(restored.snapshot()).toMatchObject({
+      halted: false,
+      blockedReason: 'MICRO_NET_SETTLEMENT_PENDING',
+    });
     const fixed = settlement(4);
     restored.observe(fixed.identity, fixed.evidence);
-    expect(restored.snapshot().pendingSettlements).toBe(0);
-    f.apply(restored, f.command(restored, 'RESET_LOSS_HALT'));
+    expect(restored.snapshot()).toMatchObject({ pendingSettlements: 0, blockedReason: null });
   });
 
-  it('replays event-time chronology and releases only the loss pause at midnight', () => {
+  it('replays event-time chronology and keeps the halt latched across midnight', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     for (const index of [3, 1, 2]) {
       const t = settlement(index);
       f.ledger.observe(t.identity, t.evidence);
@@ -325,12 +292,18 @@ describe('Micro durable three-net-loss latch', () => {
     f.ledger.close();
     const nextDay = new MicroBurstNetLossLedger({ ...f.options, now: () => now + 86_400_000 });
     ledgers.push(nextDay);
-    expect(nextDay.snapshot()).toMatchObject({ consecutiveLosses: 0, halted: false });
+    // The daily streak counter rolls over; the halt itself waits for an explicit reset.
+    expect(nextDay.snapshot()).toMatchObject({
+      consecutiveLosses: 0,
+      halted: true,
+      blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED',
+    });
+    expect(f.reset(nextDay).cleared).toBe(true);
+    expect(nextDay.snapshot()).toMatchObject({ halted: false, blockedReason: null });
   });
 
   it('carries pending evidence across midnight and attributes late confirmation to the close day', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     const pending = settlement(1);
     f.ledger.observe(pending.identity);
     f.ledger.close();
@@ -355,7 +328,6 @@ describe('Micro durable three-net-loss latch', () => {
 
   it('does not let a late previous-day settlement release the current-day pause', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     f.ledger.close();
     const nextDay = new MicroBurstNetLossLedger({ ...f.options, now: () => now + 86_400_000 });
     ledgers.push(nextDay);
@@ -377,7 +349,6 @@ describe('Micro durable three-net-loss latch', () => {
 
   it('uses the final closing fill date, not the later local flat-observation date', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     f.ledger.close();
     const nextDay = new MicroBurstNetLossLedger({ ...f.options, now: () => now + 86_400_000 });
     ledgers.push(nextDay);
@@ -389,9 +360,8 @@ describe('Micro durable three-net-loss latch', () => {
     expect(nextDay.snapshot()).toMatchObject({ consecutiveLosses: 0, pendingSettlements: 0 });
   });
 
-  it('migrates an existing calendarless ledger without rewriting signed history or clearing pending evidence', () => {
+  it('migrates an existing calendarless ledger without rewriting history, the halt or pending evidence', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     for (let i = 1; i <= 3; i++) {
       const t = settlement(i);
       f.ledger.observe(t.identity, t.evidence);
@@ -410,10 +380,10 @@ describe('Micro durable three-net-loss latch', () => {
     expect(migrated.snapshot()).toMatchObject({
       revision: before.revision + 1,
       epoch: before.epoch,
-      halted: false,
+      halted: true,
       consecutiveLosses: 0,
       pendingSettlements: 1,
-      blockedReason: 'MICRO_NET_SETTLEMENT_PENDING',
+      blockedReason: 'MICRO_THREE_NET_LOSSES_LATCHED',
     });
     migrated.close();
     const audit = new Database(f.options.databasePath, { readonly: true });
@@ -423,9 +393,8 @@ describe('Micro durable three-net-loss latch', () => {
     audit.close();
   });
 
-  it('rolls over within a running process at exactly 00:00 UTC without initializing a missing ledger', () => {
+  it('rolls daily counters over at exactly 00:00 UTC without releasing the halt', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     for (let i = 1; i <= 3; i++) {
       const t = settlement(i);
       f.ledger.observe(t.identity, t.evidence);
@@ -436,21 +405,15 @@ describe('Micro durable three-net-loss latch', () => {
     ledgers.push(running);
     expect(running.snapshot().halted).toBe(true);
     clock++;
-    expect(running.snapshot()).toMatchObject({ halted: false, consecutiveLosses: 0, epoch: 1 });
+    expect(running.snapshot()).toMatchObject({ halted: true, consecutiveLosses: 0, epoch: 1 });
     running.close();
     const restored = new MicroBurstNetLossLedger({ ...f.options, now: () => clock });
     ledgers.push(restored);
-    expect(restored.snapshot().blockedReason).toBeNull();
-    const missing = fixture();
-    missing.ledger.close();
-    const empty = new MicroBurstNetLossLedger({ ...missing.options, now: () => clock });
-    ledgers.push(empty);
-    expect(empty.snapshot().blockedReason).toBe('MICRO_NET_LOSS_NOT_INITIALIZED');
+    expect(restored.snapshot().blockedReason).toBe('MICRO_THREE_NET_LOSSES_LATCHED');
   });
 
   it.each(['identity', 'cashflows', 'reuse'])('durably quarantines %s conflicts', (fault) => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     const first = settlement(1);
     f.ledger.observe(first.identity, first.evidence);
     const changed = settlement(fault === 'reuse' ? 2 : 1);
@@ -462,31 +425,31 @@ describe('Micro durable three-net-loss latch', () => {
     expect(f.reopen().snapshot().blockedReason).toBe('MICRO_NET_SETTLEMENT_PENDING');
   });
 
-  it('rejects wrong signatures, scope, stale revision and expired commands', () => {
+  it('requires a reason to reset and records every operator action in the audit trail', () => {
     const f = fixture();
-    expect(() =>
-      f.ledger.applyOperatorCommand(f.command(), Buffer.alloc(64).toString('base64')),
-    ).toThrow('COMMAND_INVALID');
-    for (const override of [
-      { account: 'other' },
-      { expectedRevision: 9 },
-      { issuedAtMs: 0, expiresAtMs: 1 },
-    ])
-      expect(() => f.apply(f.ledger, { ...f.command(), ...override })).toThrow();
-    expect(f.ledger.snapshot().initialized).toBe(false);
+    for (let i = 1; i <= 3; i++) {
+      const t = settlement(i);
+      f.ledger.observe(t.identity, t.evidence);
+    }
+    expect(() => f.ledger.resetLossHalt({ reason: '  ', actor: 'x' })).toThrow('REASON_REQUIRED');
+    expect(f.ledger.snapshot().halted).toBe(true);
+    f.reset(f.ledger, 'reviewed the three losses');
+    expect(f.ledger.commandHistory().map((entry) => entry.action)).toEqual([
+      'RESET_LOSS_HALT',
+      'INITIALIZE',
+    ]);
+    expect(f.ledger.commandHistory()[0]).toMatchObject({
+      reason: 'reviewed the three losses',
+      actor: 'test-operator',
+    });
   });
 
-  it('pins account, environment and reset key and refuses a missing persisted checkpoint', () => {
+  it('pins account and environment and refuses a missing persisted checkpoint', () => {
     const f = fixture();
-    f.apply(f.ledger, f.command());
     f.ledger.close();
-    for (const override of [
-      { account: 'other' },
-      { environment: 'other' },
-      { operatorPublicKey: generateKeyPairSync('ed25519').publicKey },
-    ])
+    for (const override of [{ account: 'other' }, { environment: 'other' }])
       expect(() => new MicroBurstNetLossLedger({ ...f.options, ...override })).toThrow(
-        'SCOPE_OR_KEY_MISMATCH',
+        'SCOPE_MISMATCH',
       );
     const db = new Database(f.options.databasePath);
     db.exec('DELETE FROM micro_loss_state');

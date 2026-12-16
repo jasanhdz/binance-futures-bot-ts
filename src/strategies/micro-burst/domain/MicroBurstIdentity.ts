@@ -1,4 +1,4 @@
-import { hasLiveAuthority, StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
+import { StrategyIdentity } from '../../../core/strategy/StrategyIdentity';
 import * as crypto from 'crypto';
 
 export const MICRO_BURST_VERSION = 'MICRO';
@@ -6,74 +6,24 @@ export const MICRO_BURST_STRATEGY_SHA256 = crypto
   .createHash('sha256')
   .update('MICRO_MARGIN_FRACTION_20_30_NET_LOSS_3')
   .digest('hex');
-export const MICRO_BURST_CONFIG_SHA256 =
-  '132879584379e97474309df05d99552a6b835fecdcbe38d3b586b7bfb76633e1';
 
-export const MICRO_BURST_SHADOW_AUTHORITY_ENABLED: boolean = true;
-export const MICRO_BURST_LIVE_AUTHORITY_ENABLED: boolean = true;
-
+/**
+ * Strategy identity stamped on intents, trades and journals for traceability.
+ * `codeCommitSha` is the running git commit and `configSha256` the effective bot-config
+ * hash (both computed at startup). They describe what ran; they never gate trading.
+ * Called without arguments (unit tests) the identity is marked UNKNOWN.
+ */
 export function createMicroBurstIdentity(
-  approvedCommit = process.env.MICRO_BURST_APPROVED_COMMIT ?? 'UNKNOWN',
-  approvedConfigSha = process.env.MICRO_BURST_APPROVED_CONFIG_SHA256 ?? 'UNKNOWN',
+  codeCommitSha = 'UNKNOWN',
+  configSha256 = 'UNKNOWN',
 ): StrategyIdentity {
   return {
     strategyId: 'MICRO_BURST',
     strategyVersion: 'MICRO',
     freezeState: 'FROZEN_LIVE',
-    codeCommitSha: approvedCommit,
-    configHash: `sha256:${approvedConfigSha}`,
+    codeCommitSha,
+    configHash: `sha256:${configSha256}`,
     strategyHash: `sha256:${MICRO_BURST_STRATEGY_SHA256}`,
-  };
-}
-
-export function hasMicroBurstLiveAuthority(
-  identity: StrategyIdentity,
-  effectiveConfigSha256: string,
-  deployedCodeCommitSha: string,
-): boolean {
-  const configMatches = identity.configHash === `sha256:${effectiveConfigSha256}`;
-
-  return Boolean(
-    identity.strategyId === 'MICRO_BURST' &&
-      identity.strategyVersion === 'MICRO' &&
-      hasLiveAuthority(identity, 'LIVE') &&
-      /^[a-f0-9]{40}$/i.test(identity.codeCommitSha) &&
-      /^[a-f0-9]{64}$/.test(effectiveConfigSha256) &&
-      deployedCodeCommitSha.toLowerCase() === identity.codeCommitSha.toLowerCase() &&
-      configMatches,
-  );
-}
-
-/** Read-only attestation of supplied evidence. Environment labels alone attest no artifact. */
-export function diagnoseMicroBurstAuthority(input: {
-  identity: StrategyIdentity;
-  effectiveConfigSha256: string;
-  declaredCommitSha: string;
-  artifactCommitSha?: string;
-  artifactVerified: boolean;
-  sourceDirty: boolean;
-}): {
-  status: 'MATCHED_EVIDENCE' | 'UNVERIFIED' | 'MISMATCH';
-  reasons: string[];
-  grantsAuthority: false;
-} {
-  const reasons: string[] = [];
-  const { identity } = input;
-  if (!hasMicroBurstLiveAuthority(identity, input.effectiveConfigSha256, input.declaredCommitSha))
-    reasons.push('DECLARED_IDENTITY_CONFIG_OR_COMMIT_MISMATCH');
-  if (input.sourceDirty) reasons.push('SOURCE_DIRTY');
-  const verified = input.artifactVerified && /^[a-f0-9]{40}$/i.test(input.artifactCommitSha ?? '');
-  if (!verified) reasons.push('ARTIFACT_NOT_VERIFIED');
-  else if (input.artifactCommitSha!.toLowerCase() !== identity.codeCommitSha.toLowerCase())
-    reasons.push('ARTIFACT_APPROVAL_COMMIT_MISMATCH');
-  return {
-    status: reasons.some((reason) => reason.endsWith('MISMATCH'))
-      ? 'MISMATCH'
-      : reasons.length
-        ? 'UNVERIFIED'
-        : 'MATCHED_EVIDENCE',
-    reasons,
-    grantsAuthority: false,
   };
 }
 

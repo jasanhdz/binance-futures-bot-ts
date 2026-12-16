@@ -7,9 +7,7 @@ import { StateStore } from '../ports/StateStore';
 import { Notifier } from '../ports/Notifier';
 import { BotState, Side } from '../../core/types';
 import { readStartupIdentity } from '../runtime/StartupIdentity';
-import { NinjaConfigManager } from '../../infra/config/ConfigLoader';
 import { LIQUIDITY_STRESS_INPUT_VERSION } from './LiquidityVoidDetector';
-import { CONFIG } from '../../infra/config/environment';
 import {
   HistoryStrategy,
   TradeHistoryLogger,
@@ -48,23 +46,15 @@ import {
   MicroBurstStrategy,
   MicroBurstStrategyContext,
 } from '../../strategies/micro-burst/domain/MicroBurstStrategy';
-import {
-  createMicroBurstIdentity,
-  MICRO_BURST_LIVE_AUTHORITY_ENABLED,
-  hasMicroBurstLiveAuthority,
-} from '../../strategies/micro-burst/domain/MicroBurstIdentity';
+import { createMicroBurstIdentity } from '../../strategies/micro-burst/domain/MicroBurstIdentity';
 import type { MicroBurstRuntimeReadiness } from '../../strategies/micro-burst/application/MicroBurstRuntime';
 import type { MicroBurstLiveEntryRequest } from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 import { createMicroBurstExecutionIntent } from '../../strategies/micro-burst/domain/MicroBurstExecutionIntentFactory';
-import { isMicroBurstShadowMode } from '../../strategies/micro-burst/application/MicroBurstConfigLoader';
 import { externalLifecyclePolicy } from '../../core/strategy/StrategyLifecyclePolicy';
 import { StrategyPositionLifecycleCore } from '../position/StrategyPositionLifecycleCore';
 import { PositionRecoveryService } from '../position/PositionRecoveryService';
 import { PositionProtectionService } from '../position/PositionProtectionService';
-import {
-  DEFAULT_IMMEDIATE_TRIGGER_BUFFER_PCT,
-  TradingRuntimeConfigService,
-} from '../config/TradingRuntimeConfigService';
+import { DEFAULT_IMMEDIATE_TRIGGER_BUFFER_PCT, TradingSettings } from '../config/TradingSettings';
 import {
   StrategyHistoryService,
   type HistoryAccountSnapshotInput,
@@ -109,7 +99,8 @@ export interface TradingServiceDeps {
   logger: Logger;
   state: StateStore;
   notifier: Notifier;
-  configManager: NinjaConfigManager;
+  /** Read-once view of the YAML config (risk, protection, micro-burst, execution). */
+  settings: TradingSettings;
   historyLogger?: TradeHistoryLogger;
   closedTradeOutcomeReader?: () => Promise<ClosedTradeOutcome[]>;
   strategyLossStateRegistry?: StrategyLossStateRegistry;
@@ -189,7 +180,7 @@ export class TradingService {
   private readonly positionLifecycleCore: StrategyPositionLifecycleCore;
   private readonly positionRecovery: PositionRecoveryService;
   private readonly positionProtection: PositionProtectionService;
-  private readonly runtimeConfig: TradingRuntimeConfigService;
+  private readonly runtimeConfig: TradingSettings;
   private readonly strategyHistory: StrategyHistoryService;
   private readonly riskSession: StrategyRiskSessionService;
   private readonly telemetryJsonlSink = new JsonlStrategyTelemetrySink(
@@ -249,7 +240,7 @@ export class TradingService {
     );
     if (deps.entryCoordinator || deps.closeCoordinator) this.acceptingEntries = false;
     this.historyLogger = deps.historyLogger ?? new TradeHistoryLogger({ logger: deps.logger });
-    this.runtimeConfig = new TradingRuntimeConfigService(deps.configManager);
+    this.runtimeConfig = deps.settings;
     this.deps.microBurstProspectiveExit?.setEnabled(
       this.runtimeConfig.getMicroBurstConfig().prospectiveValidation?.enabled === true,
     );
@@ -262,7 +253,14 @@ export class TradingService {
         readStrategyClosedTradeOutcomes(undefined, this.getTradingMode()),
       now: () => Date.now(),
     });
-    this.microBurstIdentity = createMicroBurstIdentity();
+    {
+      // Traceability only (commit + config hash); live trading is governed by `bot.mode`.
+      const provenance = this.runtimeConfig.getMicroBurstProvenance();
+      this.microBurstIdentity = createMicroBurstIdentity(
+        provenance.codeCommitSha,
+        provenance.configHash,
+      );
+    }
     this.positionProtection = new PositionProtectionService({
       stopCoordinator: deps.stopCoordinator,
       closeCoordinator: deps.closeCoordinator,
@@ -399,17 +397,11 @@ export class TradingService {
             return false;
           if (intent.identity.strategyVersion === 'MICRO') {
             const cfg = this.runtimeConfig.getMicroBurstConfig();
-            const provenance = this.runtimeConfig.getMicroBurstProvenance(cfg);
             if (
               !cfg.enabled ||
               cfg.mode !== 'LIVE' ||
               cfg.symbols[intent.symbol]?.enabled !== true ||
-              cfg.exitPolicy?.contextualPolicyVersion !== 'MICRO' ||
-              !hasMicroBurstLiveAuthority(
-                intent.identity,
-                provenance.configHash,
-                provenance.codeCommitSha,
-              )
+              cfg.exitPolicy?.contextualPolicyVersion !== 'MICRO'
             )
               return false;
           }
@@ -486,10 +478,10 @@ export class TradingService {
           }
           return reason === undefined;
         },
-        feeBufferPct: deps.configManager.trading?.fee_buffer_pct ?? CONFIG.FEE_BUFFER_PCT ?? 0.05,
-        confirmationAttempts: 3,
-        confirmationDelaysMs: [300, 500, 1000],
-        maxMarketOpenAttempts: 6,
+        feeBufferPct: this.runtimeConfig.execution.feeBufferPct,
+        confirmationAttempts: this.runtimeConfig.execution.confirmationAttempts,
+        confirmationDelaysMs: [...this.runtimeConfig.execution.confirmationDelaysMs],
+        maxMarketOpenAttempts: this.runtimeConfig.execution.maxMarketOpenAttempts,
         isMarketOpenAmbiguous: (symbol) =>
           this.stateForSymbol(symbol).get().marketOpenAmbiguous === true,
         markMarketOpenAmbiguous: (symbol, clientOrderId) =>
@@ -511,7 +503,7 @@ export class TradingService {
         this.microBurstIdentity,
         mbConfig.enabled && mbConfig.mode === 'LIVE'
           ? 'LIVE'
-          : isMicroBurstShadowMode(mbConfig)
+          : mbConfig.enabled && mbConfig.mode === 'SHADOW'
             ? 'SHADOW'
             : 'OFF',
         mbConfig.contextualRisk &&
@@ -852,7 +844,7 @@ export class TradingService {
   }
 
   private getTradingMode(): string {
-    return this.config.tradingMode || CONFIG.TRADING_MODE;
+    return this.config.tradingMode || 'MICRO_LIVE';
   }
 
   private getUniverseSymbols(): string[] {
@@ -1175,15 +1167,8 @@ export class TradingService {
       mode: mbConfig.mode,
       risk: mbConfig.contextualRisk,
       scoreIsProbability: false,
-      deployedCommit: microProvenance.codeCommitSha,
-      approvedCommit: this.microBurstIdentity.codeCommitSha,
-      effectiveConfigHash: microProvenance.configHash,
-      approvedConfigHash: this.microBurstIdentity.configHash,
-      declaredAuthorityMatched: hasMicroBurstLiveAuthority(
-        this.microBurstIdentity,
-        microProvenance.configHash,
-        microProvenance.codeCommitSha,
-      ),
+      codeCommitSha: microProvenance.codeCommitSha,
+      configHash: microProvenance.configHash,
       ledgerBlockedReason: this.microNetLossBlockedReason() ?? null,
       pendingSafety: this.hasPendingMicroSafety(),
     });
@@ -1454,11 +1439,6 @@ export class TradingService {
         this.microBurstIdentity.strategyVersion !== 'MICRO' ||
         typeof request.diagnostics.episodeId !== 'string' ||
         !request.diagnostics.episodeId.trim() ||
-        !hasMicroBurstLiveAuthority(
-          this.microBurstIdentity,
-          provenance.configHash,
-          provenance.codeCommitSha,
-        ) ||
         ![20, 30].includes(request.leverage) ||
         request.positionFraction !== config.contextualRisk.marginFraction
       ) {
@@ -1477,31 +1457,21 @@ export class TradingService {
         config.exitPolicy,
       );
     }
+    // Live orders are allowed iff `bot.mode: live` and the symbol is enabled.
     if (
       !config.enabled ||
       config.mode !== 'LIVE' ||
-      MICRO_BURST_LIVE_AUTHORITY_ENABLED !== true ||
-      !hasMicroBurstLiveAuthority(
-        this.microBurstIdentity,
-        provenance.configHash,
-        provenance.codeCommitSha,
-      ) ||
       config.symbols[request.symbol]?.enabled !== true
     ) {
       this.recordMicroAdmissionDenied({
         symbol: request.symbol,
         side: request.side,
-        reason: 'MICRO_BURST_LIVE_AUTHORITY_NOT_ENABLED',
+        reason: 'MICRO_BURST_LIVE_MODE_NOT_ENABLED',
         decisionId: this.microDecisionId(request),
         admissionElapsedMs: Date.now() - request.requestedAt,
-        deployedCodeCommitSha: provenance.codeCommitSha,
-        effectiveConfigHash: `sha256:${provenance.configHash}`,
-        approvedConfigHash: this.microBurstIdentity.configHash,
-        approvedCodeCommitSha: this.microBurstIdentity.codeCommitSha,
-        configMatches: this.microBurstIdentity.configHash === `sha256:${provenance.configHash}`,
-        codeMatches:
-          this.microBurstIdentity.codeCommitSha.toLowerCase() ===
-          provenance.codeCommitSha.toLowerCase(),
+        mode: config.mode,
+        codeCommitSha: provenance.codeCommitSha,
+        configHash: provenance.configHash,
       });
       return false;
     }

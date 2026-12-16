@@ -3,7 +3,7 @@ import {
   validMicroHistoricalIdentity,
   type MicroHistoricalIdentity,
 } from '../../strategies/micro-burst/domain/MicroHistoricalClose';
-import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   reconcileMicroBurstSettlement,
   reconcileMicroBurstEconomics,
@@ -13,38 +13,11 @@ import {
   type MicroBurstSettlementResult,
 } from '../../strategies/micro-burst/domain/MicroBurstSettlement';
 
-export interface MicroBurstLossResetCommand {
-  schemaVersion: 1;
-  action: 'INITIALIZE' | 'RESET_LOSS_HALT';
-  account: string;
-  environment: string;
-  strategyId: 'MICRO_BURST';
-  policyVersion: 'MICRO';
-  expectedRevision: number;
-  nonce: string;
-  issuedAtMs: number;
-  expiresAtMs: number;
-  reason: string;
-}
-
-/** Exact domain-separated bytes signed by an external operator, never by the bot. */
-export function microBurstLossResetPayload(command: MicroBurstLossResetCommand): Buffer {
-  return Buffer.from(
-    JSON.stringify([
-      'MICRO_NET_LOSS_OPERATOR_COMMAND_V1',
-      command.schemaVersion,
-      command.action,
-      command.account,
-      command.environment,
-      command.strategyId,
-      command.policyVersion,
-      command.expectedRevision,
-      command.nonce,
-      command.issuedAtMs,
-      command.expiresAtMs,
-      command.reason,
-    ]),
-  );
+/** Result of an explicit operator reset of the consecutive-loss halt. */
+export interface MicroBurstLossResetResult {
+  cleared: boolean;
+  before: MicroBurstNetLossSnapshot;
+  after: MicroBurstNetLossSnapshot;
 }
 
 export interface MicroBurstNetLossSnapshot {
@@ -65,10 +38,17 @@ interface StateRow {
   halted: number;
 }
 
-/** Account/environment-specific critical storage; UTC rollover never clears settlement evidence. */
+/**
+ * Durable, account/environment-specific net-loss ledger for micro-burst.
+ *
+ * - Every closed trade's verified net PnL is recorded once (cashflows are deduplicated).
+ * - Three consecutive net losses within a UTC day LATCH a halt that blocks new entries.
+ * - The halt persists across restarts and UTC midnight; only an explicit operator
+ *   action clears it (`npm run risk:reset` or Telegram /reset_risk).
+ * - The ledger initializes itself on first use.
+ */
 export class MicroBurstNetLossLedger {
   private readonly db: Database.Database;
-  private readonly publicKey: KeyObject;
   private failure: string | null = null;
   private readonly scope: { account: string; environment: string };
   private readonly now: () => number;
@@ -79,7 +59,6 @@ export class MicroBurstNetLossLedger {
     databasePath: string;
     account: string;
     environment: string;
-    operatorPublicKey: string | KeyObject;
     now?: () => number;
     clockReady?: () => Promise<void>;
   }) {
@@ -88,12 +67,6 @@ export class MicroBurstNetLossLedger {
     this.clockReady = options.clockReady ?? (() => Promise.resolve());
     if (!Object.values(this.scope).every((v) => typeof v === 'string' && !!v.trim()))
       throw new Error('MICRO_NET_LOSS_SCOPE_REQUIRED');
-    this.publicKey =
-      typeof options.operatorPublicKey === 'string'
-        ? createPublicKey(options.operatorPublicKey)
-        : options.operatorPublicKey;
-    if (this.publicKey.type !== 'public' || this.publicKey.asymmetricKeyType !== 'ed25519')
-      throw new Error('MICRO_NET_LOSS_OPERATOR_KEY_INVALID');
     this.db = new Database(options.databasePath, { timeout: 5000 });
     try {
       this.db.pragma('journal_mode = WAL');
@@ -126,32 +99,49 @@ export class MicroBurstNetLossLedger {
           revision INTEGER PRIMARY KEY, from_day INTEGER, to_day INTEGER NOT NULL, observed_at INTEGER NOT NULL
         );
       `);
-      const identity = JSON.stringify([
-        1,
-        this.scope.account,
-        this.scope.environment,
-        'MICRO_BURST',
-        'MICRO',
-        3,
-        createHash('sha256')
-          .update(this.publicKey.export({ type: 'spki', format: 'der' }))
-          .digest('hex'),
-      ]);
+      // Older builds appended an operator public-key fingerprint (7th element) and used
+      // the MICRO_BURST_V1 / CONTEXTUAL_V3 labels; only the scope prefix is compared.
+      const identity = [1, this.scope.account, this.scope.environment, 'MICRO_BURST', 'MICRO', 3];
+      const legacyIdentity = [...identity];
+      legacyIdentity[3] = 'MICRO_BURST_V1';
+      legacyIdentity[4] = 'CONTEXTUAL_V3';
+      const scopePrefix = (value: unknown[]) => JSON.stringify(value.slice(0, 6));
       this.db
         .transaction(() => {
           const existed = this.db.prepare('SELECT 1 FROM micro_loss_meta WHERE id = 1').get();
-          this.db.prepare('INSERT OR IGNORE INTO micro_loss_meta VALUES (1, ?)').run(identity);
+          this.db
+            .prepare('INSERT OR IGNORE INTO micro_loss_meta VALUES (1, ?)')
+            .run(JSON.stringify(identity));
           const saved = this.db
             .prepare('SELECT identity FROM micro_loss_meta WHERE id = 1')
             .get() as { identity: string };
-          const legacyIdentity = JSON.parse(identity) as unknown[];
-          legacyIdentity[3] = 'MICRO_BURST_V1';
-          legacyIdentity[4] = 'CONTEXTUAL_V3';
-          if (saved.identity !== identity && saved.identity !== JSON.stringify(legacyIdentity))
-            throw new Error('MICRO_NET_LOSS_SCOPE_OR_KEY_MISMATCH');
+          let savedIdentity: unknown[];
+          try {
+            savedIdentity = JSON.parse(saved.identity) as unknown[];
+          } catch {
+            throw new Error('MICRO_NET_LOSS_SCOPE_MISMATCH');
+          }
+          if (
+            !Array.isArray(savedIdentity) ||
+            (scopePrefix(savedIdentity) !== scopePrefix(identity) &&
+              scopePrefix(savedIdentity) !== scopePrefix(legacyIdentity))
+          )
+            throw new Error('MICRO_NET_LOSS_SCOPE_MISMATCH');
           if (existed && !this.db.prepare('SELECT 1 FROM micro_loss_state WHERE id = 1').get())
             throw new Error('MICRO_NET_LOSS_STATE_MISSING');
           this.db.prepare('INSERT OR IGNORE INTO micro_loss_state VALUES (1, 0, 0, 0, 0, 0)').run();
+          const state = this.db
+            .prepare('SELECT initialized FROM micro_loss_state WHERE id = 1')
+            .get() as { initialized: number };
+          if (!state.initialized) {
+            // Automatic first-use initialization (formerly a signed operator command).
+            this.recordCommand('INITIALIZE', 'automatic first-use initialization', 'system');
+            this.db
+              .prepare(
+                'UPDATE micro_loss_state SET initialized = 1, revision = revision + 1, epoch = epoch + 1, streak = 0, halted = 0 WHERE id = 1',
+              )
+              .run();
+          }
         })
         .immediate();
     } catch (error) {
@@ -376,61 +366,66 @@ export class MicroBurstNetLossLedger {
     }
   }
 
-  applyOperatorCommand(command: MicroBurstLossResetCommand, signature: string): void {
+  /**
+   * Explicit operator action: clears a latched consecutive-loss halt and starts a new
+   * loss epoch (earlier losses no longer count). Unresolved settlements still block
+   * entries on their own until Binance evidence settles them.
+   */
+  resetLossHalt(input: { reason: string; actor: string }): MicroBurstLossResetResult {
     if (this.failure) throw new Error(this.failure);
-    const now = this.now();
-    if (
-      command.schemaVersion !== 1 ||
-      !['INITIALIZE', 'RESET_LOSS_HALT'].includes(command.action) ||
-      command.account !== this.scope.account ||
-      command.environment !== this.scope.environment ||
-      command.strategyId !== 'MICRO_BURST' ||
-      command.policyVersion !== 'MICRO' ||
-      !Number.isSafeInteger(command.expectedRevision) ||
-      command.expectedRevision < 0 ||
-      typeof command.nonce !== 'string' ||
-      !/^[a-zA-Z0-9_-]{16,128}$/.test(command.nonce) ||
-      typeof command.reason !== 'string' ||
-      !command.reason.trim() ||
-      command.reason.length > 1000 ||
-      !Number.isSafeInteger(command.issuedAtMs) ||
-      !Number.isSafeInteger(command.expiresAtMs) ||
-      command.issuedAtMs < 0 ||
-      command.issuedAtMs > now ||
-      command.expiresAtMs < now ||
-      command.expiresAtMs <= command.issuedAtMs ||
-      command.expiresAtMs - command.issuedAtMs > 300_000 ||
-      !/^[A-Za-z0-9+/]{86}==$/.test(signature) ||
-      !verify(
-        null,
-        microBurstLossResetPayload(command),
-        this.publicKey,
-        Buffer.from(signature, 'base64'),
-      )
-    )
-      throw new Error('MICRO_NET_LOSS_OPERATOR_COMMAND_INVALID');
+    const reason = String(input.reason ?? '').trim();
+    const actor = String(input.actor ?? '').trim() || 'unknown';
+    if (!reason || reason.length > 1000) throw new Error('MICRO_NET_LOSS_RESET_REASON_REQUIRED');
+    const before = this.snapshot();
+    if (!before.initialized || !before.halted) return { cleared: false, before, after: before };
     this.db
       .transaction(() => {
-        const state = this.snapshot();
-        if (
-          state.revision !== command.expectedRevision ||
-          state.pendingSettlements !== 0 ||
-          (command.action === 'INITIALIZE'
-            ? state.initialized
-            : !state.initialized || !state.halted) ||
-          this.db.prepare('SELECT 1 FROM micro_loss_commands WHERE nonce = ?').get(command.nonce)
-        )
-          throw new Error('MICRO_NET_LOSS_OPERATOR_COMMAND_STALE_OR_UNSAFE');
-        this.db
-          .prepare('INSERT INTO micro_loss_commands VALUES (?, ?, ?, ?)')
-          .run(command.nonce, canonical(command), signature, now);
+        this.recordCommand('RESET_LOSS_HALT', reason, actor);
         this.db
           .prepare(
-            'UPDATE micro_loss_state SET initialized = 1, revision = revision + 1, epoch = epoch + 1, streak = 0, halted = 0 WHERE id = 1',
+            'UPDATE micro_loss_state SET revision = revision + 1, epoch = epoch + 1, streak = 0, halted = 0 WHERE id = 1',
           )
           .run();
       })
       .immediate();
+    return { cleared: true, before, after: this.snapshot() };
+  }
+
+  /** Audit trail of initialization and resets (newest first). */
+  commandHistory(
+    limit = 20,
+  ): { action: string; reason: string; actor: string; appliedAtMs: number }[] {
+    const rows = this.db
+      .prepare(
+        'SELECT command, applied_at FROM micro_loss_commands ORDER BY applied_at DESC LIMIT ?',
+      )
+      .all(limit) as { command: string; applied_at: number }[];
+    return rows.map((row) => {
+      const command = JSON.parse(row.command) as Record<string, unknown>;
+      return {
+        action: String(command.action ?? 'UNKNOWN'),
+        reason: String(command.reason ?? ''),
+        actor: String(command.actor ?? 'signed-operator'),
+        appliedAtMs: row.applied_at,
+      };
+    });
+  }
+
+  private recordCommand(action: string, reason: string, actor: string): void {
+    const appliedAt = Date.now();
+    const command = {
+      schemaVersion: 2,
+      action,
+      account: this.scope.account,
+      environment: this.scope.environment,
+      reason,
+      actor,
+      issuedAtMs: appliedAt,
+    };
+    // The legacy `signature` column is NOT NULL; unsigned operator actions store 'UNSIGNED'.
+    this.db
+      .prepare('INSERT INTO micro_loss_commands VALUES (?, ?, ?, ?)')
+      .run(`op-${randomUUID()}`, canonical(command), 'UNSIGNED', appliedAt);
   }
 
   close(): void {
@@ -486,14 +481,15 @@ export class MicroBurstNetLossLedger {
           'SELECT net FROM micro_loss_trades WHERE epoch = ? AND net IS NOT NULL AND closed_at >= ? AND closed_at < ? ORDER BY closed_at, trade_id',
         )
         .all(state.epoch, day, day + 86_400_000) as { net: number }[];
+      // The daily streak counter rolls over with the UTC day, but a latched halt does NOT:
+      // it persists until an explicit operator reset (resetLossHalt).
       let streak = 0;
-      let halted = 0;
+      let halted = state.halted;
       for (const outcome of outcomes) {
         if (outcome.net < 0) streak += 1;
         else if (outcome.net > 0) streak = 0;
         if (streak >= 3) halted = 1;
       }
-      // Migration derives only the daily loss gate; signed commands and unresolved trades stay intact.
       if (state.initialized) {
         this.db
           .prepare(

@@ -295,11 +295,11 @@ export async function createSyntheticCaptureSession(input: SyntheticCaptureInput
     const packageJson = '{"name":"capture-fixture","version":"1.0.0"}\n';
     const packageLock = '{"name":"capture-fixture","lockfileVersion":3}\n';
     const tsconfig = '{"compilerOptions":{"target":"ES2020"},"include":["src"]}\n';
-    const regime = 'micro_burst:\n  enabled: true\n  mode: SHADOW\n';
+    const regime = 'bot:\n  mode: shadow\nuniverse:\n  symbols: [SOLUSDT, AVAXUSDT]\n';
     writeFileSync(join(root, 'package.json'), packageJson);
     writeFileSync(join(root, 'package-lock.json'), packageLock);
     writeFileSync(join(root, 'tsconfig.json'), tsconfig);
-    writeFileSync(join(root, 'regime_config.live.yaml'), regime);
+    writeFileSync(join(root, 'bot.yaml'), regime);
     const files = {
       source: hashTree(join(root, 'src')),
       code: hashTree(join(root, 'code')),

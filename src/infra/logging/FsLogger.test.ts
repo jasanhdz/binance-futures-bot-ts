@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FsLogger, resetFsLoggerTelegramDedupeForTests } from './FsLogger';
-import { TelegramService } from '../adapters/TelegramAdapter';
 import * as fs from 'fs';
 
 vi.mock('fs', async (importOriginal) => {
@@ -12,11 +11,7 @@ vi.mock('fs', async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
-vi.mock('../adapters/TelegramAdapter', () => ({
-  TelegramService: {
-    sendSystemLog: vi.fn(async () => undefined),
-  },
-}));
+const systemErrorSink = vi.fn(async (_text: string) => undefined);
 
 async function flushAsync(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -29,23 +24,30 @@ describe('FsLogger Telegram system error dedupe', () => {
   });
 
   it('dedupes identical Telegram SYSTEM ERROR messages while still logging locally', async () => {
-    const logger = new FsLogger();
+    const logger = new FsLogger({ systemErrorSink });
 
     logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
     logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
     await flushAsync();
 
-    expect(TelegramService.sendSystemLog).toHaveBeenCalledTimes(1);
+    expect(systemErrorSink).toHaveBeenCalledTimes(1);
     expect(fs.appendFile).toHaveBeenCalledTimes(2);
   });
 
   it('does not dedupe different error causes', async () => {
-    const logger = new FsLogger();
+    const logger = new FsLogger({ systemErrorSink });
 
     logger.error('entry evaluation error', { error: 'TypeError: fetch failed' });
     logger.error('entry evaluation error', { error: 'AxiosError: timeout of 5000ms exceeded' });
     await flushAsync();
 
-    expect(TelegramService.sendSystemLog).toHaveBeenCalledTimes(2);
+    expect(systemErrorSink).toHaveBeenCalledTimes(2);
+  });
+
+  it('never forwards errors when no sink is configured (telegram disabled)', async () => {
+    const logger = new FsLogger();
+    logger.error('entry evaluation error', { error: 'boom' });
+    await flushAsync();
+    expect(systemErrorSink).not.toHaveBeenCalled();
   });
 });

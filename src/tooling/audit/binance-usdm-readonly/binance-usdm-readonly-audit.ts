@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { loadSecrets, type BinanceCredentials } from '../../../config/secrets';
 import {
   AUDIT_MODE,
   BinanceUsdmReadOnlyAuditClient,
@@ -129,14 +130,13 @@ export function scanLocalState(stateRoot: string): LocalStateSummary {
 
 export async function runBoundedAudit(
   args: CliArguments,
-  environment: NodeJS.ProcessEnv = process.env,
+  credentials: BinanceCredentials = loadSecrets().binance.mainnet,
 ): Promise<number> {
   if (args.mode !== AUDIT_MODE) throw new Error('USDM_AUDIT_MODE_INVALID');
   if (args.targetService !== '01-Trading-Bot') throw new Error('USDM_AUDIT_TARGET_INVALID');
   mkdirSync(args.outputRoot, { recursive: true, mode: 0o700 });
   chmodSync(args.outputRoot, 0o700);
-  const apiKey = environment.BINANCE_API_KEY ?? '';
-  const apiSecret = environment.BINANCE_API_SECRET ?? '';
+  const { apiKey, apiSecret } = credentials;
   const client = new BinanceUsdmReadOnlyAuditClient({ apiKey, apiSecret, mode: AUDIT_MODE });
   const responses: Partial<{
     account: Awaited<ReturnType<typeof client.getAccountInformationV3>>;

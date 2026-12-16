@@ -67,7 +67,7 @@ function makeHandlers(overrides: Record<string, any> = {}) {
   const handlers = new TelegramCommandHandlers({
     exchange: exchange as any,
     state: state as any,
-    configManager: configManager as any,
+    settings: configManager as any,
     logger,
     tradingMode: 'MICRO_LIVE',
     getRuntimeSnapshot: () => ({

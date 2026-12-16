@@ -1,16 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { FileBackedExecutionJournal } from '../../core/risk/ExecutionJournal';
 import { FsStateStore } from '../../infra/logging/FsStateStore';
-import {
-  MicroBurstNetLossLedger,
-  microBurstLossResetPayload,
-  type MicroBurstLossResetCommand,
-} from '../../infra/state/MicroBurstNetLossLedger';
+import { MicroBurstNetLossLedger } from '../../infra/state/MicroBurstNetLossLedger';
 import {
   DurableEntryCoordinator,
   type DurableEntryRequest,
@@ -211,33 +206,15 @@ async function fixture() {
     microBurstPnlUnverifiedAt: closed + 500,
   });
   await store.flush();
-  const keys = generateKeyPairSync('ed25519');
   const databasePath = path.join(dir, 'ledger.sqlite');
   const ledgerFactory = () =>
     new MicroBurstNetLossLedger({
       databasePath,
       ...scope,
-      operatorPublicKey: keys.publicKey,
       now: () => now,
     });
   let ledger = ledgerFactory();
   resources.push(ledger);
-  const command: MicroBurstLossResetCommand = {
-    schemaVersion: 1,
-    action: 'INITIALIZE',
-    ...scope,
-    strategyId: 'MICRO_BURST',
-    policyVersion: 'MICRO',
-    expectedRevision: 0,
-    nonce: 'fixture_initialization_nonce',
-    issuedAtMs: now,
-    expiresAtMs: now + 1000,
-    reason: 'Offline fixture only',
-  };
-  ledger.applyOperatorCommand(
-    command,
-    sign(null, microBurstLossResetPayload(command), keys.privateKey).toString('base64'),
-  );
   stops = stopFactory();
   resources.push(stops);
   await stops.start();

@@ -1,7 +1,7 @@
 import { Exchange } from '../ports/Exchange';
 import { Logger } from '../ports/Logger';
 import { StateStore } from '../ports/StateStore';
-import { NinjaConfigManager } from '../../infra/config/ConfigLoader';
+import type { TradingSettings } from '../config/TradingSettings';
 
 export type TelegramCommandName =
   | 'help'
@@ -12,7 +12,8 @@ export type TelegramCommandName =
   | 'trades'
   | 'config'
   | 'risk'
-  | 'brackets';
+  | 'brackets'
+  | 'reset_risk';
 
 export type TelegramCommandResponse = string | string[];
 
@@ -45,15 +46,18 @@ export interface RuntimeSnapshot {
 export interface TelegramCommandHandlerDeps {
   exchange: Exchange;
   state: StateStore;
-  configManager: NinjaConfigManager;
+  settings: Pick<TradingSettings, 'getProtectionConfig' | 'getRiskConfig'>;
   logger?: Logger;
   tradingMode: string;
   getRuntimeSnapshot?: () => RuntimeSnapshot;
   getActiveSymbols?: () => string[];
+  /** Clears a latched consecutive-loss halt in the net-loss ledger. Returns a status line. */
+  resetRisk?: (reason: string, actor: string) => string;
 }
 
 export interface TelegramCommandRouterOptions {
   allowedChatIds: string[];
+  /** Telegram user ids allowed to run state-changing commands (/reset_risk). */
   allowedUserIds?: string[];
   rateLimitMs?: number;
   now?: () => number;
@@ -69,4 +73,5 @@ export interface TelegramCommandHandlersPort {
   handleConfig(): Promise<TelegramCommandResponse>;
   handleRisk(): Promise<TelegramCommandResponse>;
   handleBrackets(): Promise<TelegramCommandResponse>;
+  handleResetRisk(reason: string, actor: string): Promise<TelegramCommandResponse>;
 }

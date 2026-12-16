@@ -80,7 +80,7 @@ export function verifyFrozenCollectorArtifact(root: string): VerifiedFrozenColle
       .update(readFileSync(join(directory, 'tsconfig.json')))
       .digest('hex'),
     config: createHash('sha256')
-      .update(readFileSync(join(directory, 'regime_config.live.yaml')))
+      .update(readFileSync(join(directory, 'bot.yaml')))
       .digest('hex'),
     lock: createHash('sha256')
       .update(readFileSync(join(directory, 'package-lock.json')))
@@ -122,13 +122,10 @@ export function freezeCollector(workspace: string, destination: string): Record<
   const sourceBefore = hashTree(join(root, 'src'));
   for (const name of ['src', 'node_modules', ...(existsSync(join(root, 'types')) ? ['types'] : [])])
     cpSync(join(root, name), join(out, name), { recursive: true, verbatimSymlinks: true });
-  for (const name of [
-    'tsconfig.json',
-    'package.json',
-    'package-lock.json',
-    'regime_config.live.yaml',
-  ])
+  for (const name of ['tsconfig.json', 'package.json', 'package-lock.json'])
     cpSync(join(root, name), join(out, name));
+  // Policy thresholds come from the mainnet config; capture activation is forced by the collector.
+  cpSync(join(root, 'config', 'bot.mainnet.yaml'), join(out, 'bot.yaml'));
   if (
     JSON.stringify(sourceBefore) !== JSON.stringify(hashTree(join(out, 'src'))) ||
     JSON.stringify(sourceBefore) !== JSON.stringify(hashTree(join(root, 'src')))
@@ -156,7 +153,7 @@ export function freezeCollector(workspace: string, destination: string): Record<
       .update(readFileSync(join(out, 'tsconfig.json')))
       .digest('hex'),
     config: createHash('sha256')
-      .update(readFileSync(join(out, 'regime_config.live.yaml')))
+      .update(readFileSync(join(out, 'bot.yaml')))
       .digest('hex'),
     lock: createHash('sha256')
       .update(readFileSync(join(out, 'package-lock.json')))
@@ -194,8 +191,7 @@ export function freezeCollector(workspace: string, destination: string): Record<
     gitCommit,
     sourceDirty: manifest.sourceDirty,
     collectorEntryPoint: join(out, 'code/tooling/micro-burst/MicroBurstContinuousCollector.js'),
-    supervisorCommand:
-      'DOTENV_CONFIG_PATH=/dev/null npm run micro-burst:collector-supervise -- <bounded-run-plan.json>',
+    supervisorCommand: 'npm run micro-burst:collector-supervise -- <bounded-run-plan.json>',
     maximumDurationSeconds: 1200,
   };
 }

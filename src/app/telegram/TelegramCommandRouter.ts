@@ -17,11 +17,13 @@ const KNOWN_COMMANDS: TelegramCommandName[] = [
   'config',
   'risk',
   'brackets',
+  'reset_risk',
 ];
 
 export class TelegramCommandRouter {
   private readonly lastCommandAtByChat = new Map<string, number>();
   private readonly allowedChatIds: Set<string>;
+  private readonly allowedUserIds: Set<string>;
   private readonly rateLimitMs: number;
   private readonly now: () => number;
 
@@ -30,6 +32,7 @@ export class TelegramCommandRouter {
     options: TelegramCommandRouterOptions,
   ) {
     this.allowedChatIds = new Set(options.allowedChatIds.map(String));
+    this.allowedUserIds = new Set((options.allowedUserIds ?? []).map(String));
     this.rateLimitMs = options.rateLimitMs ?? 2000;
     this.now = options.now ?? Date.now;
   }
@@ -74,6 +77,14 @@ export class TelegramCommandRouter {
         return this.handlers.handleRisk();
       case 'brackets':
         return this.handlers.handleBrackets();
+      case 'reset_risk':
+        // State-changing: the sender must be an explicitly allowed user, not just in the chat.
+        if (!message.fromUserId || !this.allowedUserIds.has(String(message.fromUserId)))
+          return 'Unauthorized: /reset_risk requires your user id in TELEGRAM_ALLOWED_USER_IDS.';
+        return this.handlers.handleResetRisk(
+          command.args.join(' '),
+          `telegram:${message.fromUserId}${message.fromUsername ? `:${message.fromUsername}` : ''}`,
+        );
       default:
         return this.handlers.handleHelp();
     }

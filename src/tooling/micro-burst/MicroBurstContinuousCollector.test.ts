@@ -44,12 +44,9 @@ it('records monotonic REST receipt without normalizing a regressing local wall c
 it('forces capture activation separately from the operational enable and mode fields', () => {
   const prepared = buildEffectiveCaptureConfiguration(
     {
-      micro_burst: {
-        enabled: false,
-        mode: 'OFF',
-        symbols: { BTCUSDT: { enabled: true } },
-        exit_policy: { exit_max_hold_ms: 300_000 },
-      },
+      bot: { mode: 'off' },
+      universe: { symbols: ['BTCUSDT'] },
+      strategies: { micro_burst: { exit_policy: { exit_max_hold_ms: 300_000 } } },
     },
     'b'.repeat(64),
     '/tmp/capture-output',

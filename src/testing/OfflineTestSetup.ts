@@ -4,10 +4,14 @@ import { vi } from 'vitest';
 vi.mock('dotenv', () => ({
   config: () => ({ parsed: {} }),
   configDotenv: () => ({ parsed: {} }),
-  default: { config: () => ({ parsed: {} }), configDotenv: () => ({ parsed: {} }) },
+  parse: () => ({}),
+  default: {
+    config: () => ({ parsed: {} }),
+    configDotenv: () => ({ parsed: {} }),
+    parse: () => ({}),
+  },
 }));
 vi.mock('dotenv/config', () => ({}));
 
-process.env.DOTENV_CONFIG_PATH = '/dev/null';
 delete process.env.BINANCE_API_KEY;
 delete process.env.BINANCE_API_SECRET;

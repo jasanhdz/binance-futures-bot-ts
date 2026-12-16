@@ -1,17 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../config/environment', () => ({
-  CONFIG: {
-    API_KEY: 'synthetic-key',
-    API_SECRET: 'synthetic-secret',
-    HTTP_FUTURES: 'https://exchange.invalid',
-    IS_TESTNET: true,
-  },
-}));
 import { BinanceExchange } from './BinanceAdapter';
 import { sizeMicroBurstLiveEntry } from '../../strategies/micro-burst/application/MicroBurstLiveSizing';
 import { createMicroBurstTradePolicy } from '../../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import { createMicroBurstIdentity } from '../../strategies/micro-burst/domain/MicroBurstIdentity';
 import { createMicroBurstExecutionIntent } from '../../strategies/micro-burst/domain/MicroBurstExecutionIntentFactory';
+import { testBinanceConnection } from '../../testing/testConfig';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -72,6 +65,7 @@ function fixture(side: 'LONG' | 'SHORT' = 'LONG', leverage = 20) {
   vi.stubGlobal('fetch', fetchMock);
   const exchange = Object.create(BinanceExchange.prototype) as BinanceExchange;
   Object.assign(exchange, {
+    connection: testBinanceConnection(),
     cli,
     enqueue: async (work: () => unknown) => work(),
     sharedRateLimiter: { acquire: async () => undefined },

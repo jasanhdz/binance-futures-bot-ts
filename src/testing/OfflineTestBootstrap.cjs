@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const dotenv = require('dotenv');
 dotenv.config = () => ({ parsed: {} });
 dotenv.configDotenv = () => ({ parsed: {} });
-process.env.DOTENV_CONFIG_PATH = '/dev/null';
+dotenv.parse = () => ({});
 delete process.env.BINANCE_API_KEY;
 delete process.env.BINANCE_API_SECRET;
 const check = (file) => {

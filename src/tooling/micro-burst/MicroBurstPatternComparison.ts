@@ -14,6 +14,7 @@ import {
 } from '../../strategies/micro-burst/domain/MicroBurstExactReplay';
 import type { MicroBurstEntryDecision } from '../../strategies/micro-burst/domain/MicroBurstTypes';
 import { MICRO_RESEARCH_PATTERNS, MicroBurstPatternEpisodes } from './MicroBurstPatternEpisodes';
+import { minimalChildEnv } from '../../config/secrets';
 import {
   compileOfflineReaction,
   MicroBurstPatternEvaluator,
@@ -116,7 +117,7 @@ export function compareMicroBurstPatterns(inputPath: string): Record<string, unk
       encoding: 'utf8',
       timeout: 10_000,
       maxBuffer: 8 * 1024 * 1024,
-      env: { PATH: process.env.PATH ?? '' },
+      env: minimalChildEnv(),
     });
   const revisions = new Map<string, ReturnType<typeof compileOfflineReaction>>();
   const revisionEvidence: Record<string, unknown> = {};

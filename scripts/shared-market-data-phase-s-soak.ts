@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { Logger } from '../src/app/ports/Logger';
 import { BinanceExchange } from '../src/infra/adapters/BinanceAdapter';
+import { publicBinanceConnection } from '../src/config/views';
 import { createReadOnlyAuditedExchange } from '../src/infra/adapters/ReadOnlyAuditedExchange';
 import { SynchronizedOrderBook } from '../src/core/market-data/SynchronizedOrderBook';
 import { OrderBookQuoteProvider } from '../src/core/market-data/OrderBookQuoteProvider';
@@ -34,7 +35,7 @@ const logger: Logger = {
   error: (msg, ctx) => { logCounts.error++; console.error(JSON.stringify({ level: 'error', msg, ctx })); },
 };
 
-const raw = new BinanceExchange(logger);
+const raw = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
 const audited = createReadOnlyAuditedExchange(raw, codeSha);
 const exchange = audited.exchange;
 const clock = { now: Date.now };

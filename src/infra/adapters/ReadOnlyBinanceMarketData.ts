@@ -2,6 +2,7 @@ import type { Logger } from '../../app/ports/Logger';
 import type { MarketDataPort } from '../../app/ports/MarketData';
 import { BinanceExchange } from './BinanceAdapter';
 import { createReadOnlyAuditedExchange } from './ReadOnlyAuditedExchange';
+import { publicBinanceConnection } from '../../config/views';
 
 export interface ReadOnlyMarketDataSource extends MarketDataPort {
   disconnectReadOnlyResources?(): void;
@@ -13,10 +14,14 @@ export function createReadOnlyBinanceMarketData(
   logger: Logger,
   codeSha?: string,
   sourceFactory?: (logger: Logger) => ReadOnlyMarketDataSource,
+  rateLimitDbPath?: string,
 ): ReturnType<typeof createReadOnlyAuditedExchange> & { disconnectAll(): void } {
   const source: ReadOnlyMarketDataSource = sourceFactory
     ? sourceFactory(logger)
-    : (new BinanceExchange(logger) as ReadOnlyMarketDataSource);
+    : (new BinanceExchange(
+        logger,
+        publicBinanceConnection('mainnet', rateLimitDbPath),
+      ) as ReadOnlyMarketDataSource);
   return {
     ...createReadOnlyAuditedExchange(source, codeSha),
     disconnectAll: () => {

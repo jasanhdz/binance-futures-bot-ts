@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 import type { Logger } from '../../app/ports/Logger';
 import Table from 'cli-table3';
-import { TelegramService } from '../adapters/TelegramAdapter';
 
 const RESET = '\x1b[0m';
 const RED = '\x1b[31m';
@@ -55,24 +54,38 @@ const logDir = path.resolve(__dirname, '../../../logs');
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 0, info: 1, warn: 2, error: 3 };
-const CURRENT_LEVEL: Level = (process.env.LOG_LEVEL as Level) ?? 'info';
 
-const LOG_TO_FILE = process.env.LOG_TO_FILE !== '0';
-const LOG_RETAIN_DAYS = Number(process.env.LOG_RETAIN_DAYS ?? 7);
-const PRETTY = process.env.LOG_PRETTY === '1'; // ⟵ activa modo humano
-const TELEGRAM_ERROR_DEDUPE_MS = Math.max(
-  60_000,
-  Number(process.env.TELEGRAM_SYSTEM_ERROR_DEDUPE_MS ?? 15 * 60_000),
-);
+/** Logger settings (YAML `logging:` plus the Telegram error forwarding toggle). */
+export interface FsLoggerOptions {
+  level: Level;
+  /** Human-readable console lines instead of JSON. */
+  pretty: boolean;
+  /** Also append JSON lines to logs/history-YYYY-MM-DD.log. */
+  toFile: boolean;
+  retainDays: number;
+  /** Forwards deduplicated error lines (e.g. to Telegram). Omit to disable. */
+  systemErrorSink?: (text: string) => Promise<void>;
+  systemErrorDedupeMs: number;
+}
+
+export const DEFAULT_FS_LOGGER_OPTIONS: FsLoggerOptions = {
+  level: 'info',
+  pretty: false,
+  toFile: true,
+  retainDays: 7,
+  systemErrorDedupeMs: 15 * 60_000,
+};
+
 let FILE_LOGGING_DISABLED = false;
+let STARTUP_PRUNE_DONE = false;
 const telegramErrorLastSent = new Map<string, number>();
 
 // ===== Helpers =====
 function ensureLogDir() {
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 }
-function should(level: Level) {
-  return ORDER[level] >= ORDER[CURRENT_LEVEL];
+function should(options: FsLoggerOptions, level: Level) {
+  return ORDER[level] >= ORDER[options.level];
 }
 function todayPath() {
   const date = new Date().toISOString().slice(0, 10);
@@ -103,8 +116,8 @@ function pruneOldLogs(retainDays: number) {
     }
   } catch {}
 }
-function append(file: string, line: string) {
-  if (!LOG_TO_FILE || FILE_LOGGING_DISABLED) return;
+function append(options: FsLoggerOptions, file: string, line: string) {
+  if (!options.toFile || FILE_LOGGING_DISABLED) return;
   ensureLogDir();
   fs.appendFile(file, line + '\n', (err) => {
     if (!err) return;
@@ -112,7 +125,7 @@ function append(file: string, line: string) {
       console.warn(
         color.warn(`[Logger] ${err.code}: deshabilitando archivo; quedará solo consola.`),
       );
-      pruneOldLogs(Math.max(3, Math.min(LOG_RETAIN_DAYS, 30)));
+      pruneOldLogs(Math.max(3, Math.min(options.retainDays, 30)));
       FILE_LOGGING_DISABLED = true;
       return;
     }
@@ -136,7 +149,8 @@ function telegramErrorDedupeKey(msg: string, ctx?: any): string {
   return `${msg}:${compactForDedupe(error)}`.slice(0, 500);
 }
 
-function shouldSendTelegramError(msg: string, ctx?: any): boolean {
+function shouldSendTelegramError(dedupeMs: number, msg: string, ctx?: any): boolean {
+  const TELEGRAM_ERROR_DEDUPE_MS = Math.max(60_000, dedupeMs);
   const now = Date.now();
   const key = telegramErrorDedupeKey(msg, ctx);
   const lastSent = telegramErrorLastSent.get(key);
@@ -417,13 +431,13 @@ function prettyLine(level: Level, msg: string, ctx?: any) {
 }
 
 // ===== Núcleo de escritura =====
-function write(level: Level, msg: string, ctx?: any) {
-  if (!should(level)) return;
+function write(options: FsLoggerOptions, level: Level, msg: string, ctx?: any) {
+  if (!should(options, level)) return;
 
   const payload = { ts: new Date().toISOString(), level, msg, ...(ctx ? { ctx } : {}) };
 
   // 1) Consola (pretty o JSON)
-  if (PRETTY) {
+  if (options.pretty) {
     const line = prettyLine(level, msg, ctx);
     const out =
       level === 'error'
@@ -440,42 +454,45 @@ function write(level: Level, msg: string, ctx?: any) {
   }
 
   // 2) Archivo estructurado actual (si está habilitado)
-  if (LOG_TO_FILE && !FILE_LOGGING_DISABLED) {
-    append(todayPath(), JSON.stringify(payload));
+  if (options.toFile && !FILE_LOGGING_DISABLED) {
+    append(options, todayPath(), JSON.stringify(payload));
   }
 
   // 3) Telegram System Log (Errors & Warnings)
-  if (level === 'error') {
-    if (shouldSendTelegramError(msg, ctx)) {
+  if (level === 'error' && options.systemErrorSink) {
+    if (shouldSendTelegramError(options.systemErrorDedupeMs, msg, ctx)) {
       const ctxStr = ctx ? `\n\`\`\`json\n${JSON.stringify(ctx, null, 2)}\n\`\`\`` : '';
-      TelegramService.sendSystemLog(`🔴 *SYSTEM ERROR* 🔴\n\n*Type:* ${msg}${ctxStr}`).catch(
-        (e: any) => console.error('[FsLogger] Failed to send Telegram error:', e),
-      );
+      options
+        .systemErrorSink(`🔴 *SYSTEM ERROR* 🔴\n\n*Type:* ${msg}${ctxStr}`)
+        .catch((e: any) => console.error('[FsLogger] Failed to send Telegram error:', e));
     }
-  } else if (level === 'warn') {
-    // Optional: Uncomment to send warnings too, or filter specific ones
-    // const ctxStr = ctx ? `\n\`\`\`json\n${JSON.stringify(ctx, null, 2)}\n\`\`\`` : '';
-    // TelegramService.sendSystemLog(`⚠️ *SYSTEM WARNING* ⚠️\n\n*Type:* ${msg}${ctxStr}`)
-    //    .catch(e => console.error('[FsLogger] Failed to send Telegram warning:', e));
   }
 }
 
 export class FsLogger implements Logger {
+  private readonly options: FsLoggerOptions;
+
+  constructor(options: Partial<FsLoggerOptions> = {}) {
+    this.options = { ...DEFAULT_FS_LOGGER_OPTIONS, ...options };
+    if (!STARTUP_PRUNE_DONE) {
+      STARTUP_PRUNE_DONE = true;
+      // Startup cleanup: structured-log retention and removal of the legacy flat file.
+      try {
+        pruneOldLogs(this.options.retainDays);
+      } catch {}
+    }
+  }
+
   debug(msg: string, ctx?: any) {
-    write('debug', msg, ctx);
+    write(this.options, 'debug', msg, ctx);
   }
   info(msg: string, ctx?: any) {
-    write('info', msg, ctx);
+    write(this.options, 'info', msg, ctx);
   }
   warn(msg: string, ctx?: any) {
-    write('warn', msg, ctx);
+    write(this.options, 'warn', msg, ctx);
   }
   error(msg: string, ctx?: any) {
-    write('error', msg, ctx);
+    write(this.options, 'error', msg, ctx);
   }
 }
-
-// Limpieza al arranque: retención de logs estructurados y retiro del flat legacy.
-try {
-  pruneOldLogs(LOG_RETAIN_DAYS);
-} catch {}

@@ -38,6 +38,7 @@ vi.mock('binance-api-node', () => ({
 }));
 
 import { BinanceExchange } from './BinanceAdapter';
+import { publicBinanceConnection } from '../../config/views';
 
 const logger = {
   info: vi.fn(),
@@ -53,7 +54,7 @@ describe('BinanceExchange bracket placement', () => {
     const blocked = new Promise<void>((resolve) => {
       started = resolve;
     });
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     const queued = (exchange as any).enqueue(
       () => {
         started();
@@ -93,7 +94,7 @@ describe('BinanceExchange bracket placement', () => {
       mockClient.futuresOrder.mockRejectedValueOnce(
         Object.assign(new Error('lost ACK'), { code: -4061 }),
       );
-      const exchange = new BinanceExchange(logger);
+      const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
       await expect(exchange.sendMarketCloseOnce(request)).rejects.toThrow('lost ACK');
       expect(mockClient.futuresOrder).toHaveBeenCalledTimes(1);
       expect(mockClient.futuresOrder).toHaveBeenCalledWith(
@@ -203,7 +204,7 @@ describe('BinanceExchange bracket placement', () => {
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async () => new Response(JSON.stringify(response), { status: 200 }));
       try {
-        const exchange = new BinanceExchange(logger);
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
         expect(await exchange.readCancelTarget(request)).toBe('CANCELED');
         if (algo) {
           const url = String(fetch.mock.calls[0][0]);
@@ -282,7 +283,7 @@ describe('BinanceExchange bracket placement', () => {
       ),
     );
     try {
-      const orders = await new BinanceExchange(logger).listCloseOrdersForSide('BTCUSDT', 'LONG');
+      const orders = await new BinanceExchange(logger, publicBinanceConnection('mainnet')).listCloseOrdersForSide('BTCUSDT', 'LONG');
       expect(orders).toHaveLength(2);
       expect(orders).toEqual(
         expect.arrayContaining([
@@ -326,7 +327,7 @@ describe('BinanceExchange bracket placement', () => {
   });
 
   it('places stop brackets as standard close-position orders first', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.placeStopClose('BTCUSDT', 'LONG', 100);
 
@@ -370,7 +371,7 @@ describe('BinanceExchange bracket placement', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify(order)));
     try {
-      const exchange = new BinanceExchange(logger);
+      const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
       expect(await exchange.sendStopCloseOnce(request)).toEqual({
         clientOrderId: request.clientOrderId,
         orderId: '456',
@@ -428,7 +429,7 @@ describe('BinanceExchange bracket placement', () => {
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async () => new Response(JSON.stringify(order)));
       try {
-        const exchange = new BinanceExchange(logger);
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
         await exchange.sendStopCloseOnce(request);
         const body = new URLSearchParams(String(fetch.mock.calls[0][1]?.body));
         expect(body.get('quantity')).toBe('0.02');
@@ -520,7 +521,7 @@ describe('BinanceExchange bracket placement', () => {
           }),
       );
       try {
-        const exchange = new BinanceExchange(logger);
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
         await expect(
           exchange.sendStopCloseOnce({
             symbol: 'BTCUSDT',
@@ -576,7 +577,7 @@ describe('BinanceExchange bracket placement', () => {
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async () => new Response(JSON.stringify(order)));
       try {
-        const exchange = new BinanceExchange(logger);
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
         const observed = await exchange.readStopCloseState(request);
         if (status === 'NEW' || status === 'CANCELED' || status === 'EXPIRED')
           expect(observed).toEqual({
@@ -605,7 +606,7 @@ describe('BinanceExchange bracket placement', () => {
       marginType: 'isolated',
     };
     mockClient.futuresAccountInfo.mockResolvedValueOnce({ positions: [row] });
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     expect(await exchange.readActivePosition('BTCUSDT', 'LONG')).toMatchObject({ qtyAbs: 0.02 });
     const flat = { ...row, positionAmt: '0' };
     mockClient.futuresPositionRisk.mockResolvedValueOnce([flat]);
@@ -657,7 +658,7 @@ describe('BinanceExchange bracket placement', () => {
       ),
     );
     try {
-      const exchange = new BinanceExchange(logger);
+      const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
       expect(await exchange.readStopCloseState(request)).toBeNull();
     } finally {
       fetch.mockRestore();
@@ -690,7 +691,7 @@ describe('BinanceExchange bracket placement', () => {
       failure === 'missing-row' ? [] : failure === 'duplicate-row' ? [row, row] : [invalid],
     );
     await expect(
-      new BinanceExchange(logger).readFreshActivePosition('BTCUSDT', 'LONG'),
+      new BinanceExchange(logger, publicBinanceConnection('mainnet')).readFreshActivePosition('BTCUSDT', 'LONG'),
     ).rejects.toThrow();
     expect(mockClient.futuresOrder).not.toHaveBeenCalled();
   });
@@ -736,7 +737,7 @@ describe('BinanceExchange bracket placement', () => {
       ),
     );
     try {
-      expect(await new BinanceExchange(logger).readStopCloseByClientOrderId(request)).toBeNull();
+      expect(await new BinanceExchange(logger, publicBinanceConnection('mainnet')).readStopCloseByClientOrderId(request)).toBeNull();
     } finally {
       fetch.mockRestore();
     }
@@ -750,7 +751,7 @@ describe('BinanceExchange bracket placement', () => {
         .mockResolvedValue(new Response(JSON.stringify({ code, msg: 'fixture' }), { status: 400 }));
       try {
         await expect(
-          new BinanceExchange(logger).sendStopCloseOnce({
+          new BinanceExchange(logger, publicBinanceConnection('mainnet')).sendStopCloseOnce({
             symbol: 'BTCUSDT',
             side: 'LONG',
             positionSide: 'BOTH',
@@ -778,7 +779,7 @@ describe('BinanceExchange bracket placement', () => {
         .mockRejectedValue(new Error('unexpected network'));
       try {
         await expect(
-          new BinanceExchange(logger).placeStopClose('BTCUSDT', 'LONG', 90),
+          new BinanceExchange(logger, publicBinanceConnection('mainnet')).placeStopClose('BTCUSDT', 'LONG', 90),
         ).rejects.toBe(error);
         expect(mockClient.futuresOrder).toHaveBeenCalledTimes(1);
         expect(fetch).not.toHaveBeenCalled();
@@ -789,7 +790,7 @@ describe('BinanceExchange bracket placement', () => {
   );
 
   it('places take-profit brackets as standard hedge-side close orders when quantity is provided', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.placeTpClose('BTCUSDT', 'SHORT', 95, 0.02);
 
@@ -818,7 +819,7 @@ describe('BinanceExchange bracket placement', () => {
   ] as const)(
     'closes %s with a protected market payload',
     async (_name, side, sideMode, orderSide, modeFields) => {
-      const exchange = new BinanceExchange(logger as any);
+      const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
       await exchange.closeSideMarketSafe('BTCUSDT', side, 0.02, sideMode);
 
@@ -835,7 +836,7 @@ describe('BinanceExchange bracket placement', () => {
   );
 
   it('fails closed for an unknown close mode', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await expect(
       exchange.closeSideMarketSafe('BTCUSDT', 'LONG', 0.02, 'UNKNOWN' as any),
@@ -848,7 +849,7 @@ describe('BinanceExchange bracket placement', () => {
     'does not retry a protected close as an unrestricted market order after %s',
     async (message) => {
       mockClient.futuresOrder.mockRejectedValueOnce(new Error(message));
-      const exchange = new BinanceExchange(logger as any);
+      const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
       await expect(exchange.closeSideMarketSafe('BTCUSDT', 'LONG', 0.02, 'BOTH')).rejects.toThrow(
         message,
@@ -863,7 +864,7 @@ describe('BinanceExchange bracket placement', () => {
 
   it('blocks order mutations when position mode detection fails', async () => {
     mockClient.futuresPositionMode.mockRejectedValueOnce(new Error('position mode unavailable'));
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await expect(exchange.marketOpen('BTCUSDT', 'LONG', 0.02)).rejects.toThrow(
       'Binance position mode is unknown',
@@ -873,7 +874,7 @@ describe('BinanceExchange bracket placement', () => {
   });
 
   it('forwards a client order ID and reads market opens by that ID', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.marketOpen('BTCUSDT', 'LONG', 0.02, 'se_client-order-123');
     const order = await exchange.readMarketOpenByClientOrderId('BTCUSDT', 'se_client-order-123');
@@ -894,7 +895,7 @@ describe('BinanceExchange bracket placement', () => {
       symbol: 'OTHERUSDT',
       clientOrderId: 'se_client-order-123',
     });
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
 
     await expect(
       exchange.marketOpen('BTCUSDT', 'LONG', 0.02, 'se_client-order-123'),
@@ -907,7 +908,7 @@ describe('BinanceExchange bracket placement', () => {
   it('does not fallback or resend an identified open after position-mode rejection', async () => {
     const error = Object.assign(new Error('Position side does not match'), { code: -4061 });
     mockClient.futuresOrder.mockRejectedValueOnce(error);
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     await expect(exchange.marketOpen('BTCUSDT', 'LONG', 0.02, 'se_client-order-123')).rejects.toBe(
       error,
     );
@@ -938,7 +939,7 @@ describe('BinanceExchange bracket placement', () => {
       time: 1000,
       ...patch,
     });
-    const exchange = new BinanceExchange(logger);
+    const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
     const result = exchange.readMarketOpenByClientOrderId('BTCUSDT', 'se_client-order-123', {
       side: 'LONG',
       quantity: 0.02,
@@ -962,7 +963,7 @@ describe('BinanceExchange bracket placement', () => {
         type: 'MARKET',
         [field]: 'different',
       });
-      const exchange = new BinanceExchange(logger);
+      const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
       await expect(
         exchange.readMarketOpenByClientOrderId('BTCUSDT', 'se_client-order-123'),
       ).rejects.toThrow('ENTRY_LOOKUP_IDENTITY_MISMATCH');
@@ -972,7 +973,7 @@ describe('BinanceExchange bracket placement', () => {
 
   it('fails closed when leverage readback disagrees', async () => {
     mockClient.futuresPositionRisk.mockResolvedValue([{ symbol: 'BTCUSDT', leverage: '10' }]);
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await expect(exchange.setLeverage('BTCUSDT', 20)).rejects.toThrow('leverage readback mismatch');
   });
@@ -1035,7 +1036,7 @@ describe('BinanceExchange bracket placement', () => {
                 },
               ],
       );
-      const exchange = new BinanceExchange(logger);
+      const exchange = new BinanceExchange(logger, publicBinanceConnection('mainnet'));
       const result = await exchange.readRecoverableEntryPosition('BTCUSDT', 'se_client-order-123', {
         side: 'LONG',
         quantity: 0.02,
@@ -1056,7 +1057,7 @@ describe('BinanceExchange bracket placement', () => {
     mockClient.futuresAccountInfo.mockResolvedValue({
       positions: [{ symbol: 'BTCUSDT', marginType: 'cross' }],
     });
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await expect(exchange.ensureMarginType('BTCUSDT', 'ISOLATED')).rejects.toThrow(
       'margin type readback mismatch',
@@ -1067,7 +1068,7 @@ describe('BinanceExchange bracket placement', () => {
     mockClient.futuresAccountInfo.mockResolvedValue({
       positions: [{ symbol: 'BTCUSDT', marginType: 'cross' }],
     });
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.ensureMarginType('BTCUSDT', 'CROSSED');
 
@@ -1075,7 +1076,7 @@ describe('BinanceExchange bracket placement', () => {
   });
 
   it('coalesces concurrent margin reconciliation for one symbol', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await Promise.all([
       exchange.ensureMarginType('BTCUSDT', 'ISOLATED'),
@@ -1087,7 +1088,7 @@ describe('BinanceExchange bracket placement', () => {
   });
 
   it('accounts for the weighted depth request in the shared scheduler', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.getDepthSnapshot('BTCUSDT', 20);
 
@@ -1099,7 +1100,7 @@ describe('BinanceExchange bracket placement', () => {
   });
 
   it('uses distinct owned client IDs for repeated bracket placements', async () => {
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await exchange.placeStopClose('BTCUSDT', 'LONG', 100);
     await exchange.placeStopClose('BTCUSDT', 'LONG', 100);
@@ -1117,7 +1118,7 @@ describe('BinanceExchange bracket placement', () => {
       'fetch',
       vi.fn(() => Promise.resolve({ ok: true, json: async () => [] })),
     );
-    const exchange = new BinanceExchange(logger as any);
+    const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
     await expect(exchange.listCloseOrdersForSide('BTCUSDT', 'LONG')).rejects.toThrow(
       'close-order listing failed',

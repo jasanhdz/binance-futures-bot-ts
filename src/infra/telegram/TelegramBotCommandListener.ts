@@ -1,6 +1,6 @@
 import { Logger } from '../../app/ports/Logger';
 import { TelegramCommandRouter } from '../../app/telegram/TelegramCommandRouter';
-import { TelegramService } from '../adapters/TelegramAdapter';
+import type { TelegramService } from '../adapters/TelegramAdapter';
 
 type TelegramUpdate = {
   update_id: number;
@@ -20,6 +20,7 @@ export class TelegramBotCommandListener {
   constructor(
     private readonly options: {
       token: string;
+      client: Pick<TelegramService, 'sendPlainTextToChat'>;
       router: TelegramCommandRouter;
       logger?: Logger;
       pollIntervalMs?: number;
@@ -100,7 +101,7 @@ export class TelegramBotCommandListener {
     if (!response) return;
     const messages = Array.isArray(response) ? response : [response];
     for (const message of messages) {
-      await TelegramService.sendPlainTextToChat(String(chatId), message, this.options.token);
+      await this.options.client.sendPlainTextToChat(String(chatId), message, this.options.token);
     }
   }
 }

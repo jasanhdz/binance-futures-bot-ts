@@ -1,5 +1,9 @@
-import { CONFIG } from './infra/config/environment';
 import { createApplicationInfrastructure } from './app/bootstrap/ApplicationInfrastructure';
+import type { AppContext } from './app/bootstrap/AppContext';
+import { formatStartupBanner, startupBannerFields } from './app/bootstrap/StartupBanner';
+import { readBuildInfo } from './config/buildInfo';
+import { ConfigError, loadConfig, readFlag, resolveConfigPath } from './config/loadConfig';
+import { loadSecrets } from './config/secrets';
 import { createCommandListener } from './app/bootstrap/CommandComposition';
 import { composeStrategyRuntime } from './app/bootstrap/StrategyComposition';
 import { MarketDataDiagnosticsServer } from './app/diagnostics/MarketDataDiagnosticsServer';
@@ -19,23 +23,49 @@ export async function cleanupFailedStartup(input: {
   });
 }
 
+/**
+ * Reads everything decided at startup: YAML config (`--config <path>` or BOT_CONFIG,
+ * default config/bot.yaml), secrets from .env (`--env-file <path>` to override) and the
+ * running git commit. Throws ConfigError with a readable list of problems.
+ */
+export function createAppContext(argv: readonly string[] = process.argv.slice(2)): AppContext {
+  const envFile = readFlag(argv, '--env-file');
+  const secrets = loadSecrets(envFile ? { envFile } : {});
+  const loaded = loadConfig({ path: resolveConfigPath(argv), secrets });
+  return { config: loaded.config, loaded, secrets, build: readBuildInfo() };
+}
+
 /** Process entry point and application composition root. */
 async function main(): Promise<void> {
-  console.log('Trading System');
-  console.log('==============');
+  let ctx: AppContext;
+  try {
+    ctx = createAppContext();
+  } catch (error) {
+    console.error(error instanceof ConfigError ? error.message : error);
+    process.exitCode = 1;
+    return;
+  }
 
-  const infrastructure = createApplicationInfrastructure();
+  const infrastructure = createApplicationInfrastructure(ctx);
+  const banner = startupBannerFields(ctx);
+  console.log(formatStartupBanner(banner));
+  infrastructure.logger.info('startup_banner', { ...banner });
+  if (infrastructure.telegram && ctx.config.telegram.notifications.startup)
+    void infrastructure.telegram
+      .sendAlert(formatStartupBanner(banner))
+      .catch((error) =>
+        infrastructure.logger.error('startup_banner_telegram_failed', { error: String(error) }),
+      );
+
   const runtime = composeStrategyRuntime(infrastructure);
   const commands = createCommandListener(infrastructure, runtime);
   const diagnostics = new MarketDataDiagnosticsServer({
     getDiagnostics: () => runtime.service.getMarketDataDiagnostics(),
     logger: infrastructure.logger,
+    host: ctx.config.diagnostics.host,
+    port: ctx.config.diagnostics.port,
   });
-  diagnostics.start();
-
-  console.log(`Runtime mode: ${CONFIG.TRADING_MODE}`);
-  console.log(`Active symbols: ${runtime.config.symbols.join(', ')}`);
-  console.log(`Tick interval: ${runtime.config.tickIntervalMs}ms`);
+  if (ctx.config.diagnostics.enabled) diagnostics.start();
 
   let shutdownStarted = false;
   const shutdown = async (signal: 'SIGINT' | 'SIGTERM'): Promise<void> => {

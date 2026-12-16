@@ -1,18 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TradingService } from './TradingService';
 import { BinanceExchange } from '../../infra/adapters/BinanceAdapter';
 import { FsStateStore } from '../../infra/logging/FsStateStore';
-import {
-  MicroBurstNetLossLedger,
-  microBurstLossResetPayload,
-  type MicroBurstLossResetCommand,
-} from '../../infra/state/MicroBurstNetLossLedger';
+import { MicroBurstNetLossLedger } from '../../infra/state/MicroBurstNetLossLedger';
 import { createMicroBurstTradePolicy } from '../../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import type { MicroBurstSettlementIdentity } from '../../strategies/micro-burst/domain/MicroBurstSettlement';
+import { testBinanceConnection } from '../../testing/testConfig';
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -22,33 +18,14 @@ afterEach(async () => {
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'micro-runtime-settlement-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
-  const keys = generateKeyPairSync('ed25519');
   const options = {
     databasePath: join(dir, 'ledger.sqlite'),
     account: 'simulated',
     environment: 'offline',
-    operatorPublicKey: keys.publicKey,
   };
   let ledger = new MicroBurstNetLossLedger(options);
   cleanup.push(() => ledger.close());
   const now = Date.now();
-  const command: MicroBurstLossResetCommand = {
-    schemaVersion: 1,
-    action: 'INITIALIZE',
-    account: options.account,
-    environment: options.environment,
-    strategyId: 'MICRO_BURST',
-    policyVersion: 'MICRO',
-    expectedRevision: 0,
-    nonce: 'synthetic-initialization-nonce',
-    issuedAtMs: now,
-    expiresAtMs: now + 60_000,
-    reason: 'Offline integration fixture',
-  };
-  ledger.applyOperatorCommand(
-    command,
-    sign(null, microBurstLossResetPayload(command), keys.privateKey).toString('base64'),
-  );
   const policy = createMicroBurstTradePolicy(
     {
       strategyId: 'MICRO_BURST',
@@ -91,7 +68,11 @@ function fixture() {
       { symbol: 'ETHUSDT', positionSide: 'BOTH', positionAmt: '0' },
     ]),
   };
-  Object.assign(exchange, { cli: client, enqueue: async (work: () => Promise<unknown>) => work() });
+  Object.assign(exchange, {
+    connection: testBinanceConnection(),
+    cli: client,
+    enqueue: async (work: () => Promise<unknown>) => work(),
+  });
   const service = Object.create(TradingService.prototype) as any;
   Object.assign(service, {
     activeRuntimeTasks: new Set(),

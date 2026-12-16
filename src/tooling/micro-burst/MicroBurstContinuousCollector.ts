@@ -18,7 +18,9 @@ import {
   MicroBurstRuntime,
   type MicroBurstRuntimeDeps,
 } from '../../strategies/micro-burst/application/MicroBurstRuntime';
-import { parseMicroBurstConfig } from '../../strategies/micro-burst/application/MicroBurstConfigLoader';
+import { parseBotConfig } from '../../config/loadConfig';
+import { microBurstRuntimeConfig } from '../../config/views';
+import { loadSecrets } from '../../config/secrets';
 import type { MicroBurstRuntimeConfig } from '../../strategies/micro-burst/application/MicroBurstRuntimeTypes';
 import { MicroBurstStorage } from '../../strategies/micro-burst/research/MicroBurstStorage';
 import {
@@ -191,7 +193,8 @@ export function buildEffectiveCaptureConfiguration(
 } {
   if (!Number.isSafeInteger(durationSeconds) || durationSeconds < 360 || durationSeconds > 1200)
     throw new Error('COLLECTOR_DURATION_MUST_BE_360_TO_1200_SECONDS');
-  const config = parseMicroBurstConfig(policySource);
+  // The frozen bot.yaml supplies the micro-burst policy thresholds (schema-validated).
+  const config = microBurstRuntimeConfig(parseBotConfig(policySource, 'frozen bot.yaml'));
   // Policy thresholds are preserved, but activation, symbols, archival and paper settings
   // are owned by this capture request, not by the operational YAML's enable/mode fields.
   config.enabled = true;
@@ -287,17 +290,21 @@ export function buildEffectiveCaptureConfiguration(
 }
 
 /** Separate public-data observer. There is deliberately no LIVE execution port. */
-export async function runContinuousCollector(root: string, durationSeconds: number): Promise<void> {
+export async function runContinuousCollector(
+  root: string,
+  durationSeconds: number,
+  rateLimitDbArg?: string,
+): Promise<void> {
   if (!Number.isSafeInteger(durationSeconds) || durationSeconds < 360 || durationSeconds > 1200)
     throw new Error('COLLECTOR_DURATION_MUST_BE_360_TO_1200_SECONDS');
-  if ((process.env.BINANCE_API_KEY ?? '') !== '' || (process.env.BINANCE_API_SECRET ?? '') !== '')
+  const secrets = loadSecrets();
+  if (secrets.binance.mainnet.apiKey || secrets.binance.mainnet.apiSecret)
     throw new Error('COLLECTOR_CREDENTIALS_PROHIBITED');
   const collectorRoot = resolve(root);
   const producer = verifyFrozenCollectorArtifact(collectorRoot);
-  const rateLimitDbPathEnv = process.env.BINANCE_SHARED_RATE_LIMIT_DB;
-  if (!rateLimitDbPathEnv || !isAbsolute(rateLimitDbPathEnv))
+  if (!rateLimitDbArg || !isAbsolute(rateLimitDbArg))
     throw new Error('CAPTURE_RATE_LIMIT_DATABASE_ISOLATION_REQUIRED');
-  const rateLimitDbPath = resolve(rateLimitDbPathEnv);
+  const rateLimitDbPath = resolve(rateLimitDbArg);
   const rateLimitRelative = relative(collectorRoot, rateLimitDbPath);
   if (
     rateLimitRelative === '' ||
@@ -318,7 +325,7 @@ export async function runContinuousCollector(root: string, durationSeconds: numb
     effectiveConfig,
     configHash,
   } = buildEffectiveCaptureConfiguration(
-    load(readFileSync(join(collectorRoot, 'regime_config.live.yaml'), 'utf8')),
+    load(readFileSync(join(collectorRoot, 'bot.yaml'), 'utf8')),
     producer.configSha256,
     output,
     durationSeconds,
@@ -394,7 +401,12 @@ export async function runContinuousCollector(root: string, durationSeconds: numb
     warn: (m, c) => log('warn', m, c),
     error: (m, c) => log('error', m, c),
   };
-  const audited = createReadOnlyBinanceMarketData(logger, producer.gitCommit);
+  const audited = createReadOnlyBinanceMarketData(
+    logger,
+    producer.gitCommit,
+    undefined,
+    rateLimitDbPath,
+  );
   const exchange = wrapPublicMarketDataForCapture(
     audited.exchange,
     (entry) => trackAuxiliaryWrite(() => rawRest.append(entry)),
@@ -696,13 +708,12 @@ function directoryBytes(directory: string): number {
 
 if (require.main === module)
   ((): Promise<void> => {
-    const collectorRoot = process.argv[2];
-    const durationText = process.argv[3];
-    if (!collectorRoot || !durationText)
+    const [collectorRoot, durationText, rateLimitDb] = process.argv.slice(2);
+    if (!collectorRoot || !durationText || !rateLimitDb)
       throw new Error(
-        'USAGE: MicroBurstContinuousCollector <frozen-collector-root> <duration-seconds-360-to-1200>',
+        'USAGE: MicroBurstContinuousCollector <frozen-collector-root> <duration-seconds-360-to-1200> <absolute-rate-limit-db>',
       );
-    return runContinuousCollector(collectorRoot, Number(durationText));
+    return runContinuousCollector(collectorRoot, Number(durationText), rateLimitDb);
   })().then(
     () => process.exit(0),
     (error: unknown) => {

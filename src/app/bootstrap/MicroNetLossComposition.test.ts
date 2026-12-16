@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 
@@ -12,30 +11,25 @@ afterEach(() => {
 });
 
 describe('Micro critical ledger composition', () => {
-  it('does not open storage or grant authority without an operator key', () => {
+  it('does not open storage without an API key (public-data shadow mode)', () => {
     const mkdir = vi.spyOn(fs, 'mkdirSync');
-    expect(composeMicroNetLossLedger('', false, '')).toBeUndefined();
+    expect(composeMicroNetLossLedger('', false)).toBeUndefined();
     expect(mkdir).not.toHaveBeenCalled();
   });
 
-  it('separates credential/environment scopes and never initializes them automatically', async () => {
+  it('separates credential/environment scopes and initializes each ledger automatically', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'micro-ledger-composition-'));
     cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }));
     vi.spyOn(process, 'cwd').mockReturnValue(directory);
-    const key = path.join(directory, 'operator-public.pem');
-    fs.writeFileSync(
-      key,
-      generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }),
-    );
     for (const [credential, testnet] of [
       ['synthetic-a', false],
       ['synthetic-b', false],
       ['synthetic-a', true],
     ] as const) {
-      const ledger = composeMicroNetLossLedger(credential, testnet, key, async () => 100_000)!;
+      const ledger = composeMicroNetLossLedger(credential, testnet, async () => 100_000)!;
       await ledger.ready();
       await vi.waitFor(() =>
-        expect(ledger.snapshot().blockedReason).toBe('MICRO_NET_LOSS_NOT_INITIALIZED'),
+        expect(ledger.snapshot()).toMatchObject({ initialized: true, blockedReason: null }),
       );
       ledger.close();
     }
@@ -48,14 +42,9 @@ describe('Micro critical ledger composition', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'micro-ledger-symlink-'));
     cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }));
     vi.spyOn(process, 'cwd').mockReturnValue(directory);
-    const key = path.join(directory, 'operator-public.pem');
-    fs.writeFileSync(
-      key,
-      generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }),
-    );
     fs.mkdirSync(path.join(directory, 'actual'));
     fs.symlinkSync(path.join(directory, 'actual'), path.join(directory, 'data'));
-    expect(() => composeMicroNetLossLedger('synthetic', false, key)).toThrow(
+    expect(() => composeMicroNetLossLedger('synthetic', false)).toThrow(
       'MICRO_NET_LOSS_STORAGE_NOT_OWNED',
     );
   });

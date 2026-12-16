@@ -1,49 +1,60 @@
+export interface TelegramClientOptions {
+  /** TELEGRAM_BOT_TOKEN from .env. Empty disables sending. */
+  botToken: string;
+  /** TELEGRAM_CHAT_ID from .env. Empty disables sending. */
+  chatId: string;
+}
+
+/** Minimal Telegram Bot API client (sendMessage only). Credentials come from `secrets.ts`. */
 export class TelegramService {
   private static readonly MAX_MESSAGE_LENGTH = 3900;
   private static readonly REQUEST_TIMEOUT_MS = 5000;
   private static readonly MAX_ATTEMPTS = 3;
-  static getAlertBotToken(): string {
-    return this.ALERT_BOT_TOKEN;
+
+  constructor(private readonly options: TelegramClientOptions) {}
+
+  get botToken(): string {
+    return this.options.botToken;
   }
 
-  private static get ALERT_BOT_TOKEN(): string {
-    return process.env.TELEGRAM_BOT_TOKEN || '';
+  get isConfigured(): boolean {
+    return Boolean(this.options.botToken && this.options.chatId);
   }
 
-  private static get LOG_BOT_TOKEN(): string {
-    return process.env.TELEGRAM_LOG_BOT_TOKEN || '';
+  private get ALERT_BOT_TOKEN(): string {
+    return this.options.botToken;
   }
 
-  private static get CHAT_ID(): string {
-    return process.env.TELEGRAM_CHAT_ID || '';
+  private get CHAT_ID(): string {
+    return this.options.chatId;
   }
 
-  private static escapeHtml(text: string): string {
+  static escapeHtml(text: string): string {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  private static formatForTelegram(message: string): string {
-    return this.escapeHtml(message)
+  static formatForTelegram(message: string): string {
+    return TelegramService.escapeHtml(message)
       .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
       .replace(/`([^`\n]+)`/g, '<code>$1</code>');
   }
 
-  private static async send(token: string, message: string) {
+  private async send(token: string, message: string) {
     if (!token || !this.CHAT_ID) {
-      console.warn('⚠️ Telegram skipped: Missing TOKEN or CHAT_ID in .env');
+      console.warn('⚠️ Telegram skipped: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in .env');
       return;
     }
 
     const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
-    const formattedMessage = this.formatForTelegram(message);
-    const messageTooLong = formattedMessage.length > this.MAX_MESSAGE_LENGTH;
+    const formattedMessage = TelegramService.formatForTelegram(message);
+    const messageTooLong = formattedMessage.length > TelegramService.MAX_MESSAGE_LENGTH;
     const finalMessage = messageTooLong
-      ? `${message.slice(0, this.MAX_MESSAGE_LENGTH - 16)}\n[message truncated]`
+      ? `${message.slice(0, TelegramService.MAX_MESSAGE_LENGTH - 16)}\n[message truncated]`
       : formattedMessage;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.REQUEST_TIMEOUT_MS);
+    const timeoutId = setTimeout(() => controller.abort(), TelegramService.REQUEST_TIMEOUT_MS);
     try {
       const response = await fetch(url, {
         method: 'POST',
@@ -65,7 +76,7 @@ export class TelegramService {
           const fallbackController = new AbortController();
           const fallbackTimeoutId = setTimeout(
             () => fallbackController.abort(),
-            this.REQUEST_TIMEOUT_MS,
+            TelegramService.REQUEST_TIMEOUT_MS,
           );
           let fallback: Response;
           try {
@@ -94,21 +105,21 @@ export class TelegramService {
     }
   }
 
-  static async sendAlert(message: string) {
+  async sendAlert(message: string) {
     let lastError: unknown;
-    for (let attempt = 1; attempt <= this.MAX_ATTEMPTS; attempt++) {
+    for (let attempt = 1; attempt <= TelegramService.MAX_ATTEMPTS; attempt++) {
       try {
         await this.send(this.ALERT_BOT_TOKEN, message);
         return;
       } catch (error) {
         lastError = error;
-        if (attempt < this.MAX_ATTEMPTS) continue;
+        if (attempt < TelegramService.MAX_ATTEMPTS) continue;
       }
     }
     throw lastError;
   }
 
-  static async sendPlainTextToChat(chatId: string, message: string, token = this.ALERT_BOT_TOKEN) {
+  async sendPlainTextToChat(chatId: string, message: string, token = this.ALERT_BOT_TOKEN) {
     if (!token || !chatId) {
       console.warn('⚠️ Telegram plain text skipped: Missing TOKEN or chatId');
       return;
@@ -121,7 +132,7 @@ export class TelegramService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: chatId,
-          text: message.slice(0, this.MAX_MESSAGE_LENGTH),
+          text: message.slice(0, TelegramService.MAX_MESSAGE_LENGTH),
           parse_mode: 'HTML',
         }),
         signal: controller.signal,
@@ -132,10 +143,7 @@ export class TelegramService {
     }
   }
 
-  static async sendSystemLog(message: string) {
-    // Si no hay bot de logs definido, usa el de alertas por defecto (fallback)
-    const token = this.LOG_BOT_TOKEN || this.ALERT_BOT_TOKEN;
-    console.log(`[TelegramService] Sending System Log to token ending in ...${token.slice(-4)}`);
-    await this.send(token, `🛠️ *SYSTEM LOG* 🛠️\n\n${message}`);
+  async sendSystemLog(message: string) {
+    await this.send(this.ALERT_BOT_TOKEN, `🛠️ *SYSTEM LOG* 🛠️\n\n${message}`);
   }
 }

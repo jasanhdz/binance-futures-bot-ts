@@ -19,6 +19,7 @@ import {
 import { MicroBurstPullbackCandidate } from './MicroBurstPullbackCandidate';
 import { replayPairedExecutions, type EpisodeExecution } from './MicroBurstPairedExecutionReplay';
 import { summarizePairedReplay } from './MicroBurstPairedReplayReport';
+import { minimalChildEnv } from '../../config/secrets';
 import {
   buildVerifiedReplayFrame,
   type VerifiedReplayFrame,
@@ -554,7 +555,7 @@ function git(args: string[]): string {
     cwd: resolve(__dirname, '../../..'),
     encoding: 'utf8',
     timeout: 5000,
-    env: { PATH: process.env.PATH ?? '' },
+    env: minimalChildEnv(),
   }).trim();
 }
 

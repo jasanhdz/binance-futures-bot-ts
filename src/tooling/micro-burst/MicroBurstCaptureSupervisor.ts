@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { minimalChildEnv } from '../../config/secrets';
 import { createWriteStream } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { MICRO_PAIRED_REPLAY_EVIDENCE_CONTRACT_SHA256 } from './MicroBurstReplayEvidenceContract';
@@ -92,11 +93,20 @@ export async function runMicroBurstCapturePlan(planPath: string): Promise<Record
   const stdout = createWriteStream(stdoutPath, { flags: 'wx', mode: 0o600 });
   const stderr = createWriteStream(stderrPath, { flags: 'wx', mode: 0o600 });
   const env = sanitizedCollectorEnvironment(collectorRoot, monitorDirectory);
-  const child = spawn(process.execPath, [codePath, collectorRoot, String(plan.durationSeconds)], {
-    cwd: collectorRoot,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    [
+      codePath,
+      collectorRoot,
+      String(plan.durationSeconds),
+      join(resolve(monitorDirectory), 'public-rate-limit.sqlite3'),
+    ],
+    {
+      cwd: collectorRoot,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   child.stdout?.pipe(stdout);
   child.stderr?.pipe(stderr);
   const startedAtMs = Date.now();
@@ -263,22 +273,17 @@ export async function runMicroBurstCapturePlan(planPath: string): Promise<Record
 }
 
 export function sanitizedCollectorEnvironment(
-  collectorRoot: string,
-  monitorDirectory: string,
+  _collectorRoot: string,
+  _monitorDirectory: string,
 ): NodeJS.ProcessEnv {
-  return {
-    PATH: process.env.PATH ?? '/usr/bin:/bin',
+  // Allowlist only: never forwards parent secrets. The collector reads its frozen
+  // bot.yaml from collectorRoot and receives the rate-limit DB path as a CLI argument.
+  return minimalChildEnv({
     HOME: '/tmp',
     TMPDIR: '/tmp/opencode',
-    DOTENV_CONFIG_PATH: '/dev/null',
-    REGIME_CONFIG: join(resolve(collectorRoot), 'regime_config.live.yaml'),
-    BINANCE_SHARED_RATE_LIMIT_DB: join(resolve(monitorDirectory), 'public-rate-limit.sqlite3'),
     BINANCE_API_KEY: '',
     BINANCE_API_SECRET: '',
-    IS_TESTNET: '0',
-    PHANTOM_MICRO_BURST_PROSPECTIVE_VALIDATION: 'false',
-    PHANTOM_MICRO_BURST_MARKET_ARCHIVE: 'false',
-  };
+  });
 }
 
 function rateLimitArtifacts(monitorDirectory: string): Array<{
