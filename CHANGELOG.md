@@ -131,3 +131,6 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   (`risk.max_consecutive_losses`) en los detalles de la denegación. El ledger no guarda
   el motivo, solo el flag `halted`: los ledgers existentes siguen valiendo. Actualiza
   alertas o búsquedas en logs que usen el nombre antiguo.
+- Nuevo [docs/history/evidence/live-and-shadow-results-2026.md](docs/history/evidence/live-and-shadow-results-2026.md)
+  con las cifras verificadas (14 operaciones reales, auditoría de 310 salidas, era Aegis),
+  enlazado desde "Evidencia y estado" de la estrategia.

@@ -152,13 +152,14 @@ Resumen honesto de lo que se sabe hasta diciembre de 2026:
 | Evidencia | Resultado |
 | --------- | --------- |
 | 61 operaciones shadow (ETH) re-simuladas con la salida inteligente v0.7.0 | Profit factor **≈ 0,84 bruto**; win rate 32,7 %; **62 % de las salidas fueron `EARLY_FAILURE`** ([informe](../history/experiments/micro-burst-intelligent-exit-audit.md)). |
-| 310 salidas shadow | Media **≈ −14,2 bps netos** por operación. |
-| 14 operaciones reales verificadas | **13 con pérdida**, total **−19,39 USDT**. |
+| 310 salidas shadow (2026-08-28 → 09-04, coste 14 bps) | Media **−14,2 bps netos** por operación, IC 95 % [−15,4, −12,9]. |
+| 14 operaciones reales verificadas (2026-09-07 → 10-02) | **13 con pérdida, 1 ganadora**, total **−19,39 USDT**; en varias las comisiones superaron al PnL bruto. |
+| Era Aegis (antes de micro-burst) | 146 operaciones 6–11 may: +45,27 USD (PF 1,27); 718 episodios 7 may–15 ago: ≈ −425 USD netos. |
 | Costes | Comisiones ≈ **10 bps ida y vuelta** sobre el nocional ([revisión de pérdidas](../history/micro-burst-loss-review-2026-09-29.md)), frente a movimientos útiles típicos de **0–5 bps** en el horizonte de la estrategia. |
 
-Las cifras de 310 salidas y de las 14 operaciones reales proceden del análisis del
-propietario sobre los journals de shadow y el ledger; no hay un documento versionado que
-las reproduzca. Otros informes en `docs/history/` muestran resultados mejores en
+El detalle (operación por operación, fuentes y desglose por motivo de salida) está en
+[live-and-shadow-results-2026](../history/evidence/live-and-shadow-results-2026.md).
+Otros informes en `docs/history/` muestran resultados mejores en
 simulaciones sobre trayectorias reconstruidas (p. ej. PF 2,07 en
 [expected-continuation](../history/experiments/micro-burst-expected-continuation-exit-report.md)),
 pero no incluyen costes reales ni ejecución y no son comparables.

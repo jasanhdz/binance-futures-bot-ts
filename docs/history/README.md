@@ -29,6 +29,6 @@ La documentación vigente empieza en [../README.md](../README.md).
 | [strategies/micro-burst/](strategies/micro-burst/) | Informes de hitos M0–M3 (hardening, plano de datos, soak, archivo durable, continuidad de aggTrades) y la antigua referencia de la estrategia. |
 | [operations/micro-burst/](operations/micro-burst/) | Herramientas de auditoría y migración histórica externa (scripts ya borrados). |
 | [research/](research/) | Black box de decisiones V2 (modelo y almacenamiento) y la evidencia de replay `micro-observer-v7/` (JSON originales). |
-| [evidence/](evidence/) | Evidencia pequeña conservada (forense de huecos de aggTrade M3.2.6.5). |
+| [evidence/](evidence/) | Evidencia conservada: [resultados live y shadow de 2026](evidence/live-and-shadow-results-2026.md) (cifras verificadas) y forense de huecos de aggTrade M3.2.6.5. |
 | `micro-*.md`, `MICRO_MOMENTUM_RUNTIME_FIXES.md` | Informes sueltos de micro-burst: revisión de pérdidas (29-09-2026), latencia de entrada, observabilidad de inputs, forense offline, experimento de patrones, captura shadow, preparación del colector, replay pareado, reconciliaciones históricas, pullback-continuation v1. |
 | [AEGIS_TS_INTEGRATION_PLAN.md](AEGIS_TS_INTEGRATION_PLAN.md), [CODEX_PHASE1_MIGRATION_HANDOFF.es.md](CODEX_PHASE1_MIGRATION_HANDOFF.es.md) | Plan de integración de Aegis (estrategia eliminada) y traspaso de la fase 1 del runtime V2. |
