@@ -52,6 +52,7 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/notifications/` | Telegram. |
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
+| `src/ops/` | Operator CLIs for the testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`). |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |
 | `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow), `bot.testnet-live.yaml` (testnet, live: validation kit). |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
@@ -69,9 +70,10 @@ npm run lint:fix && npm run format # auto-fixes
 npm run research:<name> -- --help  # research tooling (see research/README.md)
 ```
 
-Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset` or
-`research:audit:account` / `research:record:*` unless explicitly asked (they open network
-connections or touch persisted state).
+Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
+`ops:testnet:force-entry` or `research:audit:account` / `research:record:*` unless
+explicitly asked (they open network connections or touch persisted state). Their `--help`
+is offline; `ops:testnet:report` only reads logs.
 
 ## Conventions
 

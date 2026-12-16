@@ -158,7 +158,15 @@ servidor, -1021), `RequestQueue.ts` (carril prioritario para órdenes),
 `rate-limit.ts` + `shared-binance-rate-limit.js` (presupuesto de peso compartido entre
 procesos), `MetadataCache.ts`, `format.ts` (cantidades/precios como decimales exactos),
 `UserDataStream.ts`, `AccountState.ts`, `ReadOnlyAuditedExchange.ts` (vista de solo
-lectura para la estrategia).
+lectura para la estrategia), `TestnetFaultInjection.ts` (decoradores de `testnet_faults`:
+puerto `Exchange`, fábricas de WebSocket y reloj local; solo los conecta
+`ApplicationInfrastructure` en testnet, ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
+
+### `ops/`
+CLIs de operador del kit de validación en testnet: `TestnetForceEntry*.ts`
+(`npm run ops:testnet:force-entry`: una entrada sintética por `MicroEntryExecutor.open`
+sobre el runtime compuesto normal) y `TestnetSessionReport*.ts`
+(`npm run ops:testnet:report`: PASS/FAIL/NOT-SEEN a partir de los logs JSON).
 
 ### `persistence/`
 `FsStateStore.ts` (estado por símbolo en JSON), `SymbolStateRegistry.ts`,
@@ -315,5 +323,10 @@ pérdida diaria. Igualmente se aceptan al leer los ids retirados `AEGIS_TURBO` y
 | Reinicio con posición abierta | Al arrancar: journals se reconcilian (cierre → entrada → stop) antes de leer el exchange; las posiciones se reasocian a su estado; las desconocidas se adoptan como externas con brackets de `protection:`. |
 | Ledger no disponible / sin clave API | Entradas live rechazadas (`MICRO_NET_LOSS_LEDGER_UNAVAILABLE`). |
 | PnL de un cierre no verificable | Cuarentena del símbolo (`PREVIOUS_CLOSE_PNL_UNVERIFIED`) hasta que el ledger acepte la evidencia. |
+
+Estos caminos se validan en testnet provocándolos a demanda con `testnet_faults` y
+comprobando los eventos del log (`entry_filled`, `initial_stop_confirmed`,
+`order_params_formatted`, `user_data_event_received`, `user_data_keepalive_ok`,
+`startup_open_positions`, ...): ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md).
 
 Ver también [RUNBOOK.md](RUNBOOK.md) (operación) y [decisions/](decisions/) (por qué).
