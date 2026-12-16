@@ -17,6 +17,8 @@ import {
 } from '../../src/strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstShadowEvaluationResult } from '../../src/strategies/micro-burst/application/MicroBurstShadowEvaluationTypes';
 import { DEFAULT_COST_SCENARIOS } from '../../src/strategies/micro-burst/telemetry/MicroBurstOutcomeTypes';
+import { TEST_PROBE } from '../../src/testing/strategyIds';
+import type { StrategyId } from '../../src/strategies/StrategyIdentity';
 
 const provenance = {
   strategyVersion: 'golden',
@@ -563,7 +565,7 @@ describe('Micro Burst full golden parity', () => {
       stop: 90,
       observations: [],
     });
-    const intent = (strategyId: 'MICRO_BURST' | 'TEST_PROBE', symbol: string, id: string) => ({
+    const intent = (strategyId: StrategyId, symbol: string, id: string) => ({
       strategyId,
       strategyVersion: 'golden',
       symbol,
@@ -585,7 +587,7 @@ describe('Micro Burst full golden parity', () => {
     expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'cross-symbol'), quote).status).toBe(
       'OPENED',
     );
-    expect(engine.open(intent('TEST_PROBE', 'ETHUSDT', 'cross-strategy'), quote).status).toBe(
+    expect(engine.open(intent(TEST_PROBE, 'ETHUSDT', 'cross-strategy'), quote).status).toBe(
       'OPENED',
     );
   });

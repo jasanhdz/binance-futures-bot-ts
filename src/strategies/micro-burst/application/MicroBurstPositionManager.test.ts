@@ -9,6 +9,7 @@ import { createMicroBurstIdentity } from '../domain/MicroBurstIdentity';
 import { type MicroBurstExitContext } from '../domain/MicroBurstTypes';
 import { MicroBurstExitObservation } from './MicroBurstExitObservation';
 import { createMicroBurstTradePolicy } from '../domain/MicroBurstTradePolicy';
+import { TEST_PROBE } from '../../../testing/strategyIds';
 
 function botState(overrides: Partial<BotState> = {}): BotState {
   // Legacy exit behavior is available only with persisted historical provenance.
@@ -161,7 +162,7 @@ describe('MicroBurstPositionManager correctness boundary', () => {
     await expect(
       manager.manage(
         {
-          strategyId: 'TEST_PROBE',
+          strategyId: TEST_PROBE,
           strategyVersion: '1',
           freezeState: 'DRAFT',
           codeCommitSha: 'abc',

@@ -13,10 +13,11 @@ import type {
   ShadowManagementObservation,
   ShadowStrategyPolicy,
 } from './ShadowTradingTypes';
+import { TEST_PROBE } from '../../testing/strategyIds';
 
 const BASE = 1_800_000_000_000;
 const roots: string[] = [];
-const owners = ['MICRO_BURST', 'TEST_PROBE'] as const;
+const owners = ['MICRO_BURST', TEST_PROBE] as const;
 
 type ManagerContext = {
   readonly tradeId: string;
@@ -103,7 +104,7 @@ describe('multi-strategy paper journal recovery', () => {
       'm'.repeat(40),
     );
     const probeIdentity = createUnfrozenStrategyIdentity(
-      'TEST_PROBE',
+      TEST_PROBE,
       'deterministic-paper-fixture-v1',
       'p'.repeat(40),
     );
@@ -124,7 +125,7 @@ describe('multi-strategy paper journal recovery', () => {
       });
     }
     expect(managerRouter.has('MICRO_BURST')).toBe(true);
-    expect(managerRouter.has('TEST_PROBE')).toBe(true);
+    expect(managerRouter.has(TEST_PROBE)).toBe(true);
 
     const journalBeforeRestart = new FileShadowTradeJournal(tradeDir, eventDir);
     const paperBeforeRestart = new ShadowTradingEngine(journalBeforeRestart, policies());
@@ -145,7 +146,7 @@ describe('multi-strategy paper journal recovery', () => {
 
     const releaseProbe = entryLocks.tryAcquire('BTCUSDT');
     expect(releaseProbe).not.toBeNull();
-    const probeOpen = paperBeforeRestart.open(intent('TEST_PROBE', 'BTCUSDT'), {
+    const probeOpen = paperBeforeRestart.open(intent(TEST_PROBE, 'BTCUSDT'), {
       bestBid: 100,
       bestAsk: 100.1,
       observedAtMs: BASE,
@@ -159,7 +160,7 @@ describe('multi-strategy paper journal recovery', () => {
     expect(initialPositions.map(({ strategyId, symbol }) => [strategyId, symbol]).sort()).toEqual(
       [
         ['MICRO_BURST', 'ETHUSDT'],
-        ['TEST_PROBE', 'BTCUSDT'],
+        [TEST_PROBE, 'BTCUSDT'],
       ].sort(),
     );
     expect(
@@ -196,7 +197,7 @@ describe('multi-strategy paper journal recovery', () => {
         .getOpenPositions()
         .map((position) => position.strategyId)
         .sort(),
-    ).toEqual(['MICRO_BURST', 'TEST_PROBE']);
+    ).toEqual(['MICRO_BURST', TEST_PROBE]);
     expect(
       paperAfterRestart.manage(
         { strategyId: 'MICRO_BURST', symbol: 'BTCUSDT' },

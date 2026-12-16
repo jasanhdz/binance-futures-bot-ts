@@ -121,7 +121,7 @@ describe('StrategyTelemetryBus', () => {
     await expect(
       telemetry.publish({
         eventType: 'OUTCOME',
-        strategyId: 'TEST_PROBE',
+        strategyId: 'MICRO_BURST',
         symbol: 'ETHUSDT',
         occurredAtMs: 1,
         status: 'LOSS',

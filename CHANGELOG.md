@@ -52,6 +52,8 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   `npm run config:check`, banner de arranque con commit y hash
   ([ADR 0002](docs/decisions/0002-secrets-in-env-decisions-in-yaml.md)).
 - Sin singleton global ni recarga en caliente; `--config`, `BOT_CONFIG`, `--env-file`.
+- `config/bot.mainnet.yaml` usa `risk.daily_loss_stop_pct: 0.03` (3 %). El mensaje del
+  commit 4b27167 decía "5 %": es incorrecto, el valor es 3 %.
 - Eliminados los bloqueos de aprobación (commit/hash aprobados, firmas Ed25519); el halt
   se resetea con `risk:reset` o `/reset_risk`
   ([ADR 0004](docs/decisions/0004-remove-approval-locks.md)).

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMicroBurstIdentity } from './MicroBurstIdentity';
 import { MicroBurstStrategy } from './MicroBurstStrategy';
 import { makeMicroBurstContext } from './MicroBurst.test-support';
+import { TEST_PROBE } from '../../../testing/strategyIds';
 
 describe('MicroBurstStrategy', () => {
   it('creates only with MICRO_BURST identity and remains OFF-capable', () => {
@@ -12,7 +13,7 @@ describe('MicroBurstStrategy', () => {
 
   it('throws on identity mismatch', () => {
     const identity = {
-      strategyId: 'TEST_PROBE' as const,
+      strategyId: TEST_PROBE,
       strategyVersion: '1',
       freezeState: 'DRAFT' as const,
       codeCommitSha: 'abc',

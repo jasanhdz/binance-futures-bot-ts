@@ -117,6 +117,7 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
   (`logs/aegis/turbo_trades_*.jsonl`).
 - Si PnL / balance de inicio ≤ −`daily_loss_stop_pct`, se deniegan entradas. **No es un
   latch:** se reinicia con el nuevo día UTC.
+- Valor: `0.03` (3 %) en `config/bot.yaml` **y** en `config/bot.mainnet.yaml`.
 
 ## Bloqueo de símbolo tras fallo del stop
 

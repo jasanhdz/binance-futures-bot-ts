@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { StrategyRiskLedger } from './StrategyRiskLedger';
+import { TEST_PROBE } from '../testing/strategyIds';
 
 describe('StrategyRiskLedger', () => {
   it('isolates opens and losses by strategy', () => {
     const ledger = new StrategyRiskLedger();
     const now = Date.UTC(2026, 7, 26, 12);
 
-    ledger.recordOpen('TEST_PROBE', now);
-    ledger.recordClose('TEST_PROBE', 'TEST-PROBE-1', -1, now + 1);
+    ledger.recordOpen(TEST_PROBE, now);
+    ledger.recordClose(TEST_PROBE, 'TEST-PROBE-1', -1, now + 1);
 
-    expect(ledger.snapshot('TEST_PROBE', now + 2)).toMatchObject({
+    expect(ledger.snapshot(TEST_PROBE, now + 2)).toMatchObject({
       tradesToday: 1,
       consecutiveLosses: 1,
     });
@@ -32,7 +33,7 @@ describe('StrategyRiskLedger', () => {
       now,
     );
 
-    expect(ledger.snapshot('TEST_PROBE', now)).toMatchObject({
+    expect(ledger.snapshot(TEST_PROBE, now)).toMatchObject({
       tradesToday: 0,
       consecutiveLosses: 0,
     });
@@ -56,14 +57,14 @@ describe('StrategyRiskLedger', () => {
   it('restores daily opens without treating closed outcomes as opens', () => {
     const now = Date.UTC(2026, 7, 26, 12);
     const ledger = new StrategyRiskLedger();
-    ledger.recordOpen('TEST_PROBE', now);
+    ledger.recordOpen(TEST_PROBE, now);
     const persisted = ledger.dailyState(now);
 
     const restarted = new StrategyRiskLedger();
     restarted.restoreClosedOutcomes([], now);
     restarted.restoreDailyState(persisted, now);
 
-    expect(restarted.snapshot('TEST_PROBE', now).tradesToday).toBe(1);
+    expect(restarted.snapshot(TEST_PROBE, now).tradesToday).toBe(1);
     expect(restarted.snapshot('MICRO_BURST', now).tradesToday).toBe(0);
   });
 
@@ -71,10 +72,10 @@ describe('StrategyRiskLedger', () => {
     const now = Date.UTC(2026, 7, 26, 12);
     const ledger = new StrategyRiskLedger();
     ledger.restoreDailyState(
-      { dayKey: Math.floor((now - 86400000) / 86400000), strategyTradesToday: { TEST_PROBE: 3 } },
+      { dayKey: Math.floor((now - 86400000) / 86400000), strategyTradesToday: { [TEST_PROBE]: 3 } },
       now,
     );
 
-    expect(ledger.snapshot('TEST_PROBE', now).tradesToday).toBe(0);
+    expect(ledger.snapshot(TEST_PROBE, now).tradesToday).toBe(0);
   });
 });

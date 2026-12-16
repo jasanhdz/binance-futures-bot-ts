@@ -125,7 +125,7 @@ Detalle y ejemplo numérico en [RISK_POLICY.md](RISK_POLICY.md).
 | `risk.max_leverage` | entero 1–125 | `5` | Techo de apalancamiento; se usa el mínimo entero que cabe. | |
 | `risk.max_open_positions` | entero > 0 | `1` | Posiciones abiertas a la vez en todos los símbolos (cuentan las entradas en vuelo). | |
 | `risk.max_consecutive_losses` | entero > 0 | `3` | Pérdidas netas consecutivas en el mismo día UTC que latchean el halt. | |
-| `risk.daily_loss_stop_pct` | número en (0, 1] | `0.03` | Bloquea entradas si el PnL del día ≤ −pct del balance de inicio del día. | |
+| `risk.daily_loss_stop_pct` | número en (0, 1] | `0.03` | Bloquea entradas si el PnL del día ≤ −pct del balance de inicio del día. | `0.03` (igual) |
 | `risk.max_trades_per_day` | entero > 0 | `20` | Entradas por día UTC. | |
 | `risk.min_cooldown_ms` | entero ≥ 0 | `900000` | Tiempo mínimo desde la última salida hasta la siguiente entrada (15 min). | |
 | `risk.max_liquidity_stress` | número 0–1 | `0.7` | Bloquea entradas si el estrés de liquidez del símbolo lo supera. | |

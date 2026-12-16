@@ -2,7 +2,7 @@
  * Secrets and process-environment access.
  *
  * This is the ONLY module in `src/` that reads `process.env` (the other exception
- * is test-run detection via NODE_ENV in infra/adapters/shared-binance-rate-limit.js).
+ * is test-run detection via NODE_ENV in src/exchange/shared-binance-rate-limit.js).
  * `.env` holds credentials and identities only; every trading or operational
  * decision lives in the YAML config (see `schema.ts`).
  *

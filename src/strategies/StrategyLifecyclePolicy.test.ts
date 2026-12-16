@@ -18,8 +18,5 @@ describe('StrategyLifecyclePolicy', () => {
   it('keeps owned strategies on their explicit lifecycle identities', () => {
     expect(strategyLifecyclePolicy('MICRO_BURST').strategyId).toBe('MICRO_BURST');
     expect(strategyLifecyclePolicy('MICRO_BURST').useLegacyProfitGuardian).toBe(false);
-    expect(() => strategyLifecyclePolicy('TEST_PROBE')).toThrow(
-      'TEST_ONLY_STRATEGY_HAS_NO_RUNTIME_LIFECYCLE_POLICY',
-    );
   });
 });

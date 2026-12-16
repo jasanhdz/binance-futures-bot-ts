@@ -23,7 +23,7 @@ describe('JsonlDecisionEvidenceSink', () => {
         strategyTimestampMs: 1,
         recordedAtMs: 2,
         strategy: {
-          strategyId: 'TEST_PROBE',
+          strategyId: 'MICRO_BURST',
           strategyVersion: '1',
           freezeState: 'DRAFT',
           codeCommitSha: 'sha',

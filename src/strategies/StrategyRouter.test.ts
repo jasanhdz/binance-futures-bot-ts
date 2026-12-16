@@ -3,6 +3,7 @@ import type { StrategyDecisionObservationHook } from '../observability/StrategyD
 import type { MarketSnapshotV1 } from '../market-data/MarketSnapshotProvider';
 import { StrategyRouter } from './StrategyRouter';
 import { createUnfrozenStrategyIdentity } from './StrategyIdentity';
+import { TEST_PROBE } from '../testing/strategyIds';
 
 const identity = createUnfrozenStrategyIdentity('MICRO_BURST', 'legacy-unfrozen', 'test-sha');
 
@@ -158,7 +159,7 @@ describe('StrategyRouter', () => {
           warmup: [],
           entryState: { kind: 'STATELESS', schemaVersion: 1, recovery: 'REBUILD_FROM_CONTEXT' },
           positionLifecycle: {
-            managerStrategyId: 'TEST_PROBE',
+            managerStrategyId: TEST_PROBE,
             stateSchemaVersion: 1,
             recovery: 'RESTORE_BY_PERSISTED_STRATEGY_IDENTITY',
           },

@@ -28,7 +28,7 @@ describe('EntryGateDiagnostics', () => {
   it('bounds reason cardinality without losing counts', () => {
     let now = 0;
     const logger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
-    const diagnostics = new EntryGateDiagnostics(logger, 'TEST_PROBE', () => now);
+    const diagnostics = new EntryGateDiagnostics(logger, 'MICRO_BURST', () => now);
     for (let i = 0; i < 1_000; i++) diagnostics.record('preflight', String(i));
     now = 60_000;
     diagnostics.heartbeat();

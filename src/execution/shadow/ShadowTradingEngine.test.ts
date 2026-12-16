@@ -8,6 +8,8 @@ import {
   type ShadowTradeEvent,
 } from './ShadowTradingTypes';
 import { shadowPositionKey } from './ShadowPositionKey';
+import { TEST_PROBE } from '../../testing/strategyIds';
+import type { StrategyId } from '../../strategies/StrategyIdentity';
 
 class MemoryJournal implements ShadowJournal {
   positions: ShadowPosition[] = [];
@@ -50,7 +52,7 @@ class FailingJournal extends MemoryJournal {
 
 const provenance = { strategyVersion: 'test', codeCommitSha: 'test' };
 const quote = { bestBid: 99, bestAsk: 101, observedAtMs: 1000, status: 'HEALTHY' as const };
-function intent(strategyId: 'TEST_PROBE' | 'MICRO_BURST', symbol: string, side: 'LONG' | 'SHORT') {
+function intent(strategyId: StrategyId, symbol: string, side: 'LONG' | 'SHORT') {
   return {
     strategyId,
     strategyVersion: 'test',
@@ -78,32 +80,32 @@ describe('ShadowTradingEngine', () => {
   it('locks only strategyId plus symbol and permits cross-strategy coexistence', () => {
     const journal = new MemoryJournal();
     const policies = new Map([
-      ['TEST_PROBE', holdPolicy('TEST_PROBE')],
+      [TEST_PROBE, holdPolicy(TEST_PROBE)],
       ['MICRO_BURST', holdPolicy('MICRO_BURST')],
     ] as const);
     const engine = new ShadowTradingEngine(journal, policies);
-    expect(engine.open(intent('TEST_PROBE', 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
-    expect(engine.open(intent('TEST_PROBE', 'BTCUSDT', 'SHORT'), quote).status).toBe('SUPPRESSED');
+    expect(engine.open(intent(TEST_PROBE, 'BTCUSDT', 'LONG'), quote).status).toBe('OPENED');
+    expect(engine.open(intent(TEST_PROBE, 'BTCUSDT', 'SHORT'), quote).status).toBe('SUPPRESSED');
     expect(engine.open(intent('MICRO_BURST', 'BTCUSDT', 'SHORT'), quote).status).toBe('OPENED');
-    expect(engine.open(intent('TEST_PROBE', 'ETHUSDT', 'LONG'), quote).status).toBe('OPENED');
+    expect(engine.open(intent(TEST_PROBE, 'ETHUSDT', 'LONG'), quote).status).toBe('OPENED');
     expect(engine.getOpenPositions()).toHaveLength(3);
   });
 
   it('restores independent positions and isolates ambiguity by key', () => {
     const journal = new MemoryJournal();
     const policies = new Map([
-      ['TEST_PROBE', holdPolicy('TEST_PROBE')],
+      [TEST_PROBE, holdPolicy(TEST_PROBE)],
       ['MICRO_BURST', holdPolicy('MICRO_BURST')],
     ] as const);
     const first = new ShadowTradingEngine(journal, policies);
-    for (const id of ['TEST_PROBE', 'MICRO_BURST'] as const)
+    for (const id of [TEST_PROBE, 'MICRO_BURST'] as const)
       first.open(intent(id, 'BTCUSDT', 'LONG'), quote);
     expect(new ShadowTradingEngine(journal, policies).getOpenPositions()).toHaveLength(2);
     const duplicate = { ...journal.positions[0], tradeId: 'duplicate' };
     journal.positions.push(duplicate);
     const recovered = new ShadowTradingEngine(journal, policies);
     expect(recovered.getOpenPositions()).toHaveLength(1);
-    expect(recovered.open(intent('TEST_PROBE', 'BTCUSDT', 'LONG'), quote).status).toBe(
+    expect(recovered.open(intent(TEST_PROBE, 'BTCUSDT', 'LONG'), quote).status).toBe(
       'RECOVERY_BLOCKED',
     );
     expect(recovered.open(intent('MICRO_BURST', 'BTCUSDT', 'LONG'), quote).status).toBe(
