@@ -36,7 +36,9 @@ Options:
   --stop-bps <n>       stop distance from the top of book in bps (default guard range ${forcedStopBounds(defaultMicroBurstConfig()).min}-${forcedStopBounds(defaultMicroBurstConfig()).max})
   --target-bps <n>     target distance in bps; raised to the guard minimum if lower
                        (e.g. ${forcedMinTargetBps(30, defaultMicroBurstConfig())} for --stop-bps 30). Only used by the exit policy, no TP order.
-  --hold-ms <n>        close after this long if still open (default 60000)
+  --hold-ms <n>        close after this long if still open (default 60000).
+                       Ctrl+C during the hold leaves the position open WITH its stop
+                       and shuts down (restart-recovery session).
   --ready-timeout-ms <n>  wait this long for fresh market inputs (default 120000)
   --help               show this help (offline)
 
@@ -89,7 +91,7 @@ export function assertForceEntryAllowed(config: BotConfig, symbol: string): void
     throw new Error(`REFUSED: ${symbol} is disabled in strategies.micro_burst.symbol_overrides`);
 }
 
-const SUCCESS = new Set(['CLOSED_AFTER_HOLD', 'CLOSED_BEFORE_HOLD']);
+const SUCCESS = new Set(['CLOSED_AFTER_HOLD', 'CLOSED_BEFORE_HOLD', 'LEFT_OPEN']);
 
 async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {

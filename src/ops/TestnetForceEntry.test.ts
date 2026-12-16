@@ -207,6 +207,29 @@ describe('runForcedEntry', () => {
     expect(h.runtime.closeCoordinator.closeManaged).not.toHaveBeenCalled();
   });
 
+  it('leaves the protected position open when the operator interrupts the hold', async () => {
+    const h = harness();
+    let stop = false;
+    const sleep = h.clock.sleep;
+    const clock = {
+      ...h.clock,
+      sleep: vi.fn(async (ms: number) => {
+        await sleep(ms);
+        if (h.clock.now() - NOW > 10_000) stop = true;
+      }),
+      aborted: () => stop,
+    };
+    const outcome = await runForcedEntry(
+      h.runtime,
+      { symbol: 'BTCUSDT', side: 'LONG', stopBps: 30, holdMs: 600_000 },
+      config,
+      clock,
+    );
+    expect(outcome).toMatchObject({ status: 'LEFT_OPEN', tradeId: 'trade-1' });
+    expect(h.store.get().mode).toBe('LONG_RIDE');
+    expect(h.runtime.closeCoordinator.closeManaged).not.toHaveBeenCalled();
+  });
+
   it('reports a refused entry without closing anything', async () => {
     const h = harness({ open: async () => false });
     const outcome = await runForcedEntry(

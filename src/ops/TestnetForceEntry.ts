@@ -153,6 +153,7 @@ export type ForcedEntryStatus =
   | 'CLOSED_BEFORE_HOLD'
   | 'CLOSED_AFTER_HOLD'
   | 'CLOSE_PENDING'
+  | 'LEFT_OPEN'
   | 'ABORTED';
 
 export interface ForcedEntryOutcome {
@@ -334,6 +335,18 @@ export async function runForcedEntry(
     return {
       status: 'CLOSED_BEFORE_HOLD',
       detail: 'closed by the stop or the exit policy before the hold time',
+      geometry,
+      tradeId,
+    };
+  }
+  if (clock.aborted?.()) {
+    // Operator stop during the hold (restart-recovery session): keep the protected
+    // position open on the exchange for the next process to recover.
+    logger.warn('testnet_force_entry_left_open', { symbol, tradeId });
+    return {
+      status: 'LEFT_OPEN',
+      detail:
+        'interrupted during the hold: the position stays open with its stop for the next start',
       geometry,
       tradeId,
     };
