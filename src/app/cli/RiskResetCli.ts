@@ -7,6 +7,7 @@
  *   --db <path>       Explicit ledger file (otherwise derived from the API key in .env,
  *                     or the single ledger file found for the environment).
  *   --actor <name>    Who performs the reset (default: OS user). Recorded in the ledger.
+ *   --env-file <path> Secrets file (default .env).
  *
  * Safe to run while the bot is running: the ledger is SQLite (WAL) and the bot reads
  * the halt state from disk on every entry decision.
@@ -126,7 +127,8 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   try {
     const { config } = loadConfig({ path: resolveConfigPath(argv) });
-    const secrets = loadSecrets();
+    const envFile = readFlag(argv, '--env-file');
+    const secrets = loadSecrets(envFile ? { envFile } : {});
     const databasePath = locateLedger({
       explicitPath: readFlag(argv, '--db'),
       apiKey: credentialsFor(secrets, config.bot.environment).apiKey,
