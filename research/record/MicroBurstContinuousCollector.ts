@@ -207,8 +207,6 @@ export function buildEffectiveCaptureConfiguration(
     enabled: true,
     rootDir: output,
     bookCheckpointIntervalMs: 1000,
-    rawTradeArchive: true,
-    rawDepthArchive: true,
     maxActiveSegmentRecords: MAX_ACTIVE_SEGMENT_RECORDS,
     maxActiveSegmentBytes: MAX_ACTIVE_SEGMENT_BYTES,
     maxActiveSegmentDurationMs: MAX_ACTIVE_SEGMENT_DURATION_MS,

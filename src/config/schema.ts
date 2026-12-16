@@ -100,8 +100,6 @@ export const MicroBurstSymbolOverrideSchema = z
     /** Set false to keep a universe symbol supervised but not traded by micro-burst. */
     enabled: z.boolean().default(true),
     btc_conflict_threshold_bps: z.number().positive().optional(),
-    book_depth_levels: positiveInt().optional(),
-    book_depth_speed: z.enum(['100ms', '250ms', '500ms']).optional(),
   })
   .strict();
 
@@ -151,8 +149,6 @@ export const MicroBurstProspectiveValidationSchema = z
   .object({
     enabled: z.boolean().default(false),
     cohort_id: z.string().min(1).optional(),
-    horizons_ms: z.array(positiveInt()).default([15_000, 30_000, 60_000, 120_000, 300_000]),
-    conservative_entry_slippage_bps: z.number().min(0).default(5),
   })
   .strict();
 
@@ -161,10 +157,7 @@ export const MicroBurstMarketArchiveSchema = z
     enabled: z.boolean().default(false),
     root_dir: z.string().min(1).default('data/micro-burst/market-data'),
     sqlite_path: z.string().min(1).default('data/micro-burst/micro_burst_research.sqlite'),
-    trade_retention_ms: positiveInt().default(600_000),
     book_checkpoint_interval_ms: positiveInt().default(60_000),
-    raw_trade_archive: z.boolean().default(true),
-    raw_depth_archive: z.boolean().default(true),
     compression: z.literal('gzip').default('gzip'),
     max_active_segment_records: positiveInt().optional(),
     max_active_segment_bytes: positiveInt().optional(),

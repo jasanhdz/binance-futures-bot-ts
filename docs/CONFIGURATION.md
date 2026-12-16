@@ -144,8 +144,6 @@ configurables**: están en `defaultMicroBurstConfig()` (`MicroBurstTypes.ts`).
 | `symbol_overrides` | mapa símbolo → objeto | `{}` | Ajustes por símbolo; cada símbolo debe estar en `universe.symbols`. | |
 | `symbol_overrides.<SYM>.enabled` | booleano | `true` | `false`: el símbolo se supervisa pero micro-burst no lo evalúa ni opera. | |
 | `symbol_overrides.<SYM>.btc_conflict_threshold_bps` | número > 0, opcional | (30) | Umbral de conflicto con BTC para ese símbolo. | |
-| `symbol_overrides.<SYM>.book_depth_levels` | entero > 0, opcional | — | Se valida pero **actualmente no tiene efecto**. | |
-| `symbol_overrides.<SYM>.book_depth_speed` | `100ms` \| `250ms` \| `500ms`, opcional | — | Se valida pero **actualmente no tiene efecto**. | |
 
 `strategies.micro_burst.exit_policy` — todas opcionales (número ≥ 0); si se omiten se usa
 el default de `defaultMicroBurstConfig()`, que se muestra entre paréntesis. Ninguno de los
@@ -188,8 +186,6 @@ investigación):
 | ----- | ---- | ------- | ----------- | ------- |
 | `enabled` | booleano | `false` | Publica eventos de entrada/salida reales a `logs/micro-burst/prospective-exits.jsonl`. | |
 | `cohort_id` | string, opcional | — | Id de cohorte; sin él: `MB-COHORT-<commit12>-<hash12>`. | |
-| `horizons_ms` | lista de enteros > 0 | `[15000, 30000, 60000, 120000, 300000]` | Se valida pero **actualmente no tiene efecto**. | |
-| `conservative_entry_slippage_bps` | número ≥ 0 | `5` | Se valida pero **actualmente no tiene efecto**. | |
 
 `strategies.micro_burst.market_archive` (archivo de datos de mercado para investigación;
 rutas relativas al directorio de trabajo):
@@ -199,10 +195,7 @@ rutas relativas al directorio de trabajo):
 | `enabled` | booleano | `false` | Archiva depth/aggTrades en disco + SQLite. | |
 | `root_dir` | string | `data/micro-burst/market-data` | Directorio de segmentos `.ndjson.gz`. | |
 | `sqlite_path` | string | `data/micro-burst/micro_burst_research.sqlite` | Índice SQLite. | |
-| `trade_retention_ms` | entero > 0 | `600000` | Se valida pero **actualmente no tiene efecto**. | |
 | `book_checkpoint_interval_ms` | entero > 0 | `60000` | Intervalo de checkpoints del libro (mínimo efectivo 1000). | |
-| `raw_trade_archive` | booleano | `true` | Se valida pero **actualmente no tiene efecto**. | |
-| `raw_depth_archive` | booleano | `true` | Se valida pero **actualmente no tiene efecto**. | |
 | `compression` | `gzip` | `gzip` | Único valor admitido. | |
 | `max_active_segment_records` | entero > 0, opcional | — | Rotación de segmento por registros. | |
 | `max_active_segment_bytes` | entero > 0, opcional | — | Rotación por bytes. | |

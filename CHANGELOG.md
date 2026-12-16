@@ -98,3 +98,11 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
 - `AGENTS.md` reescrito y `CLAUDE.md`.
 - Eliminados módulos solo usados por tests (`DepthStreamGapDetector`,
   `MarketDataClocks`, `MicroBurstContextualProposal`, `MicroBurstLossBudgetSizing`).
+
+### Fase 6 — Pulido final
+
+- Eliminadas claves de configuración que se validaban pero no se leían:
+  `strategies.micro_burst.symbol_overrides.<SYM>.book_depth_levels` / `book_depth_speed`,
+  `prospective_validation.horizons_ms` / `conservative_entry_slippage_bps`,
+  `market_archive.trade_retention_ms` / `raw_trade_archive` / `raw_depth_archive`.
+  **Incompatible:** un YAML que aún las tenga no arranca (esquema estricto); bórralas.

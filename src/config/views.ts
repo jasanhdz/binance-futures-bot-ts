@@ -155,12 +155,6 @@ export function microBurstRuntimeConfig(config: BotConfig): MicroBurstRuntimeCon
       ...(override?.btc_conflict_threshold_bps !== undefined
         ? { btcConflictThresholdBps: override.btc_conflict_threshold_bps }
         : {}),
-      ...(override?.book_depth_levels !== undefined
-        ? { bookDepthLevels: override.book_depth_levels }
-        : {}),
-      ...(override?.book_depth_speed !== undefined
-        ? { bookDepthSpeed: override.book_depth_speed }
-        : {}),
     };
   }
 
@@ -177,17 +171,12 @@ export function microBurstRuntimeConfig(config: BotConfig): MicroBurstRuntimeCon
     prospectiveValidation: {
       enabled: pv.enabled,
       cohortId: pv.cohort_id,
-      horizonsMs: [...pv.horizons_ms],
-      conservativeEntrySlippageBps: pv.conservative_entry_slippage_bps,
     },
     marketArchive: {
       enabled: archive.enabled,
       rootDir: archive.root_dir,
       sqlitePath: archive.sqlite_path,
-      tradeRetentionMs: archive.trade_retention_ms,
       bookCheckpointIntervalMs: archive.book_checkpoint_interval_ms,
-      rawTradeArchive: archive.raw_trade_archive,
-      rawDepthArchive: archive.raw_depth_archive,
       compression: archive.compression,
       maxActiveSegmentRecords: archive.max_active_segment_records,
       maxActiveSegmentBytes: archive.max_active_segment_bytes,
