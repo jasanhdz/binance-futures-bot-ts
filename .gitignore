@@ -58,3 +58,6 @@ config/*.local.yaml
 
 # Research data cache (public downloads, extracted subsets of recorded data)
 research/data/cache/
+
+# Claude Code agent worktrees
+.claude/worktrees/
