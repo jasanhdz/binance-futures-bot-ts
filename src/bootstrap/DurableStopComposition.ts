@@ -1,3 +1,4 @@
+import type { Logger } from '../observability/Logger';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FileBackedExecutionJournal } from '../execution/ExecutionJournal';
@@ -10,6 +11,8 @@ export function composeDurableStopCoordinator(
   isTestnet: boolean,
   /** Absolute `runtime.data_dir`. */
   dataDir: string,
+  /** Warned when a stale journal lock left by a dead process is taken over. */
+  logger?: Logger,
 ): DurableStopCoordinator {
   const scope = {
     account: 'binance-futures-bot-primary',
@@ -32,6 +35,8 @@ export function composeDurableStopCoordinator(
       }
       return new FileBackedExecutionJournal(
         path.join(directory, `stop-mutations-${scope.account}-${scope.environment}.jsonl`),
+        fs,
+        { logger },
       );
     },
   });

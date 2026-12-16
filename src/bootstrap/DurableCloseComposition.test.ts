@@ -48,6 +48,6 @@ it('does not silently fall back when the production exchange lacks identified cl
 it('requires the close coordinator at the production composition root, without a feature switch', () => {
   const source = fs.readFileSync(path.join(__dirname, 'StrategyComposition.ts'), 'utf8');
   expect(source).toContain(
-    'closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet, dataDir)',
+    'closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet, dataDir, logger)',
   );
 });

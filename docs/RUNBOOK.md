@@ -129,7 +129,8 @@ Marca cada punto y guarda los logs.
    mercado y cancela las órdenes abiertas/condicionales (stops) de ese símbolo. No dejes
    stops huérfanos.
 3. **Si el bot no responde:** `pm2 kill` / `docker kill` y paso 2. Tras una parada no
-   ordenada puede quedar un `.lock` en `data/runtime/` (ver troubleshooting).
+   ordenada queda un `.lock` en `data/runtime/`; el siguiente arranque lo recupera solo
+   si su proceso ya no existe (ver "Locks de journal tras un crash").
 4. **Antes de volver a arrancar:** pásalo a `mode: shadow` o `off` si no tienes claro el
    motivo. Al arrancar, el bot reconcilia journals y posiciones con Binance; una posición
    que cerraste a mano se detecta como cerrada y su liquidación pasa por el ledger.
@@ -163,10 +164,33 @@ Marca cada punto y guarda los logs.
 | Entradas denegadas `MICRO_THREE_NET_LOSSES_LATCHED` | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
 | `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
 | `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
-| Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso usa el mismo `data_dir` o quedó un `.lock` tras una parada no ordenada | Comprueba que no hay otro bot (`pm2 list`, `ps`); solo entonces borra el `.lock` correspondiente en `data/runtime/`. |
+| Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso vivo usa el mismo `data_dir`, o el `.lock` no se puede verificar (otro host, formato desconocido, `.lock.takeover` huérfano) | Ver "Locks de journal tras un crash". |
+| Log `journal_stale_lock_taken_over` al arrancar | La ejecución anterior murió sin cerrar (crash, SIGKILL, OOM) | Informativo: el lock se recuperó. Revisa por qué murió el proceso anterior. |
 | `JOURNAL_TRUNCATED` / `JOURNAL_CORRUPT_*` | Journal dañado (disco, corte de luz) | No borrar: copia `data/`, investiga la última línea; pide revisión antes de editar. |
 | `BOT_STATE_LOAD_FAILED` | JSON de estado ilegible | Restaura copia de `data/`; no arranques en live sin entender el estado. |
 | Errores `-1021` frecuentes | Reloj del host muy desviado o red lenta | Sincroniza NTP; revisa `server_clock_synced`. |
 | Muchos `market_data_ws_reconnect_scheduled` | Red inestable | El backoff lo gestiona; si persiste, revisa conectividad. |
 | `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
 | Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID` | `config:check` lo avisa. |
+
+## Locks de journal tras un crash
+
+Cada journal (`data/runtime/{entry,stop,close}-mutations-*.jsonl`) tiene un `.lock` que
+guarda el pid, el hostname, un id de la encarnación del proceso y su hora de arranque. Al
+arrancar, si el `.lock` ya existe:
+
+- **Proceso muerto en este host** (`process.kill(pid, 0)` → `ESRCH`, o el mismo pid pero
+  de una ejecución anterior, p. ej. pid 1 tras reiniciar un contenedor): el bot toma el
+  lock y registra `journal_stale_lock_taken_over` (warning). Así un crash o un SIGKILL no
+  provoca un bucle de reinicios en pm2. Los `.lock` del formato anterior (`<pid>:<uuid>`)
+  se tratan igual, asumiendo que son de este host.
+- **Proceso vivo** (o `EPERM`, de otro usuario): falla con `JOURNAL_WRITER_LOCKED`, como
+  siempre. Hay otro bot usando el mismo `data_dir`: páralo.
+- **No verificable** (hostname distinto, fichero vacío o con formato desconocido, o un
+  `<journal>.lock.takeover` que quedó de una recuperación interrumpida): falla con
+  `JOURNAL_WRITER_LOCKED`. Comprueba a mano que no hay otro bot (`pm2 list`, `ps`, otros
+  hosts/contenedores con el mismo volumen) y solo entonces borra el `.lock` (y el
+  `.lock.takeover` si existe).
+
+Con Docker, recrear el contenedor cambia el hostname: un `.lock` de un contenedor anterior
+se considera de otro host y hay que revisarlo a mano.

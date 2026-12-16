@@ -113,3 +113,8 @@ El detalle está en los mensajes de commit (`git log archive/pre-micro-core-2026
   (`micro_symbol_blocks`) en vez de en el estado del símbolo: `npm run risk:reset` lo
   levanta igual que `/reset_risk` y `--status` lista los bloqueos activos. Los bloqueos
   antiguos (`entryBlockedUntilMs`) se migran al arrancar.
+- Locks de journal: el `.lock` guarda pid, hostname, encarnación y hora de arranque; tras
+  un crash/SIGKILL el siguiente arranque recupera el lock si el proceso ya no existe en
+  este host (warning `journal_stale_lock_taken_over`) en vez de fallar con
+  `JOURNAL_WRITER_LOCKED` y entrar en bucle de reinicios. Si el dueño sigue vivo, falla
+  como antes.

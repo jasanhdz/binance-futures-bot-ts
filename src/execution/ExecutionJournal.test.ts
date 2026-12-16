@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   FileBackedExecutionJournal,
   InMemoryExecutionJournal,
+  parseJournalLock,
   type JournalEntry,
   type JournalInput,
 } from './ExecutionJournal';
@@ -649,7 +650,7 @@ describe('file replay and filesystem ownership', () => {
   });
 
   it.each(['', '99999999', '{"pid":99999999,"token":"orphan"}'])(
-    'never recovers an existing lock (%j) or probes a PID',
+    'never recovers an unrecognized lock (%j) or probes a PID',
     (lock) => {
       fs.writeFileSync(`${filePath}.lock`, lock);
       const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
@@ -661,6 +662,93 @@ describe('file replay and filesystem ownership', () => {
       expect(fs.existsSync(filePath)).toBe(false);
     },
   );
+
+  describe('stale lock left by a crashed process', () => {
+    const deadPid = (): number => {
+      // A process that has already exited: its pid is not alive (ESRCH).
+      const child = spawnSync(process.execPath, [
+        '-e',
+        'process.stdout.write(String(process.pid))',
+      ]);
+      return Number(child.stdout.toString());
+    };
+    const lockFor = (pid: number, hostname = os.hostname()) =>
+      `${JSON.stringify({ pid, hostname, instanceId: 'previous', processStartedAtMs: 1, token: 't' })}\n`;
+    const openWith = (options: ConstructorParameters<typeof FileBackedExecutionJournal>[2]) => {
+      const journal = new FileBackedExecutionJournal(filePath, fs, options);
+      journals.push(journal);
+      return journal;
+    };
+
+    it('takes over the lock of a dead pid on this host with a warning', async () => {
+      const pid = deadPid();
+      const lockPath = `${filePath}.lock`;
+      fs.writeFileSync(lockPath, lockFor(pid));
+      const warn = vi.fn();
+      const journal = openWith({ logger: { warn } });
+      await journal.append(input());
+      expect(warn).toHaveBeenCalledWith(
+        'journal_stale_lock_taken_over',
+        expect.objectContaining({ previousPid: pid, previousHostname: os.hostname() }),
+      );
+      expect(parseJournalLock(fs.readFileSync(lockPath, 'utf8'))).toMatchObject({
+        pid: process.pid,
+        hostname: os.hostname(),
+      });
+      expect(fs.existsSync(`${lockPath}.takeover`)).toBe(false);
+      await journal.close();
+      expect(fs.existsSync(lockPath)).toBe(false);
+    });
+
+    it('takes over a lock written by an older build (<pid>:<uuid>) whose pid is dead', async () => {
+      fs.writeFileSync(
+        `${filePath}.lock`,
+        `${deadPid()}:${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}\n`,
+      );
+      const journal = openWith({});
+      await journal.append(input());
+      expect(await journal.listNonTerminal()).toEqual(['op-A']);
+    });
+
+    it('takes over a lock from an earlier incarnation with the same pid (container restart)', async () => {
+      fs.writeFileSync(`${filePath}.lock`, lockFor(process.pid));
+      await openWith({ isProcessAlive: () => true }).append(input());
+    });
+
+    it('fails as before while the owner is alive', () => {
+      // The parent process (vitest) is alive; probed for real with process.kill(pid, 0).
+      const lock = lockFor(process.ppid);
+      fs.writeFileSync(`${filePath}.lock`, lock);
+      expect(() => openWith({ logger: { warn: vi.fn() } })).toThrow(/JOURNAL_WRITER_LOCKED/);
+      expect(fs.readFileSync(`${filePath}.lock`, 'utf8')).toBe(lock);
+      expect(fs.existsSync(filePath)).toBe(false);
+    });
+
+    it('treats EPERM (another user) as alive and another host as unprovable', () => {
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      });
+      fs.writeFileSync(`${filePath}.lock`, lockFor(424242));
+      expect(() => openWith({})).toThrow(/JOURNAL_WRITER_LOCKED/);
+      kill.mockRestore();
+      const probe = vi.fn(() => false);
+      fs.writeFileSync(`${filePath}.lock`, lockFor(424242, 'other-host'));
+      expect(() => openWith({ isProcessAlive: probe })).toThrow(/JOURNAL_WRITER_LOCKED/);
+      expect(probe).not.toHaveBeenCalled();
+    });
+
+    it('a live journal in this process is never taken over', async () => {
+      const journal = openWith({});
+      expect(() => openWith({ isProcessAlive: () => false })).toThrow(/JOURNAL_WRITER_LOCKED/);
+      await journal.append(input());
+    });
+
+    it('never takes over while another takeover is in progress', () => {
+      fs.writeFileSync(`${filePath}.lock`, lockFor(deadPid()));
+      fs.writeFileSync(`${filePath}.lock.takeover`, '');
+      expect(() => openWith({})).toThrow(/JOURNAL_WRITER_LOCKED/);
+    });
+  });
 
   it('locks before loading even a corrupt journal', () => {
     fs.writeFileSync(filePath, 'broken\n');
@@ -1090,20 +1178,23 @@ describe('cooperative writers on the same local filesystem', () => {
     await open().append(input());
   }, 30000);
 
-  it('does not take over an orphan lock after its own journal-only child crashes', async () => {
+  it('takes over the orphan lock after its journal-only child is SIGKILLed', async () => {
     const owner = childWriter();
     expect(await owner.message).toEqual({ type: 'ready' });
-    const lock = fs.readFileSync(`${filePath}.lock`);
+    const lock = fs.readFileSync(`${filePath}.lock`, 'utf8');
+    expect(parseJournalLock(lock)).toMatchObject({ pid: owner.process.pid });
     expect(owner.process.kill('SIGKILL')).toBe(true);
     await owner.exited;
     expect(owner.process.signalCode).toBe('SIGKILL');
-    const contender = childWriter();
-    expect(await contender.message).toMatchObject({
-      type: 'error',
-      message: expect.stringMatching(/JOURNAL_WRITER_LOCKED/),
-    });
-    await contender.exited;
-    expect(() => open()).toThrow(/JOURNAL_WRITER_LOCKED/);
-    expect(fs.readFileSync(`${filePath}.lock`)).toEqual(lock);
+    // The lock survives the crash; the next start detects the dead pid and takes over.
+    expect(fs.readFileSync(`${filePath}.lock`, 'utf8')).toBe(lock);
+    const warn = vi.fn();
+    const journal = new FileBackedExecutionJournal(filePath, fs, { logger: { warn } });
+    journals.push(journal);
+    await journal.append(input());
+    expect(warn).toHaveBeenCalledWith(
+      'journal_stale_lock_taken_over',
+      expect.objectContaining({ previousPid: owner.process.pid }),
+    );
   }, 30000);
 });

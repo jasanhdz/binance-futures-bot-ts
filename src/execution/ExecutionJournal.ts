@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TextDecoder } from 'node:util';
@@ -359,40 +360,107 @@ export class InMemoryExecutionJournal implements ExecutionJournal {
   }
 }
 
+/** Identifies this process incarnation (pid reuse, e.g. pid 1 in a restarted container). */
+const PROCESS_INSTANCE_ID = randomUUID();
+const PROCESS_STARTED_AT_MS = Math.round(Date.now() - process.uptime() * 1000);
+
+/** Contents of a `<journal>.lock` file. */
+export interface JournalLockHolder {
+  pid: number;
+  /** Absent for locks written by builds before stale-lock detection (`<pid>:<uuid>`). */
+  hostname?: string;
+  instanceId?: string;
+  processStartedAtMs?: number;
+}
+
+export interface FileBackedExecutionJournalOptions {
+  /** Told when a stale lock left by a dead process is taken over. */
+  logger?: { warn(message: string, meta?: Record<string, unknown>): void };
+  /** Liveness probe; default `process.kill(pid, 0)` (ESRCH = dead, EPERM = alive). */
+  isProcessAlive?: (pid: number) => boolean;
+  hostname?: string;
+}
+
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+/** Parses a lock file; null for anything unrecognized (empty = owner still writing it). */
+export function parseJournalLock(raw: string): JournalLockHolder | null {
+  const legacy = /^([1-9]\d*):[0-9a-f-]{36}\n$/.exec(raw);
+  if (legacy) return { pid: Number(legacy[1]) };
+  if (!raw.endsWith('\n')) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      !Number.isSafeInteger(value.pid) ||
+      (value.pid as number) <= 0 ||
+      typeof value.hostname !== 'string' ||
+      typeof value.instanceId !== 'string' ||
+      typeof value.token !== 'string'
+    )
+      return null;
+    return {
+      pid: value.pid as number,
+      hostname: value.hostname,
+      instanceId: value.instanceId,
+      ...(Number.isFinite(value.processStartedAtMs)
+        ? { processStartedAtMs: value.processStartedAtMs as number }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Local-filesystem JSONL, schema 1. Requires an existing parent directory.
- * Cooperative processes use an exclusive lock held BEFORE load, with no takeover.
+ * Cooperative processes use an exclusive lock held BEFORE load. The lock records pid,
+ * hostname, process incarnation and start time; a lock whose process is provably dead
+ * on this host (crash/SIGKILL) is taken over with a warning, any other existing lock
+ * fails with JOURNAL_WRITER_LOCKED.
  * A complete write + file fsync precedes publication; new directory entries are
  * synced too. Partial tails and old formats are rejected without changing bytes.
  * Any I/O uncertainty poisons the instance, including reads, until close/reopen.
- * Not multihost fencing, an exchange transaction, or automatic orphan-lock repair.
+ * Not multihost fencing or an exchange transaction.
  */
 export class FileBackedExecutionJournal extends InMemoryExecutionJournal {
   private readonly io: typeof fs;
   private readonly filePath: string;
   private readonly lockPath: string;
   private readonly dirPath: string;
-  private readonly token = `${process.pid}:${randomUUID()}\n`;
+  private readonly token = `${JSON.stringify({
+    pid: process.pid,
+    hostname: os.hostname(),
+    instanceId: PROCESS_INSTANCE_ID,
+    processStartedAtMs: PROCESS_STARTED_AT_MS,
+    token: randomUUID(),
+  })}\n`;
+  private readonly options: FileBackedExecutionJournalOptions;
   private lockFd: number | undefined;
   private lockIdentity: fs.Stats | undefined;
   private dataFd: number | undefined;
   private dataIdentity: fs.Stats | undefined;
   private failure: Error | undefined;
 
-  constructor(filePath: string, fsModule: typeof fs = fs) {
+  constructor(
+    filePath: string,
+    fsModule: typeof fs = fs,
+    options: FileBackedExecutionJournalOptions = {},
+  ) {
     super();
     this.io = fsModule;
+    this.options = options;
     if (typeof filePath !== 'string' || !filePath.trim()) throw new Error('JOURNAL_PATH_INVALID');
     this.dirPath = this.io.realpathSync(path.dirname(path.resolve(filePath)));
     this.filePath = path.join(this.dirPath, path.basename(filePath));
     this.lockPath = `${this.filePath}.lock`;
-    try {
-      this.lockFd = this.io.openSync(this.lockPath, 'wx', 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-        throw new Error('JOURNAL_WRITER_LOCKED', { cause: error });
-      throw new Error(`JOURNAL_LOCK_FAILED:${String(error)}`, { cause: error });
-    }
+    this.lockFd = this.acquireLock();
     try {
       this.lockIdentity = this.io.fstatSync(this.lockFd);
       this.writeAll(this.lockFd, Buffer.from(this.token));
@@ -444,6 +512,77 @@ export class FileBackedExecutionJournal extends InMemoryExecutionJournal {
       this.cleanup();
       throw error;
     }
+  }
+
+  private acquireLock(): number {
+    try {
+      return this.io.openSync(this.lockPath, 'wx', 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
+        throw new Error(`JOURNAL_LOCK_FAILED:${String(error)}`, { cause: error });
+      return this.takeOverStaleLock(error);
+    }
+  }
+
+  /** The lock exists: take it over only if its owner is provably dead on this host. */
+  private takeOverStaleLock(cause: unknown): number {
+    const locked = () => new Error('JOURNAL_WRITER_LOCKED', { cause });
+    let raw: string;
+    try {
+      raw = this.io.readFileSync(this.lockPath, 'utf8');
+    } catch {
+      throw locked();
+    }
+    const holder = parseJournalLock(raw);
+    if (!holder || !this.isStale(holder)) throw locked();
+    // A guard file serializes concurrent takeovers of the same stale lock.
+    const guardPath = `${this.lockPath}.takeover`;
+    let guardFd: number;
+    try {
+      guardFd = this.io.openSync(guardPath, 'wx', 0o600);
+    } catch {
+      throw locked();
+    }
+    try {
+      let current: string | undefined;
+      try {
+        current = this.io.readFileSync(this.lockPath, 'utf8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw locked();
+      }
+      if (current !== undefined) {
+        if (current !== raw) throw locked();
+        this.io.unlinkSync(this.lockPath);
+      }
+      const fd = this.io.openSync(this.lockPath, 'wx', 0o600);
+      this.options.logger?.warn('journal_stale_lock_taken_over', {
+        lockPath: this.lockPath,
+        previousPid: holder.pid,
+        previousHostname: holder.hostname ?? null,
+        previousProcessStartedAtMs: holder.processStartedAtMs ?? null,
+      });
+      return fd;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'JOURNAL_WRITER_LOCKED') throw error;
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw locked();
+      throw new Error(`JOURNAL_LOCK_FAILED:${String(error)}`, { cause: error });
+    } finally {
+      try {
+        this.io.closeSync(guardFd);
+      } finally {
+        this.io.unlinkSync(guardPath);
+      }
+    }
+  }
+
+  private isStale(holder: JournalLockHolder): boolean {
+    const hostname = this.options.hostname ?? os.hostname();
+    // Another host's process cannot be probed from here.
+    if (holder.hostname !== undefined && holder.hostname !== hostname) return false;
+    if (holder.pid === process.pid)
+      // Same pid: stale only if written by an earlier incarnation (pid reuse after restart).
+      return holder.instanceId !== PROCESS_INSTANCE_ID;
+    return !(this.options.isProcessAlive ?? isProcessAlive)(holder.pid);
   }
 
   private poison(error: unknown): Error {

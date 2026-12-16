@@ -1,3 +1,4 @@
+import type { Logger } from '../observability/Logger';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FileBackedExecutionJournal } from '../execution/ExecutionJournal';
@@ -14,6 +15,8 @@ export function composeDurableEntryCoordinator(
   stateStore: StateStore,
   /** Absolute `runtime.data_dir`. */
   dataDir: string,
+  /** Warned when a stale journal lock left by a dead process is taken over. */
+  logger?: Logger,
 ): DurableEntryCoordinator {
   const scope = {
     account: 'binance-futures-bot-primary',
@@ -36,6 +39,8 @@ export function composeDurableEntryCoordinator(
       }
       return new FileBackedExecutionJournal(
         path.join(directory, `entry-mutations-${scope.account}-${scope.environment}.jsonl`),
+        fs,
+        { logger },
       );
     },
     lookup: (request) =>

@@ -265,8 +265,10 @@ Paso a paso:
 - **REST:** `RequestQueue` tiene dos carriles; las órdenes/cancelaciones pasan antes que
   cualquier lectura en espera. Todas respetan el presupuesto de peso compartido y los
   bans 418/429.
-- **Un escritor por journal:** cada journal toma un fichero `.lock` exclusivo; dos
-  procesos con el mismo `data_dir` y entorno no pueden escribir a la vez.
+- **Un escritor por journal:** cada journal toma un fichero `.lock` exclusivo (pid,
+  hostname, encarnación y hora de arranque); dos procesos con el mismo `data_dir` y entorno
+  no pueden escribir a la vez. Un lock cuyo proceso está muerto en este host se recupera
+  con un warning (ver RUNBOOK, "Locks de journal tras un crash").
 
 ## Persistencia
 
