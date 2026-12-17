@@ -212,9 +212,12 @@ orden de stop de SOLUSDT tras el cierre.
 **Resultado esperado:** fila *Unconfirmed stop* en PASS (el informe tolera hasta
 `max_unprotected_ms` + 1,5 s).
 
-**Variante (el vigilante confirma a tiempo):** con `delay_stop_confirmation_ms: 2000`
+**Variante (el vigilante confirma a tiempo):** con `delay_stop_confirmation_ms: 1000`
 debe aparecer `initial_stop_confirmed_by_watcher` y la posición sigue abierta y
-protegida (no hay cierre ni bloqueo).
+protegida (no hay cierre ni bloqueo). El límite cuenta desde el fill y una confirmación
+que llega después de `max_unprotected_ms` no vale (`initial_stop_confirmed_late` →
+cierre + bloqueo): con 2000 ms y la latencia del testnet (0,5–1 s por consulta) el
+resultado puede ser cualquiera de los dos.
 
 **Al terminar:** `delay_stop_confirmation_ms: 0`.
 
@@ -369,12 +372,15 @@ y espera `trend_live_rebalanced`. Comprueba: `trend_live_symbol_configured` por 
 (ISOLATED, 2×); `trend_live_plan` con pesos × 2000; órdenes `te-<día>-<SÍMBOLO>-o001…`
 troceadas a ≤ 500 USDT; `order_params_formatted` sin exponentes; `status: COMPLETE`; un
 stop `te-sl-…` por posición en la web; `trend_ensemble_live_tracking`. Reinicia el bot:
-debe registrar `UP_TO_DATE` y no enviar nada.
+debe registrar `trend_live_cycle_result` con `status: UP_TO_DATE` y no enviar nada.
 
 **T2 — Ciclos de prueba y giros.** Para el bot, pon `test_rebalance_every_ms: 600000` y
 `test_flip_targets_every_cycle: true` en el overlay (solo testnet) y arranca. Cada 10 min un
 ciclo `T…`; en los impares los pesos se invierten: cierres reduce-only (`-c…`) seguidos de
-aperturas (`-o…`), stops renovados al otro lado. Deja pasar 3–4 ciclos.
+aperturas (`-o…`), stops renovados al otro lado. Deja pasar 3–4 ciclos. Cada periodo debe
+tener su `trend_live_cycle_result`; si coincide con el monitor, el ciclo espera
+(`waitedForMonitorMs` > 0) y se ejecuta igual (ya no hace falta elegir el segundo de
+arranque).
 
 **T3 — Reinicio a mitad de ciclo.** Con T2 activo, mata el proceso (`kill -9`) justo
 después de un `order_params_formatted` y antes de `trend_live_rebalanced`. Al arrancar:

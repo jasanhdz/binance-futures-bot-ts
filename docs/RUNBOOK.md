@@ -221,6 +221,7 @@ la apertura siguiente.
 | `trend_ensemble_data_fallback` | ≥ 6 h tras el cierre | Faltó un dato y se aplicó el relleno de research (ver [estrategia](strategies/trend-ensemble.md#datos-que-faltan)). Revisar. |
 | `trend_ensemble_disabled` | Al arrancar | El estado guardado no cuadra con la config (otro `paper_equity_usdt`, otros símbolos) o no se puede leer. La estrategia queda parada; micro-burst sigue. |
 | `daily_portfolio_job_failed` | — | Error de red u otro; se reintenta cada 5 min. |
+| `daily_portfolio_job_result` | Cada ejecución | Resultado del trabajo (`status`), si es reintento y `nextRunAtMs`. `BUSY` se reintenta a los 15 s (doblando hasta 5 min); no debería verse en la práctica. |
 
 También: Telegram envía el resumen diario si `telegram.notifications.trend_daily_summary`
 está activo, y `curl http://127.0.0.1:8010/diagnostics/market-data` incluye
@@ -270,6 +271,7 @@ npm run risk:reset -- --config config/testnet-trend-live.yaml --trend --status  
 | `trend_live_order` / `trend_live_order_rejected` / `trend_live_order_ambiguous` | Cada orden; `outcome` FILLED/PARTIAL/EXPIRED/REJECTED. |
 | `trend_live_orders_unresolved`, `trend_live_order_never_accepted` | Envíos ambiguos pendientes de consulta; tras `unknown_order_grace_ms` sin rastro, no aceptada. |
 | `trend_live_rebalanced` | Fin de ciclo: `COMPLETE` o `INCOMPLETE` (`residualSymbols`). |
+| `trend_live_cycle_result` | Resultado de cada ciclo, una vez (info): `PROCESSED`, `UP_TO_DATE`, `HALTED`, `NOT_READY`, `DISABLED`, `ERROR`; `waitedForMonitorMs` > 0 si esperó al monitor. |
 | `trend_ensemble_live_tracking` | Live frente a papel (también en `live/tracking.jsonl`). |
 | `trend_live_emergency_stop_placed` / `_triggered` / `_failed` | Stops de emergencia. |
 | `trend_live_kill_switch`, `trend_live_flattened` | Drawdown: libro aplanado y parado. |
@@ -312,7 +314,9 @@ el -1021 real y el ledger tras un cierre completo).
       entrada nueva (sin `STOP_MUTATION_PENDING`); la operación cerrada aparece en el
       historial de operaciones.
 - [ ] **Stop que no llega:** bloquea la colocación del stop (p. ej. cortando la red justo
-      tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s) + bloqueo.
+      tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s, contados desde
+      el fill) + bloqueo. Una confirmación que llega después del límite
+      (`initial_stop_confirmed_late`) también cierra y bloquea.
 - [ ] **User-data stream:** eventos `ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` llegan y
       actualizan saldo y posiciones; keepalive del listenKey cada 30 min sin errores;
       reconexión (`user_data_ws_reconnect_scheduled`, `user_data_ws_open`).

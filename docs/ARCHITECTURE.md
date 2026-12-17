@@ -453,7 +453,7 @@ ejecutor es una cartera de papel; en `live` (solo testnet, ver abajo) un ejecuto
 
 ```mermaid
 flowchart LR
-  SCHED[DailyPortfolioScheduler<br/>00:00 UTC + rebalance_delay_ms<br/>reintento cada 5 min] --> SHADOW[TrendEnsembleShadow]
+  SCHED[DailyPortfolioScheduler<br/>00:00 UTC + rebalance_delay_ms<br/>reintento cada 5 min; BUSY: 15 s → 5 min] --> SHADOW[TrendEnsembleShadow]
   REST[REST público /fapi/v1/klines 1h<br/>/fapi/v1/fundingRate] --> SRC[TrendMarketDataSource<br/>caché data/trend-ensemble/market]
   SRC --> SHADOW
   SHADOW --> STRAT[TrendEnsembleStrategy<br/>dominio congelado]
@@ -516,6 +516,13 @@ Con `strategies.trend_ensemble.mode: live` (el esquema solo lo acepta con
 ejecutor lo vuelven a comprobar), el mismo trabajo diario llama, tras la cartera de papel,
 a `TrendLiveExecutor.runCycle()`:
 
+0. **Exclusión con el monitor:** ciclo y monitor comparten un lock. Un ciclo que llega
+   mientras el monitor corre (10–15 s con 12 símbolos en testnet) **espera** a que termine
+   y se ejecuta (nunca se descarta ni se solapa); un tick del monitor que llega durante un
+   ciclo se omite (`BUSY`; el ciclo mantiene los stops). Cada ciclo registra su resultado
+   una vez (`trend_live_cycle_result`, info, con `waitedForMonitorMs`). Si aun así el
+   trabajo devolviera `BUSY` (papel o live), el programador lo reintenta a los 15 s,
+   doblando hasta 5 min, sin esperar al periodo siguiente.
 1. **Reconciliar** cada orden del journal sin resultado (consulta exacta por
    `clientOrderId`); si alguna sigue ambigua, el ciclo devuelve `NOT_READY` y el
    programador reintenta en 5 min sin enviar nada.
@@ -589,7 +596,7 @@ fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
 | Operación cerrada antes de confirmar el traspaso de la entrada | El journal de entrada confirma el traspaso en la reconciliación (watchdog cada 10 s) viendo la posición abierta y protegida. Si el stop o una salida la cerró antes, el traspaso se da por hecho cuando el estado del símbolo muestra esa misma operación cerrada por el bot (`IDLE`, `lastExitAt`) y una lectura fresca confirma el lado plano. Antes la mutación quedaba pendiente para siempre y `ENTRY_MUTATION_PENDING` bloqueaba todas las entradas, también tras reiniciar. |
 | Colocación de un stop nuevo | Sin listados de órdenes abiertas: `PREPARED` → envío (endpoint algo, `clientOrderId` determinista) → una sola lectura exacta por `clientOrderId` que confirma el stop (el ACK por sí solo no es prueba). Con rechazo definitivo no hay lectura. Solo los llamadores de observación sin registro durable (reinicio/recuperación) listan órdenes abiertas para aceptar un stop BOT equivalente. |
 | Stop rechazado de forma definitiva (-2021, -1111, -1102/-1106/-1116, -4013/-4014) | `OrderExecutionService` lo devuelve al instante; `MicroEntryExecutor` (aún con el lock) cierra a mercado reduce-only por el journal de cierres, alerta y bloquea el símbolo `execution.block_symbol_after_stop_failure_ms`. |
-| Stop ambiguo (sin ACK o no visible) | Vigilante rápido cada `execution.unprotected_check_interval_ms` (solo observa, no reenvía). Si sigue sin confirmar tras `execution.max_unprotected_ms`, mismo cierre + bloqueo. Si el cierre no completa, la supervisión normal lo reintenta. |
+| Stop ambiguo (sin ACK o no visible) | Vigilante rápido cada `execution.unprotected_check_interval_ms` (solo observa, no reenvía). Si sigue sin confirmar tras `execution.max_unprotected_ms`, mismo cierre + bloqueo. El tiempo sin protección cuenta desde que se conoce el fill (`entry_filled`), no desde el envío del stop, y una confirmación solo vale si llega dentro del límite: una consulta que empieza antes y contesta después es tardía (`initial_stop_confirmed_late`) y aplica el mismo cierre + bloqueo (la latencia REST no estira el límite). Si el cierre no completa, la supervisión normal lo reintenta. |
 | `-1021` (timestamp fuera de `recvWindow`) | `ServerClock` re-sincroniza; lecturas y cancelaciones se reintentan una vez; órdenes nuevas no (pasan a reconciliación por `clientOrderId`). El offset se mide al arrancar y cada `execution.clock_sync_interval_ms`. |
 | Desconexión de WS de mercado | Backoff exponencial con jitter completo (`market_data.*`), reset tras conexión estable, rotación proactiva antes de las 24 h y resincronizaciones de libro espaciadas. |
 | User-data stream caído o viejo | Las lecturas de saldo/posición vuelven a REST cuando el estado supera `execution.account_state_max_age_ms`. listenKey renovado cada `user_data_stream.keepalive_interval_ms`; se recrea si expira. |

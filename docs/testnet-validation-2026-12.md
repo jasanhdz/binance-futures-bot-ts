@@ -570,3 +570,35 @@ con capital 50 000 (solo T6). Evidencia en el worktree (no versionada): `logs/te
    ciclos `UP_TO_DATE`/`HALTED`/`BUSY`.
 2. `-2019` real del exchange (T6) sigue sin observarse; la sesión 5 de micro no se repitió (pasó
    en la segunda ejecución).
+
+## Correcciones (tercera ejecución)
+
+Rama `fix/trend-busy-cycle` sobre `c932fd5`. Cada punto se reprodujo primero con tests que
+fallaban (unitarios y e2e con el simulador).
+
+| # | Commit | Corrección | Test |
+| - | ------ | ---------- | ---- |
+| T-1 | `1b8ac96` | `TrendLiveExecutor`: ciclo y monitor comparten un lock exclusivo (`KeyedMutex`) en lugar del indicador `busy`. Un ciclo que llega mientras corre el monitor **espera** a que termine y se ejecuta (sin perderse ni solaparse); un tick del monitor durante un ciclo se omite (`BUSY`), porque el ciclo ya mantiene los stops y el siguiente tick llega en `monitor_interval_ms`. | e2e `TrendLive` "T-1: a cycle that arrives while the monitor runs…" (el monitor queda bloqueado en su lectura de cuenta; el ciclo no toca el exchange hasta que termina y luego opera el día nuevo) y "a monitor tick during a cycle is skipped" |
+| T-1 (programador) | `8d029de` | `BUSY` deja de convertirse en `UP_TO_DATE`: `combineTrendRunStatus` lo conserva (papel o live) y `DailyPortfolioScheduler` lo reintenta a los 15 s, doblando hasta `retryMs` (5 min) y nunca más allá del periodo. Con el lock ya no debería darse; es defensa en profundidad. La cartera de papel (`TrendEnsembleShadow`) tenía el mismo patrón (`running` → `BUSY` tratado como fin), inalcanzable hoy porque solo la llama el programador, que no solapa ejecuciones; queda cubierta por el mismo reintento. | `DailyPortfolioScheduler.test.ts` (backoff 15 s → 300 s, vuelta al horario diario), `TrendEnsembleComposition.test.ts` (`combineTrendRunStatus`) |
+| Menor: log | `1b8ac96`, `8d029de` | Cada ciclo live registra una vez `trend_live_cycle_result` (info) con `status`, `cycle`, `detail` y `waitedForMonitorMs`, también `UP_TO_DATE` y `HALTED`. El programador registra `daily_portfolio_job_result` (info) con `status`, `retry` y `nextRunAtMs`. Una línea por ciclo/ejecución. | e2e "logs every cycle outcome once at info", test del programador |
+| Menor: `unprotectedMs=3570` | `07cab22` | Ver la decisión abajo. | `OrderExecutionService.test.ts` ×4, e2e `ExecutionLifecycle` "stop confirmed only after max_unprotected_ms (slow lookup)" (fallo nuevo del simulador: `latency` en `readStopCloseByClientOrderId`) |
+
+**Decisión sobre `unprotectedMs=3570` con `max_unprotected_ms: 3000`.** La política
+(RISK_POLICY, "Bloqueo de símbolo tras fallo del stop"; CONFIGURATION; RUNBOOK) dice que si
+el stop inicial no se confirma en `max_unprotected_ms`, la posición se cierra y el símbolo
+se bloquea. El código medía otra cosa: (1) el reloj empezaba al enviar el stop, después de
+la comprobación de la posición, aunque la posición está sin protección desde el fill; y (2)
+el vigilante aceptaba una confirmación cuya consulta empezó antes del límite y contestó
+después, de modo que el límite real era 3 s + la latencia de la última consulta (sin cota).
+El stop existía en Binance y la posición estaba protegida, pero el bot no lo sabía dentro
+del plazo; según la política debió cerrar. Corrección, sin tocar el límite (regla del
+propietario): el plazo cuenta desde `entry_filled` y una confirmación solo vale si se
+observa dentro de él (también la del envío inicial); si llega tarde se registra
+`initial_stop_confirmed_late` (error) y se aplica el cierre + bloqueo de un timeout
+(`STOP_UNCONFIRMED_TIMEOUT`). Sin el fallo inyectado, la confirmación en testnet tarda
+~1 s (N1: 971 ms), muy por debajo del límite; solo la variante de 2000 ms de la sesión 4
+quedaba cerca (2737 ms y 3570 ms), así que la guía pasa esa variante a 1000 ms.
+
+**Pendiente:** repetir en testnet T2 con el arranque a los :59 s (el caso de T-1: cada
+periodo debe tener su `trend_live_cycle_result`, algunos con `waitedForMonitorMs` > 0) y la
+sesión 4 (timeout a los ~3 s desde el fill) más su variante de 1000 ms.

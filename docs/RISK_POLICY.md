@@ -140,6 +140,12 @@ que sobrevive a reinicios y lo comparten el bot, `npm run risk:reset` y `/reset_
 Los bloqueos que versiones anteriores guardaban en el estado del símbolo
 (`entryBlockedUntilMs`) se migran al ledger al arrancar.
 
+El plazo cuenta desde que el bot conoce el fill de la entrada (la posición existe sin
+protección desde ese momento) y la confirmación tiene que **observarse** dentro del plazo:
+si la consulta que ve el stop contesta después (latencia REST), la confirmación es tardía
+(`initial_stop_confirmed_late`) y se aplica igualmente el cierre + bloqueo. El límite no se
+estira por la latencia del testnet ni de mainnet.
+
 ## Riesgo de cartera (trend-ensemble live)
 
 Solo aplica al libro de órdenes reales de trend-ensemble (`mode: live`, hoy **solo en

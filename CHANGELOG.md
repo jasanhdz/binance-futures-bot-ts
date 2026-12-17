@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — correcciones de la tercera ejecución en testnet (T-1)
+
+Detalle y mapa a commits en
+[testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-tercera-ejecución).
+
+- **T-1:** un ciclo de rebalanceo de trend-ensemble live que coincidía con el monitor
+  devolvía `BUSY` sin registrar nada y se perdía hasta el periodo siguiente (en modo diario,
+  ~5 % de los días). Ciclo y monitor comparten ahora un lock: el ciclo espera a que termine
+  el monitor y se ejecuta; un tick del monitor durante un ciclo se omite. `BUSY` ya no se
+  convierte en `UP_TO_DATE`: el programador lo reintenta a los 15 s, doblando hasta 5 min
+  (también para la cartera de papel).
+- **Log de resultados:** cada ciclo live registra una vez `trend_live_cycle_result` (info),
+  incluidos `UP_TO_DATE` y `HALTED`; el programador registra `daily_portfolio_job_result`
+  con la próxima ejecución.
+- **`execution.max_unprotected_ms` estricto:** el tiempo sin protección cuenta desde que se
+  conoce el fill de la entrada (antes, desde el envío del stop) y una confirmación del stop
+  que llega después del límite no vale (`initial_stop_confirmed_late`): se cierra y se
+  bloquea el símbolo como en un timeout. El límite (3 s) no cambia. El simulador admite
+  latencia en las consultas de stops.
+
 ## Unreleased — suite de tests sin intermitencias
 
 - **Simulador e2e determinista:** el reloj falso solo avanza sin E/S de ficheros en vuelo
