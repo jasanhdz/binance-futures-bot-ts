@@ -248,6 +248,40 @@ públicos todavía".
 **Empezar de cero** (p. ej. cambiar `paper_equity_usdt`): parar el bot y **mover** (no
 borrar) `data/trend-ensemble/` a otro nombre; al arrancar empieza una cartera nueva.
 
+## Trend-ensemble live (solo testnet)
+
+`config/testnet-trend-live.yaml` envía órdenes reales del libro de trend-ensemble a
+**testnet** (en mainnet el esquema lo rechaza). Usa `data/testnet-trend-live/` y
+`logs/testnet-trend-live/`, diagnóstico en el puerto 8012, micro-burst en `off`.
+Sesiones guiadas en [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live).
+
+```bash
+node dist/main.js --check --env-file /dev/null --config config/testnet-trend-live.yaml
+#   → "Strategy trend-ensemble: LIVE (TESTNET) - real orders for 2000 USDT allocated, ISOLATED 2x ..."
+npm run risk:reset -- --config config/testnet-trend-live.yaml --trend --status   # ¿está parado?
+```
+
+| Evento | Qué significa |
+| ------ | ------------- |
+| `trend_live_started` | Primer ciclo: equity base de la cuenta y equity de papel de referencia. |
+| `trend_live_symbol_configured` | ISOLATED + apalancamiento fijados (una vez por símbolo). |
+| `trend_live_plan` | Plan del ciclo: acción, motivo de omisión y trozos por símbolo. |
+| `trend_live_order` / `trend_live_order_rejected` / `trend_live_order_ambiguous` | Cada orden; `outcome` FILLED/PARTIAL/EXPIRED/REJECTED. |
+| `trend_live_orders_unresolved`, `trend_live_order_never_accepted` | Envíos ambiguos pendientes de consulta; tras `unknown_order_grace_ms` sin rastro, no aceptada. |
+| `trend_live_rebalanced` | Fin de ciclo: `COMPLETE` o `INCOMPLETE` (`residualSymbols`). |
+| `trend_ensemble_live_tracking` | Live frente a papel (también en `live/tracking.jsonl`). |
+| `trend_live_emergency_stop_placed` / `_triggered` / `_failed` | Stops de emergencia. |
+| `trend_live_kill_switch`, `trend_live_flattened` | Drawdown: libro aplanado y parado. |
+| `trend_live_daily_loss_stop`, `trend_live_insufficient_balance`, `trend_live_margin_insufficient` | Aumentos bloqueados en el ciclo/día. |
+| `trend_live_liquidation_too_close` | Revisar apalancamiento/posición. |
+| `trend_live_disabled` | `HEDGE_MODE_UNSUPPORTED` (pasa la cuenta a one-way) o estado incompatible con la config. |
+
+**Tras un kill switch:** entender la causa (log, `live/tracking.jsonl`, web del testnet),
+comprobar que no quedan posiciones ni stops `te-sl-` y solo entonces
+`npm run risk:reset -- --config config/testnet-trend-live.yaml --trend --reason "<motivo>"`.
+El libro vuelve a operar en el siguiente ciclo. **Empezar de cero:** parar el bot, cerrar
+posiciones en la web y **mover** (no borrar) `data/testnet-trend-live/trend-ensemble/live/`.
+
 ## Validación en testnet
 
 La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: config

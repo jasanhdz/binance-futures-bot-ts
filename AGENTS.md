@@ -10,9 +10,10 @@ A TypeScript/Node.js 24 bot for Binance USDT-M futures with two strategies:
 taker flow and the order book; **profitability has not been demonstrated** — the evidence
 is negative after fees, see `docs/strategies/micro-burst.md`, "Evidencia y estado") and
 **trend-ensemble** (the frozen research candidate `ens-1d-LS`: daily trend-following
-portfolio, **shadow only** — a paper portfolio, never orders; see
-`docs/strategies/trend-ensemble.md`). The default configuration is testnet + shadow (no
-orders).
+portfolio, **shadow on mainnet** — a paper portfolio; its real-order `live` mode is
+accepted by the schema **only on testnet** until the owner decides after the shadow; see
+`docs/strategies/trend-ensemble.md` and ADR 0008). The default configuration is testnet +
+shadow (no orders).
 
 ## Safety rules (non-negotiable)
 
@@ -21,7 +22,9 @@ orders).
   `environment: testnet` (`config/testnet-live.yaml`, fake money, run by the owner);
   never combine `environment: mainnet` with `mode: live` in a committed config (a test in
   `src/config/loadConfig.test.ts` enforces it on every `config/*.yaml`, merged). `testnet_faults` is testnet-only (the
-  schema rejects it on mainnet).
+  schema rejects it on mainnet). `strategies.trend_ensemble.mode: live` and its `test_*`
+  keys are testnet-only too (schema, settings view, composition and executor all refuse
+  mainnet); never loosen that gate without an explicit owner decision.
 - **Never read, print, copy or commit `.env`** (or any secret). Use
   `--env-file /dev/null` for every command that loads config:
   `npm run config:check -- --env-file /dev/null`, `node dist/main.js --check --env-file /dev/null`.
@@ -57,7 +60,7 @@ orders).
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
 | `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`. |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
-| `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
+| `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit), `testnet-trend-live.yaml` (testnet, trend-ensemble live, micro off). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
 ## Commands
