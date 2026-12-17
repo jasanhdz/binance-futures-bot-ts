@@ -1361,6 +1361,7 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
         )
           throw new Error(`Binance leverage response mismatch: requested ${leverage}`);
         this.leverageCache.set(symbol, { leverage, ts: Date.now() });
+        this.accountState?.confirmLeverage(symbol, leverage);
         this.log.info('binance_leverage_changed', { symbol, leverage, previous: cached?.leverage });
       } catch (err) {
         noteRateLimitFromError(err);
@@ -1400,12 +1401,20 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
           'critical',
         );
         this.marginTypeCache.set(symbol, { type: marginType, ts: Date.now() });
+        this.accountState?.confirmMarginType(
+          symbol,
+          marginType === 'ISOLATED' ? 'isolated' : 'cross',
+        );
         this.log.info('binance_margin_changed', { symbol, marginType });
       } catch (err: any) {
         noteRateLimitFromError(err);
         const msg = (err?.message || err?.msg || '').toString();
         if (err?.code === -4046 || /No need to change margin type/i.test(msg)) {
           this.marginTypeCache.set(symbol, { type: marginType, ts: Date.now() });
+          this.accountState?.confirmMarginType(
+            symbol,
+            marginType === 'ISOLATED' ? 'isolated' : 'cross',
+          );
           this.log.debug('binance_margin_already_desired', { symbol, marginType });
           return;
         }
@@ -2661,6 +2670,22 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
     return value.symbol === symbol && Number.isFinite(rate) && rate >= 0 && rate < 1 ? rate : null;
   }
 
+  /** Why the entry risk evidence is missing (logged: a bare null hid F5 on testnet). */
+  private entryRiskMissing(
+    symbol: string,
+    reason: string,
+    streamed: unknown,
+    detail: Record<string, unknown> = {},
+  ): null {
+    this.log?.warn('micro_entry_risk_evidence_missing', {
+      symbol,
+      reason,
+      source: streamed ? 'USER_DATA_STREAM' : 'REST',
+      ...detail,
+    });
+    return null;
+  }
+
   async readMicroBurstEntryRisk(
     symbol: string,
     leverage: number,
@@ -2714,11 +2739,12 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       !Array.isArray(accountData.assets) ||
       accountData.positions.some((p) => !Number.isFinite(num(p.positionAmt)))
     )
-      return null;
+      return this.entryRiskMissing(symbol, 'ACCOUNT_NOT_TRADABLE_OR_MODE', streamed);
     const positions = accountData.positions.filter((p) => p.symbol === symbol);
     // Isolated margin: other symbols' positions do not move this one's liquidation;
     // how many may be open at once is the RiskEngine's max_open_positions decision.
-    if (positions.some((p) => num(p.positionAmt) !== 0)) return null;
+    if (positions.some((p) => num(p.positionAmt) !== 0))
+      return this.entryRiskMissing(symbol, 'POSITION_OPEN', streamed);
     const asset = accountData.assets.filter((a) => a.asset === 'USDT');
     if (
       positions.length !== 1 ||
@@ -2727,12 +2753,18 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       num(positions[0].leverage) !== leverage ||
       asset.length !== 1
     )
-      return null;
+      return this.entryRiskMissing(symbol, 'LEVERAGE_OR_MARGIN_MISMATCH', streamed, {
+        leverage: positions[0]?.leverage,
+        expectedLeverage: leverage,
+        isolated: positions[0]?.isolated,
+      });
     const availableWallet = Math.min(num(asset[0].walletBalance), num(asset[0].availableBalance));
-    if (!Number.isFinite(availableWallet) || availableWallet <= 0) return null;
+    if (!Number.isFinite(availableWallet) || availableWallet <= 0)
+      return this.entryRiskMissing(symbol, 'NO_AVAILABLE_WALLET', streamed);
     const marginBalance = num(asset[0].marginBalance);
     const equity = Number.isFinite(marginBalance) ? marginBalance : num(asset[0].walletBalance);
-    if (!Number.isFinite(equity) || equity <= 0) return null;
+    if (!Number.isFinite(equity) || equity <= 0)
+      return this.entryRiskMissing(symbol, 'NO_EQUITY', streamed);
     const [tiers, info, takerFeeRate] = await Promise.all([
       this.getLeverageBrackets(symbol),
       this.getExchangeInfoSnapshot(),
@@ -2756,7 +2788,7 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       liquidationFeeRate < 0 ||
       liquidationFeeRate >= 1
     )
-      return null;
+      return this.entryRiskMissing(symbol, 'TIERS_OR_SYMBOL_METADATA', streamed);
     const brackets = rows[0].brackets.map((b) => ({
       notionalFloor: num(b.notionalFloor),
       notionalCap: num(b.notionalCap),

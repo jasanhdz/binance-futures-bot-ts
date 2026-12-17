@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockClient = vi.hoisted(() => ({
   futuresPing: vi.fn(async () => ({})),
+  futuresTime: vi.fn(async () => ({ serverTime: Date.now() })),
   futuresAccountBalance: vi.fn(async () => [
     { asset: 'USDT', availableBalance: '1', balance: '1' },
   ]),
@@ -14,6 +15,11 @@ const mockClient = vi.hoisted(() => ({
     }),
   ),
   futuresPositionMode: vi.fn(async () => ({ dualSidePosition: false })),
+  futuresLeverage: vi.fn(async (p: any) => ({
+    symbol: p.symbol,
+    leverage: p.leverage,
+    maxNotionalValue: '1000000',
+  })),
   futuresOrder: vi.fn(async (p: any) => ({
     orderId: 1,
     symbol: p.symbol,
@@ -115,5 +121,47 @@ describe('BinanceExchange reads backed by the user-data stream', () => {
     );
     expect(await exchange.readActivePosition('ETHUSDT', 'LONG')).toMatchObject({ qtyAbs: 0.05 });
     expect(mockClient.futuresAccountInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('first entry after a leverage change sees the new leverage before ACCOUNT_CONFIG_UPDATE (F5)', async () => {
+    const exchange = streamed();
+    (exchange as any).hedgeCache = { value: false, at: Date.now() };
+    (exchange as any).getLeverageBrackets = async () => [
+      {
+        symbol: 'ETHUSDT',
+        brackets: [
+          {
+            notionalFloor: 0,
+            notionalCap: 50_000,
+            initialLeverage: 50,
+            maintMarginRatio: 0.004,
+            cum: 0,
+          },
+        ],
+      },
+    ];
+    (exchange as any).getExchangeInfoSnapshot = async () => ({
+      symbols: [
+        {
+          symbol: 'ETHUSDT',
+          marginAsset: 'USDT',
+          quoteAsset: 'USDT',
+          status: 'TRADING',
+          liquidationFee: '0.0125',
+        },
+      ],
+    });
+    (exchange as any).cachedCommissionRate = async () => 0.0005;
+    // The stream view still says 5x: the risk evidence is refused, with a logged reason.
+    expect(await exchange.readMicroBurstEntryRisk('ETHUSDT', 1)).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      'micro_entry_risk_evidence_missing',
+      expect.objectContaining({ reason: 'LEVERAGE_OR_MARGIN_MISMATCH', expectedLeverage: 1 }),
+    );
+    await exchange.setLeverage('ETHUSDT', 1);
+    // No ACCOUNT_CONFIG_UPDATE yet: the REST-confirmed leverage is applied to the view.
+    const evidence = await exchange.readMicroBurstEntryRisk('ETHUSDT', 1);
+    expect(evidence).toMatchObject({ leverage: 1, marginType: 'ISOLATED' });
+    expect(mockClient.futuresAccountInfo).not.toHaveBeenCalled();
   });
 });

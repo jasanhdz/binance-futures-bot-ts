@@ -424,6 +424,21 @@ export class AccountState {
     return this.leverage.get(symbol);
   }
 
+  /**
+   * Leverage confirmed by the REST mutation response. The matching
+   * ACCOUNT_CONFIG_UPDATE can arrive after the entry reads this view (testnet 2026-12,
+   * F5): without this the first entry after a leverage change saw the old leverage.
+   */
+  confirmLeverage(symbol: string, leverage: number): void {
+    if (Number.isFinite(leverage) && leverage > 0) this.leverage.set(symbol, leverage);
+  }
+
+  /** Margin type confirmed by the REST mutation (no stream event reports it). */
+  confirmMarginType(symbol: string, marginType: 'isolated' | 'cross'): void {
+    for (const [key, row] of this.positions)
+      if (row.symbol === symbol) this.positions.set(key, { ...row, marginType });
+  }
+
   private applyAccountUpdate(raw: RawAccountUpdate): void {
     const eventTime = raw.E;
     for (const balance of raw.a.B ?? []) {
