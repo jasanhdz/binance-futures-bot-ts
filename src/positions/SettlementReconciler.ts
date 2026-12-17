@@ -17,7 +17,8 @@ import {
 export interface SettlementReconcilerDeps {
   /** Durable net-loss ledger; undefined means LIVE entries stay refused. */
   ledger: () => MicroBurstNetLossLedger | undefined;
-  exchange: Pick<TradingExchangePort, 'readMicroBurstSettlement'>;
+  exchange: Pick<TradingExchangePort, 'readMicroBurstSettlement'> &
+    Partial<Pick<TradingExchangePort, 'getRecentFills'>>;
   states: SymbolStateRegistry;
   /** Configured symbols whose stores always count for pending-safety checks. */
   symbols: readonly string[];
@@ -36,7 +37,18 @@ export interface SettlementReconcilerDeps {
     netPnlUsdt: number;
     exitPrice?: number;
   }) => Promise<void>;
+  /** Operator alert (Telegram) for a manual close that cannot be attributed in time. */
+  alert?: (title: string, body: string) => Promise<void>;
+  now?: () => number;
 }
+
+/** A flat micro trade without identified close orders waits this long for the stop journal. */
+export const EXTERNAL_CLOSE_GRACE_MS = 30_000;
+/** After this, an unattributable manual close is escalated (it keeps blocking entries). */
+export const EXTERNAL_CLOSE_ATTRIBUTION_WINDOW_MS = 30 * 60_000;
+
+const FLAT_ACCOUNTING_PENDING = 'MICRO_FLAT_ACCOUNTING_PENDING';
+export const EXTERNAL_CLOSE_VERIFIED = 'MICRO_EXTERNAL_CLOSE_VERIFIED';
 
 /**
  * Turns every closed micro trade into a verified net PnL in the net-loss ledger
@@ -46,6 +58,7 @@ export interface SettlementReconcilerDeps {
  */
 export class SettlementReconciler {
   private task?: Promise<void>;
+  private readonly escalated = new Set<string>();
 
   constructor(private readonly deps: SettlementReconcilerDeps) {}
 
@@ -144,6 +157,20 @@ export class SettlementReconciler {
         identity = candidate;
       }
     }
+    if (!identity && store.flush && this.closedOutsideTheBot(state)) {
+      const discovered = await this.attributeExternalClose(symbol, state);
+      if (discovered && JSON.stringify(store.get()) === JSON.stringify(state)) {
+        store.set({ microBurstSettlement: discovered, microBurstExternalClose: true });
+        await store.flush();
+        this.deps.logger.warn('micro_burst_external_close_attributed', {
+          symbol,
+          tradeId: discovered.tradeId,
+          closeOrderIds: discovered.closeOrderIds,
+          closedAtMs: discovered.closedAtMs,
+        });
+        identity = discovered;
+      }
+    }
     if (identity) this.deps.publishClosed?.(identity.tradeId, identity.closedAtMs);
     if (!identity || !this.awaitingSettlement(symbol, state, identity) || !store.flush) return;
     try {
@@ -170,7 +197,17 @@ export class SettlementReconciler {
         ledger.snapshot().pendingSettlements !== 0
       )
         return;
-      store.set({ microBurstPnlUnverified: false, microBurstPnlUnverifiedAt: undefined });
+      store.set({
+        microBurstPnlUnverified: false,
+        microBurstPnlUnverifiedAt: undefined,
+        // A manual close is recorded as such, with the verified numbers.
+        ...(current.microBurstExternalClose ? { lastExitReason: EXTERNAL_CLOSE_VERIFIED } : {}),
+        // The exact entry and close orders were verified on a flat account: an entry
+        // marked ambiguous after a protection failure is no longer ambiguous.
+        ...(current.marketOpenAmbiguous
+          ? { marketOpenAmbiguous: false, marketOpenClientOrderId: undefined }
+          : {}),
+      });
       try {
         await store.flush();
       } catch (error) {
@@ -178,6 +215,13 @@ export class SettlementReconciler {
           store.set({
             microBurstPnlUnverified: true,
             microBurstPnlUnverifiedAt: state.microBurstPnlUnverifiedAt,
+            lastExitReason: current.lastExitReason,
+            ...(current.marketOpenAmbiguous
+              ? {
+                  marketOpenAmbiguous: true,
+                  marketOpenClientOrderId: current.marketOpenClientOrderId,
+                }
+              : {}),
           });
         throw error;
       }
@@ -217,6 +261,103 @@ export class SettlementReconciler {
         tradeId: identity.tradeId,
       });
     }
+  }
+
+  /**
+   * The bot saw its micro position go flat (two fresh flat reads, close orders cleaned
+   * up) but holds no identified close order: no durable close, no triggered stop. That
+   * is a manual close (Binance UI, another tool) or a liquidation.
+   */
+  private closedOutsideTheBot(state: ReturnType<StateStore['get']>): boolean {
+    const now = (this.deps.now ?? Date.now)();
+    return (
+      state.mode === 'IDLE' &&
+      state.positionOwner === 'BOT' &&
+      state.microBurstPnlUnverified === true &&
+      state.lastExitReason === FLAT_ACCOUNTING_PENDING &&
+      !state.microBurstStopCloseOrderIds?.length &&
+      isMicroBurstStrategy(state.lastStrategy) &&
+      isMicroBurstPolicy(state.lastStrategyVersion) &&
+      !!state.lastOrderId &&
+      !!state.lastSide &&
+      Number.isSafeInteger(state.lastExitAt) &&
+      // Leave the stop journal time to publish a triggered stop's close order first.
+      now - state.lastExitAt! >= EXTERNAL_CLOSE_GRACE_MS
+    );
+  }
+
+  /**
+   * Attributes the close from the account's own fills: between the entry and the
+   * observed flat there must be exactly the entry order's fills (full quantity) and
+   * opposite-side fills of other orders for the same total quantity. Anything else
+   * (another entry, a partial, missing fills) is not guessed: it stays unverified and
+   * is escalated once the bounded window expires.
+   */
+  private async attributeExternalClose(
+    symbol: string,
+    state: ReturnType<StateStore['get']>,
+  ): Promise<MicroBurstSettlementIdentity | undefined> {
+    const now = (this.deps.now ?? Date.now)();
+    const tradeId = state.lastTradeId ?? '';
+    const openedAtMs = state.microBurstEntrySubmittedAtMs ?? NaN;
+    const quantity = state.lastEntryQty ?? NaN;
+    let identity: MicroBurstSettlementIdentity | undefined;
+    try {
+      const fills = this.deps.exchange.getRecentFills
+        ? await this.deps.exchange.getRecentFills(symbol, openedAtMs, 1000)
+        : [];
+      const window = fills.filter((f) => f.time >= openedAtMs && f.time <= state.lastExitAt!);
+      const entrySide = state.lastSide === 'LONG' ? 'BUY' : 'SELL';
+      const entry = window.filter((f) => f.orderId === state.lastOrderId);
+      const closes = window.filter((f) => f.orderId !== state.lastOrderId);
+      const total = (rows: typeof window) => rows.reduce((sum, f) => sum + f.qty, 0);
+      const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, b);
+      if (
+        fills.length < 1000 &&
+        entry.length &&
+        entry.every((f) => f.side === entrySide) &&
+        same(total(entry), quantity) &&
+        closes.length &&
+        closes.every((f) => f.side !== entrySide) &&
+        same(total(closes), quantity)
+      ) {
+        const candidate: MicroBurstSettlementIdentity = {
+          tradeId,
+          episodeId: state.microBurstEpisodeId ?? '',
+          symbol,
+          side: state.lastSide!,
+          policyVersion: 'MICRO',
+          configHash: state.lastConfigHash ?? '',
+          codeCommitSha: state.lastCodeCommitSha ?? '',
+          entryOrderId: state.lastOrderId!,
+          closeOrderIds: [...new Set(closes.map((f) => f.orderId))],
+          quantity,
+          openedAtMs,
+          closedAtMs: Math.max(...closes.map((f) => f.time)),
+        };
+        if (validMicroBurstSettlementIdentity(candidate)) identity = candidate;
+      }
+    } catch (error) {
+      this.deps.logger.warn('micro_burst_external_close_read_failed', {
+        symbol,
+        tradeId,
+        error: String(error),
+      });
+    }
+    if (
+      !identity &&
+      now - state.lastExitAt! >= EXTERNAL_CLOSE_ATTRIBUTION_WINDOW_MS &&
+      !this.escalated.has(tradeId)
+    ) {
+      this.escalated.add(tradeId);
+      const detail =
+        `${symbol} ${tradeId}: the position was closed outside the bot and its fills could ` +
+        `not be attributed within ${EXTERNAL_CLOSE_ATTRIBUTION_WINDOW_MS / 60_000} min. ` +
+        'New entries stay blocked (MICRO_SAFETY_RECONCILIATION_PENDING); see RUNBOOK.';
+      this.deps.logger.error('micro_burst_external_close_unattributed', { symbol, tradeId });
+      await this.deps.alert?.('MICRO EXTERNAL CLOSE NOT RECONCILED', detail).catch(() => undefined);
+    }
+    return identity;
   }
 
   /** The persisted state still describes exactly this closed, unverified micro trade. */

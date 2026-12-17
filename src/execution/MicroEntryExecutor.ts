@@ -425,6 +425,7 @@ export class MicroEntryExecutor {
           microBurstEntrySubmittedAtMs: request.requestedAt,
           microBurstSettlement: undefined,
           microBurstStopCloseOrderIds: undefined,
+          microBurstExternalClose: undefined,
           microBurstPnlUnverified: true,
           lastOrderId: typeof metadata.orderId === 'string' ? metadata.orderId : undefined,
           lastSide: request.side,

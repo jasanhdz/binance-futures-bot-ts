@@ -93,6 +93,7 @@ export async function persistOpenedMicroPosition(
     microBurstEntrySubmittedAtMs: request.requestedAt,
     microBurstSettlement: undefined,
     microBurstStopCloseOrderIds: undefined,
+    microBurstExternalClose: undefined,
     microBurstStopMove: undefined,
     microBurstActiveStopKey: undefined,
     microBurstExitPolicyDigest: undefined,

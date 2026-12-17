@@ -235,6 +235,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     logger,
     publishClosed: (tradeId, closedAtMs) =>
       deps.microBurstProspectiveExit?.publishRealPositionClosed(tradeId, closedAtMs),
+    alert: (title, body) => deps.notifier.sendAlert(title, body),
     // Exact net PnL feeds the trade history (daily loss stop, cooldown) and the exit message.
     recordVerifiedClose: ({ symbol, state, identity, netPnlUsdt, exitPrice }) =>
       closeAccounting.recordExit(

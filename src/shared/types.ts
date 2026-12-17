@@ -133,6 +133,8 @@ export type BotState = {
   microBurstSettlement?: import('../strategies/micro-burst/domain/MicroBurstSettlement').MicroBurstSettlementIdentity;
   microHistoricalClose?: import('../strategies/micro-burst/domain/MicroHistoricalClose').MicroHistoricalCloseProof;
   microBurstStopCloseOrderIds?: string[];
+  /** The close was attributed from the account's fills (manual/external close). */
+  microBurstExternalClose?: boolean;
   microBurstActiveStopKey?: string;
   microBurstStopMove?: {
     key: string;

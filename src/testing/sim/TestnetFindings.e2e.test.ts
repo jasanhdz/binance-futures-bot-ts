@@ -58,6 +58,7 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(bot.exchange.position(SIM_SYMBOL)).not.toBeNull();
     expect(denials(bot)).toEqual([]);
   });
+
   it('F7: stream/REST entry-price rounding does not stop the unprotected close', async () => {
     const bot = await boot({ restEntryPriceRoundingDelta: 1e-9 });
     bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
@@ -67,6 +68,7 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(bot.logged('micro_burst_unprotected_position_closed')).toHaveLength(1);
     expect(bot.logged('micro_close_identity_mismatch')).toHaveLength(0);
   });
+
   it('F7: stream/REST entry-price rounding does not block stop supervision or the policy exit', async () => {
     const bot = await boot({ restEntryPriceRoundingDelta: 1e-9 });
     expect(await settle(bot.open())).toBe(true);
@@ -77,6 +79,7 @@ describe('e2e testnet 2026-12 regressions', () => {
     await settle(bot.supervise());
     expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
   });
+
   it('F8: after a protection-failure close and risk:reset, entries are admitted again', async () => {
     const bot = await boot();
     bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
@@ -99,5 +102,51 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(denials(bot)).not.toContain('STOP_MUTATION_PENDING');
     expect(denials(bot)).not.toContain('ENTRY_MUTATION_PENDING');
     expect(denials(bot)).not.toContain('MARKET_OPEN_AMBIGUOUS');
+  });
+
+  it('F9: a manual close is reconciled from the fills and recorded as an external close', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    await settle(bot.reconcile());
+    bot.exchange.setMarkPrice(SIM_SYMBOL, 100.3);
+    // Operator closes by hand and cancels the stop (Binance UI / flat.js --close).
+    const manualOrderId = bot.exchange.closeExternally(SIM_SYMBOL, { cancelStops: true });
+    await settle(bot.supervise());
+    expect(bot.state()).toMatchObject({
+      mode: 'IDLE',
+      microBurstPnlUnverified: true,
+      lastExitReason: 'MICRO_FLAT_ACCOUNTING_PENDING',
+    });
+    for (let i = 0; i < 4; i += 1) await settle(bot.reconcile());
+    expect(bot.state()).toMatchObject({
+      microBurstPnlUnverified: false,
+      lastExitReason: 'MICRO_EXTERNAL_CLOSE_VERIFIED',
+      microBurstSettlement: { closeOrderIds: [manualOrderId] },
+    });
+    const [attributed] = bot.logged('micro_burst_external_close_attributed');
+    expect(attributed.context).toMatchObject({ closeOrderIds: [manualOrderId] });
+    const fees = bot.exchange.trades.reduce((sum, t) => sum + t.commission, 0);
+    const gross = bot.exchange.trades.reduce((sum, t) => sum + t.realizedPnl, 0);
+    const [verified] = bot.logged('micro_burst_net_settlement_verified');
+    expect(verified.context?.netPnlUsdt).toBeCloseTo(gross - fees, 6);
+    expect(await settle(bot.open())).toBe(true);
+  });
+
+  it('F9: an unattributable manual close stays blocked and is escalated once', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    await settle(bot.reconcile());
+    // Someone closes by hand AND trades the symbol again in between: not attributable.
+    bot.exchange.closeExternally(SIM_SYMBOL, { cancelStops: true });
+    bot.exchange.openExternalPosition(SIM_SYMBOL, 'LONG', 1);
+    bot.exchange.closeExternally(SIM_SYMBOL);
+    await settle(bot.supervise());
+    for (let i = 0; i < 190; i += 1) await settle(bot.reconcile());
+    expect(bot.state().microBurstPnlUnverified).toBe(true);
+    expect(bot.logged('micro_burst_external_close_unattributed')).toHaveLength(1);
+    expect(
+      bot.alerts.filter((alert) => alert.includes('MICRO EXTERNAL CLOSE NOT RECONCILED')),
+    ).toHaveLength(1);
+    expect(await settle(bot.open())).toBe(false);
   });
 });
