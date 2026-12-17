@@ -19,6 +19,10 @@ strategies:
     mode: off
   trend_ensemble:
     mode: shadow # the stage-6 shadow run; live is not supported
+  funding_xs:
+    mode: shadow # stage-6 shadow of xs-7d-r1d; live is not supported
+  combo_trend_funding:
+    mode: shadow # H6: derived from the two paper books, forward from 2026-12-18
 
 # Applied only to positions NOT owned by micro-burst (manual/external or legacy).
 # Values carried over from the former mainnet live config.

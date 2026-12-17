@@ -93,6 +93,9 @@ docker stop -t 30 micro-burst-bot
 | Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
 | Black box | `data/strategy-blackbox/` |
 | Shadow de trend-ensemble | `data/trend-ensemble/` (`state.json`, `days.jsonl`, `market/`) |
+| Shadow de funding-xs | `data/funding-xs/` (`state.json`, `days.jsonl`, `market/`) |
+| Combinación H6 | `data/combo-trend-funding/` (`state.json`, `days.jsonl`) |
+| Resúmenes semanales | `data/reports/weekly/YYYY-Www.md`, `.json`, `cron.log` |
 | Diagnóstico de mercado | `curl http://127.0.0.1:8010/diagnostics/market-data` |
 | Salud | `curl -i http://127.0.0.1:8010/health` y `curl -i http://127.0.0.1:8010/ready` |
 | Contador de arranques | `data/boot-history.json` (marcas de tiempo de los últimos arranques) |
@@ -249,6 +252,88 @@ públicos todavía".
 
 **Empezar de cero** (p. ej. cambiar `paper_equity_usdt`): parar el bot y **mover** (no
 borrar) `data/trend-ensemble/` a otro nombre; al arrancar empieza una cartera nueva.
+
+## Shadow de funding-xs y combinación H6
+
+`config/mainnet.yaml` lleva también `strategies.funding_xs.mode: shadow` (cartera de papel de
+`xs-7d-r1d`, [estrategia](strategies/funding-xs.md)) y `strategies.combo_trend_funding.mode:
+shadow` (combinación pre-registrada H6, derivada de las dos carteras). Mismo proceso
+(`micro-burst-shadow`), sin órdenes ni claves. El despliegue es el mismo que el de
+trend-ensemble (arriba); `--check` debe mostrar además:
+
+```text
+Strategy funding-xs: SHADOW - paper portfolio 10000 USDT, no orders, frozen xs-7d-r1d b02b83a2e775d1fd, 12 symbols (U12), daily after 00:00 UTC
+Combo trend+funding (H6): SHADOW - derived paper portfolio 10000 USDT from both paper books, pre-registered combo-trend-funding-v1 d781d8c16e7790c9, from 2026-12-18
+```
+
+**Primer arranque.** funding-xs descarga velas 1h desde el 2026-12-01 y el funding de los
+14 días previos al primer día de decisión: una o dos páginas por símbolo, ~25 peticiones
+públicas, **menos de un minuto**. (Si trend-ensemble arranca a la vez por primera vez, su
+descarga de ~7 años sigue tardando 8–10 min; las dos no se bloquean entre sí.) La cartera
+empieza en el último cierre (`funding_xs_paper_started`). La combinación no hace nada hasta
+el primer cierre posterior al 2026-12-18 con ambas patas procesadas
+(`combo_trend_funding_started`); a partir de ahí añade un día por cada día pareado.
+
+**Qué mirar:** los mismos eventos que trend-ensemble con prefijo `funding_xs_` (pesos ±1/8
+en 8 símbolos con el U12 completo, exposición bruta ≈ 1, neta ≈ 0) y
+`combo_trend_funding_daily_summary` (equity, pesos de las patas, coste de reasignación).
+`combo_trend_funding_disabled` o `funding_xs_disabled` al arrancar: el estado guardado no
+cuadra con la config; la estrategia queda parada y lo avisan `/ready`
+(`strategy:<nombre>`, informativo) y la alerta `PORTFOLIO_DISABLED:<nombre>`. Si una pata se
+para, la combinación se detiene en el último día pareado (alerta `PORTFOLIO_STALE` a los
+3 días) y continúa sola cuando la pata vuelve.
+
+**Empezar de cero:** como en trend-ensemble, parar el bot y **mover** (no borrar)
+`data/funding-xs/` o `data/combo-trend-funding/`. Ojo: la combinación es la evidencia
+pre-registrada de H6; reiniciarla rompe su serie hacia delante y hay que anotarlo en el
+informe.
+
+## Resumen semanal de los shadow
+
+`npm run ops:shadow:weekly` resume la última semana ISO completa (lunes a domingo UTC) de
+las tres carteras: rentabilidad de la semana y acumulada, drawdown máximo, exposición bruta
+y neta al cierre, funding pagado o cobrado, costes, y el seguimiento frente al motor de
+research en los mismos días, con un estado en lenguaje llano:
+
+- **sigue al backtest:** el bot reproduce research con los mismos datos (no dice si gana);
+- **desvío — revisar:** algún día no coincide (código de salida 2): problema de
+  implementación o de datos; guardar el informe y revisar antes de seguir;
+- **sin comparar todavía:** faltan datos públicos de la semana (o `--no-research`).
+
+```bash
+npm run ops:shadow:weekly -- --data-dir data                  # offline: data/ + caché pública
+npm run ops:shadow:weekly -- --data-dir data --download       # baja antes los archivos públicos que falten
+npm run ops:shadow:weekly -- --week 2027-W02 --no-research    # otra semana, sin seguimiento
+npm run ops:shadow:weekly -- --telegram --env-file .env       # además, las 4 líneas por Telegram
+```
+
+Escribe `data/reports/weekly/YYYY-Www.md` y `.json`. Nunca contacta con Binance ni usa
+claves; con `--download` solo baja de data.binance.vision. El funding del mes en curso (que
+data.binance.vision publica mensualmente) se toma de la caché REST pública del propio bot en
+`data/`, y el informe lo indica.
+
+**Programarlo (no se instala solo).** `scripts/weekly-shadow-summary.sh` lo ejecuta con
+`--download --telegram --env-file .env`, usa `flock` para no solaparse y añade la salida a
+`data/reports/weekly/cron.log` (`WEEKLY_DATA_DIR` cambia `data/`). Para lanzarlo los lunes a
+las 08:00 hora local con pm2, el propietario añade esta app (p. ej. en
+`ecosystem.config.js` o un fichero aparte) y ejecuta `pm2 start` + `pm2 save`:
+
+```js
+{
+  name: 'shadow-weekly',
+  script: 'scripts/weekly-shadow-summary.sh',
+  interpreter: 'bash',
+  cwd: __dirname,
+  cron_restart: '0 8 * * 1', // lunes 08:00, hora local del equipo
+  autorestart: false, // se ejecuta, termina y espera al siguiente lunes
+  watch: false,
+}
+```
+
+pm2 lo ejecuta también una vez al hacer `pm2 start` (inofensivo: reescribe el informe de la
+semana anterior). El script sale con 0 para que pm2 no lo reinicie en bucle; el código real
+queda en `cron.log` (`WEEKLY_STRICT_EXIT=1` lo propaga, útil con cron:
+`0 8 * * 1 /ruta/al/repo/scripts/weekly-shadow-summary.sh`).
 
 ## Trend-ensemble live (solo testnet)
 

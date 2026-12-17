@@ -26,10 +26,10 @@ import {
   type SymbolSeries,
   buildPanel,
   resampleBars,
-} from '../../src/strategies/trend-ensemble/domain/TrendBars';
+} from '../../src/strategies/portfolio/domain/DailyBars';
 
-// Pure bar/panel code is shared with the bot (single source of truth for the frozen trend
-// candidate's daily bars); re-exported so research keeps its import paths.
+// Pure bar/panel code is shared with the bot (single source of truth for the daily
+// portfolios' bars); re-exported so research keeps its import paths.
 export { type Bar, DAY_MS, HOUR_MS, type Panel, type SymbolSeries, buildPanel, resampleBars };
 
 /** Parses `1h`, `4h`, `1d`, `15m`, `1w` into milliseconds. */

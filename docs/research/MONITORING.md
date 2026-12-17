@@ -15,7 +15,10 @@ proceso están en el [protocolo](PROTOCOL.md) y el estado de cada idea en
 
 Además se muestra, **solo como información**, una combinación 50/50 de ambas con el mismo
 riesgo (pesos diarios inversos a la volatilidad de 60 días de cada una). No es una
-candidata: no tiene pre-registro y no dispara ninguna decisión.
+candidata: sus cifras sobre el periodo de los estudios son post hoc y no disparan ninguna
+decisión. La hipótesis de combinación se pre-registró aparte como **H6**
+([pre-registro](reports/2026-12-combo-trend-funding-v1-prereg.md)) y se evalúa solo hacia
+delante, con las carteras de papel del bot (`npm run ops:shadow:weekly`).
 
 ## Por qué sin reajustes
 

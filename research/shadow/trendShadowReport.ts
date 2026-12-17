@@ -15,6 +15,7 @@ import { annualizedSharpe, drawdownStats } from '../backtest/metrics';
 import { trendStrategy } from '../backtest/strategies';
 import { ENS_1D_LS } from '../backtest/trendCandidate';
 import { blockBootstrapCi, mean, standardDeviation } from '../lib/stats';
+import { type TrackingResult, compareWithResearch } from './shadowTracking';
 import type {
   TrendDayRecord,
   TrendPaperState,
@@ -131,25 +132,8 @@ export function realizedMetrics(days: readonly TrendDayRecord[]): RealizedMetric
   };
 }
 
-export interface TrackingDay {
-  readonly day: string;
-  readonly botEquity: number;
-  readonly researchEquity: number;
-  readonly equityRelDiff: number;
-  /** Max |w_bot − w_research| over symbols (NaN when research has no next bar yet). */
-  readonly maxWeightDiff: number;
-}
-
-export interface TrackingResult {
-  readonly coveredDays: number;
-  readonly uncoveredDays: readonly string[];
-  readonly maxEquityRelDiff: number;
-  readonly maxWeightDiff: number;
-  /** Annualized std of the daily-return differences. */
-  readonly trackingError: number;
-  readonly divergentDays: readonly TrackingDay[];
-  readonly days: readonly TrackingDay[];
-}
+// Day-by-day comparison is shared by every paper portfolio (shadowTracking.ts).
+export type { TrackingDay, TrackingResult } from './shadowTracking';
 
 /** Frozen ens-1d-LS on the research engine, flat before `firstDecisionDayMs`. */
 export function researchRunFrom(
@@ -190,59 +174,8 @@ export function trackingVsResearch(
   data: LoadedData,
   tolerance = { equity: 1e-9, weight: 1e-9 },
 ): TrackingResult {
-  const { result, openTimeMs } = researchRunFrom(
-    data,
-    state.symbols,
-    state.firstDecisionDayMs,
-    state.paperEquityUsdt,
-  );
-  const n = openTimeMs.length;
-  const out: TrackingDay[] = [];
-  const uncovered: string[] = [];
-  for (const record of days) {
-    const t = n ? Math.round((record.dayOpenMs - openTimeMs[0]) / DAY_MS) : -1;
-    if (t < 0 || t >= n) {
-      uncovered.push(record.day);
-      continue;
-    }
-    let maxWeightDiff = Number.NaN;
-    if (t + 1 < n) {
-      maxWeightDiff = 0;
-      for (const symbol of state.symbols) {
-        const diff = Math.abs(
-          (record.targets.weights[symbol] ?? 0) - result.weights[symbol][t + 1],
-        );
-        maxWeightDiff = Math.max(maxWeightDiff, diff);
-      }
-    }
-    const researchEquity = result.equity[t];
-    out.push({
-      day: record.day,
-      botEquity: record.equity,
-      researchEquity,
-      equityRelDiff:
-        Math.abs(record.equity - researchEquity) / Math.max(1, Math.abs(researchEquity)),
-      maxWeightDiff,
-    });
-  }
-  const diffs: number[] = [];
-  for (let i = 1; i < out.length; i += 1) {
-    const bot = out[i].botEquity / out[i - 1].botEquity - 1;
-    const research = out[i].researchEquity / out[i - 1].researchEquity - 1;
-    diffs.push(bot - research);
-  }
-  const finite = (values: number[]) => values.filter(Number.isFinite);
-  return {
-    coveredDays: out.length,
-    uncoveredDays: uncovered,
-    maxEquityRelDiff: Math.max(0, ...finite(out.map((d) => d.equityRelDiff))),
-    maxWeightDiff: Math.max(0, ...finite(out.map((d) => d.maxWeightDiff))),
-    trackingError: diffs.length > 1 ? standardDeviation(diffs) * Math.sqrt(365) : 0,
-    divergentDays: out.filter(
-      (d) => d.equityRelDiff > tolerance.equity || d.maxWeightDiff > tolerance.weight,
-    ),
-    days: out,
-  };
+  const run = researchRunFrom(data, state.symbols, state.firstDecisionDayMs, state.paperEquityUsdt);
+  return compareWithResearch(days, state.symbols, run, tolerance);
 }
 
 const pct = (value: number, digits = 1) =>

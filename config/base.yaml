@@ -111,6 +111,32 @@ strategies:
     max_rebalance_passes: 3 # plan/send/verify passes per rebalance
     unknown_order_grace_ms: 60000 # an order unknown to Binance after this long was never accepted
     monitor_interval_ms: 300000 # kill switch / stops / liquidation checks between rebalances
+  # Frozen funding carry xs-7d-r1d (H3) (docs/strategies/funding-xs.md). Shadow only: the
+  # schema rejects live everywhere. Ranking, legs, gross, band and costs are frozen in code.
+  funding_xs:
+    mode: off # off | shadow; bot.mode is a ceiling (mainnet.yaml turns it on)
+    paper_equity_usdt: 10000
+    rebalance_delay_ms: 120000 # after the 00:00 UTC daily close
+    symbols:
+      [
+        BTCUSDT,
+        ETHUSDT,
+        BNBUSDT,
+        SOLUSDT,
+        XRPUSDT,
+        ADAUSDT,
+        DOGEUSDT,
+        LINKUSDT,
+        LTCUSDT,
+        AVAXUSDT,
+        DOTUSDT,
+        TRXUSDT,
+      ]
+  # Pre-registered combination H6 of the two paper books (derived, no orders, no data).
+  # Needs trend_ensemble and funding_xs running (schema-enforced).
+  combo_trend_funding:
+    mode: off # off | shadow (mainnet.yaml turns it on)
+    paper_equity_usdt: 10000
 
 # Applied only to positions NOT owned by micro-burst (manual/external or legacy).
 protection:
@@ -167,6 +193,7 @@ telegram:
     trades: true
     system_errors: true
     trend_daily_summary: true # trend-ensemble paper summary after each daily close
+    funding_daily_summary: true # funding-xs paper summary after each daily close
   system_error_dedupe_ms: 900000
   commands_enabled: false # /status, /risk, ... ; /reset_risk also needs TELEGRAM_ALLOWED_USER_IDS
 

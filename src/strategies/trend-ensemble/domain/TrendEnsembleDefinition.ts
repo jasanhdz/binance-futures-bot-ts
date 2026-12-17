@@ -9,21 +9,11 @@
  * changed parameter is a new hypothesis with its own pre-registration (PROTOCOL.md rule 8).
  */
 import { createHash } from 'node:crypto';
-import { DAY_MS } from './TrendBars';
+import { DAY_MS } from '../../portfolio/domain/DailyBars';
+import type { CostConfig } from '../../portfolio/domain/PortfolioCosts';
 import type { TrendRule } from './TrendSignals';
 
-export interface CostConfig {
-  /** Taker fee per side, bps of traded notional (no rebates). */
-  readonly takerFeeBps: number;
-  /** Adverse slippage per side, bps of traded notional. */
-  readonly slippageBps: number;
-  /** Extra slippage = coef × trailing per-bar volatility (bps). 0 disables it. */
-  readonly slippageVolCoef: number;
-  /** Multiplier on funding cash flows (1 = actual, 0 = ignore funding). */
-  readonly fundingMultiplier: number;
-  /** Per-symbol taker fee overrides (bps), e.g. a spot leg priced at spot fees. */
-  readonly takerFeeBpsBySymbol?: Readonly<Record<string, number>>;
-}
+export type { CostConfig };
 
 /** Base perpetual costs of the studies: taker 5 bps + slippage 3 bps per side, real funding. */
 export const DEFAULT_COSTS: CostConfig = Object.freeze({

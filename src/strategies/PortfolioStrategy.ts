@@ -7,7 +7,7 @@
  * Implementations are pure: no I/O, no clock; everything comes through `history`.
  */
 
-export type PortfolioStrategyId = 'TREND_ENSEMBLE';
+export type PortfolioStrategyId = 'TREND_ENSEMBLE' | 'FUNDING_XS';
 
 /** Strategy-level switch after applying the `bot.mode` ceiling. `live` is not supported yet. */
 export type PortfolioStrategyMode = 'off' | 'shadow';
@@ -23,6 +23,14 @@ export interface PortfolioBarSeries {
   readonly firstIndex: number;
 }
 
+/** Published funding events of one symbol, oldest first (timestamps rounded to the minute). */
+export interface FundingSeries {
+  readonly length: number;
+  readonly timeMs: ArrayLike<number>;
+  /** Funding rate as a fraction; longs pay when positive. */
+  readonly rate: ArrayLike<number>;
+}
+
 /** Closed bars of the universe on one regular UTC grid. */
 export interface PortfolioHistory {
   readonly intervalMs: number;
@@ -30,6 +38,11 @@ export interface PortfolioHistory {
   readonly openTimeMs: Float64Array;
   readonly symbols: readonly string[];
   readonly series: Readonly<Record<string, PortfolioBarSeries>>;
+  /**
+   * Funding events per symbol, for strategies that read funding (funding-xs). A strategy
+   * must only use the events with timestamp <= the decision close.
+   */
+  readonly funding?: Readonly<Record<string, FundingSeries>>;
 }
 
 export interface PortfolioTargets {

@@ -105,7 +105,7 @@ detrás en los años alcistas.
   monitor, porque las señales tienen memoria (medias exponenciales, estado de Donchian).
 - **Cada día**, ~2 min después de las 00:00 UTC: liquida el día que cerró (funding real y
   marca al cierre), calcula los pesos y simula los fills a la apertura del día nuevo.
-  Detalle en [ARCHITECTURE.md](../ARCHITECTURE.md#estrategias-de-cartera-trend-ensemble).
+  Detalle en [ARCHITECTURE.md](../ARCHITECTURE.md#estrategias-de-cartera).
 - **Durable e idempotente:** estado en `data/trend-ensemble/`; un día nunca se rebalancea
   dos veces y, tras una caída, los días perdidos se procesan en orden.
 
@@ -211,5 +211,6 @@ Construida para el piloto, **no habilitada en mainnet**. Diseño completo y moti
 | Programador diario | `src/runtime/DailyPortfolioScheduler.ts` |
 | Cableado | `src/bootstrap/TrendEnsembleComposition.ts` |
 | Test de paridad con research | `research/backtest/trendEnsembleParity.test.ts` |
-| Informe de shadow | `research/shadow/` (`npm run ops:shadow:trend-report`) |
+| Cartera de papel, velas, datos públicos, estado y bucle diario (compartidos con funding-xs) | `src/strategies/portfolio/` (los módulos `Trend*` los reexportan) |
+| Informe de shadow | `research/shadow/` (`npm run ops:shadow:trend-report`; semanal de las tres carteras: `npm run ops:shadow:weekly`) |
 | Estado en ejecución | `data/trend-ensemble/` ([RUNBOOK](../RUNBOOK.md#shadow-de-trend-ensemble)); live en `data/<…>/trend-ensemble/live/` |

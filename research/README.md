@@ -20,7 +20,7 @@ the Binance read-only credentials of `research:audit:account`, loaded through
 | `edge/`    | Strategy-agnostic edge tooling on public trades: breakeven/paths, control baselines, maker simulation, horizon grid, CSV returns.                                |
 | `backtest/` | Generic multi-symbol candle backtester (next-bar execution, fees/slippage/funding, vol targeting, leverage cap, controls, walk-forward) and the pre-registered studies. |
 | `monitor/` | Monthly re-run of the frozen candidates on new public data (no retuning); report, history and optional Telegram summary. |
-| `shadow/`  | `npm run ops:shadow:trend-report`: evaluation of the bot's trend-ensemble shadow (paper performance + tracking against this engine on the public archives). |
+| `shadow/`  | `npm run ops:shadow:trend-report`: evaluation of the bot's trend-ensemble shadow (paper performance + tracking against this engine on the public archives). `npm run ops:shadow:weekly`: weekly summary of the three shadow portfolios (trend, funding-xs, combo H6) with the same tracking. |
 | `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
 | `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
 | `bench/`   | Offline synthetic market-data replay benchmark (order book, aggTrade buffer, micro context build, outcome tracker) and a `.cpuprofile` summarizer. |

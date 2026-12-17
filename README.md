@@ -81,6 +81,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | `npm run ops:testnet:report -- --config config/testnet-live.yaml [--since ISO]` | Informe PASS/FAIL/NOT-SEEN de la validación en testnet a partir de los logs (solo lectura). |
 | `npm run ops:unlock-journals -- --config <yaml> [--apply] [--confirm-owner-stopped]` | Revisa los `.lock` de los journals y, con `--apply`, borra solo los que es seguro borrar (bot parado). Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#locks-de-journal-tras-un-crash). |
 | `npm run ops:shadow:trend-report -- [--data-dir data] [--since YYYY-MM-DD]` | Evaluación del shadow de trend-ensemble (rendimiento de papel y seguimiento frente a research), offline. Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#shadow-de-trend-ensemble). |
+| `npm run ops:shadow:weekly -- [--data-dir data] [--telegram] [--env-file .env]` | Resumen semanal de los tres shadow (trend, funding, combinación H6) con seguimiento frente a research; offline salvo `--download`. Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#resumen-semanal-de-los-shadow). |
 | `npm run check` | Typecheck + lint + formato + tests (lo mismo que CI, salvo build y validaciones). |
 | `npm test` / `npm run test:watch` | Tests (vitest, offline). |
 | `npm run test:stress -- [--rounds N] [--parallel P] [rutas]` | Caza de tests intermitentes: repite suites (por defecto las e2e del simulador) en paralelo y con orden aleatorio. Solo local. |

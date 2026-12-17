@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased — funding-xs en shadow, combinación H6 pre-registrada y resumen semanal
+
+- **H6 pre-registrada** (commit propio, antes de cualquier código de la combinación):
+  [pre-registro](docs/research/reports/2026-12-combo-trend-funding-v1-prereg.md). Combinación
+  equilibrada por riesgo de `ens-1d-LS` y `xs-7d-r1d` (pesos inversos a la volatilidad de 60
+  días pareados, 50/50 hasta 20, rebalanceo diario con 8 bps), evaluada **solo hacia
+  delante** desde el 2026-12-18 con las carteras de papel del bot. El Sharpe 1,44 del
+  monitor es post hoc y no cuenta.
+- **funding-xs (`xs-7d-r1d`) en shadow:** nueva estrategia de cartera
+  `strategies.funding_xs` (`off`/`shadow`; el esquema rechaza `live` en todos los entornos).
+  La definición congelada pasa al dominio del bot
+  (`src/strategies/funding-xs/domain/`) y research la importa: el hash fijado en
+  `frozenCandidates.test.ts` no cambia. Paridad bot = research con datos reales
+  (`research/backtest/fundingXsParity.test.ts`, fixture versionado + caché compartida
+  opcional con `FUNDING_XS_PARITY_CACHE_DIR`). Estado en `data/funding-xs/`.
+- **combo-trend-funding:** `strategies.combo_trend_funding` (`off`/`shadow`, exige las dos
+  patas), cartera derivada persistida en `data/combo-trend-funding/`.
+- **Piezas compartidas:** cartera de papel, velas diarias, fuente de datos públicos, estado
+  durable y bucle diario idempotente pasan de trend-ensemble a `src/strategies/portfolio/`;
+  los módulos `Trend*` los reexportan. Sin cambios de comportamiento de trend-ensemble (sus
+  hashes y tests de paridad siguen igual; el monitor reproduce `ens-1d-LS` +75,5 % /
+  Sharpe 0,97 y `xs-7d-r1d` +73,5 % / Sharpe 1,14).
+- `config/mainnet.yaml`: `funding_xs` y `combo_trend_funding` en shadow.
+  `config/testnet.yaml`: `funding_xs` en shadow como prueba de humo. Nuevas claves:
+  `strategies.funding_xs.*`, `strategies.combo_trend_funding.*`,
+  `telegram.notifications.funding_daily_summary`. El banner lista las tres carteras;
+  `/ready` y las alertas (`PORTFOLIO_DISABLED`/`PORTFOLIO_STALE`) las cubren.
+- **Resumen semanal:** `npm run ops:shadow:weekly` (rentabilidad semanal y acumulada,
+  drawdown, exposición, funding, costes, seguimiento frente a research y estado "sigue al
+  backtest" / "desvío — revisar"), escribe `data/reports/weekly/YYYY-Www.md` + `.json`.
+  `scripts/weekly-shadow-summary.sh` (flock, log, Telegram) para pm2 `cron_restart`
+  `0 8 * * 1`; no se instala solo ([RUNBOOK](docs/RUNBOOK.md#resumen-semanal-de-los-shadow)).
+- Estados nuevos en disco: `data/funding-xs/`, `data/combo-trend-funding/`,
+  `data/reports/weekly/` (ficheros nuevos; ninguna migración).
+
 ## Unreleased — respaldo diario
 
 - **`scripts/backup-data.sh`**: instantáneas diarias de `data/` y `logs/` con `rsync

@@ -12,8 +12,10 @@ is negative after fees, see `docs/strategies/micro-burst.md`, "Evidencia y estad
 **trend-ensemble** (the frozen research candidate `ens-1d-LS`: daily trend-following
 portfolio, **shadow on mainnet** — a paper portfolio; its real-order `live` mode is
 accepted by the schema **only on testnet** until the owner decides after the shadow; see
-`docs/strategies/trend-ensemble.md` and ADR 0008). The default configuration is testnet +
-shadow (no orders).
+`docs/strategies/trend-ensemble.md` and ADR 0008), plus **funding-xs** (the frozen funding
+carry `xs-7d-r1d`, shadow only: the schema rejects `live` everywhere) and the derived
+**combo-trend-funding** paper portfolio of the pre-registered hypothesis H6 (see
+`docs/strategies/funding-xs.md`). The default configuration is testnet + shadow (no orders).
 
 ## Safety rules (non-negotiable)
 
@@ -25,6 +27,8 @@ shadow (no orders).
   schema rejects it on mainnet). `strategies.trend_ensemble.mode: live` and its `test_*`
   keys are testnet-only too (schema, settings view, composition and executor all refuse
   mainnet); never loosen that gate without an explicit owner decision.
+  `strategies.funding_xs` and `strategies.combo_trend_funding` accept only `off`/`shadow`;
+  do not add a live mode without an explicit owner decision.
 - **Never read, print, copy or commit `.env`** (or any secret). Use
   `--env-file /dev/null` for every command that loads config:
   `npm run config:check -- --env-file /dev/null`, `node dist/main.js --check --env-file /dev/null`.
@@ -48,7 +52,7 @@ shadow (no orders).
 | `src/bootstrap/` | Composition root; wires everything, no logic. |
 | `src/config/` | zod schema (`schema.ts`, single source of keys/defaults), loader, `secrets.ts` (only `process.env` reader), views. |
 | `src/runtime/` | Lifecycle (`BotRuntime`), `SupervisionLoop`, strategy runtime coordinator, `DailyPortfolioScheduler` (daily portfolio strategies). |
-| `src/strategies/` | Strategy contracts (`EntryStrategy`, `PortfolioStrategy`); `micro-burst/domain` (pure), `application` (adapters), `telemetry`; `trend-ensemble/domain` (frozen `ens-1d-LS` definition, signals, sizing, paper book — the single source of truth research imports) and `application` (public data source, paper store, shadow executor). |
+| `src/strategies/` | Strategy contracts (`EntryStrategy`, `PortfolioStrategy`); `micro-burst/domain` (pure), `application` (adapters), `telemetry`; `trend-ensemble/domain` (frozen `ens-1d-LS` definition, signals, sizing — the single source of truth research imports) and `application` (shadow executor, live executor; `Trend*` names over the shared portfolio pieces); `portfolio/` (shared by the daily paper portfolios: `domain` daily bars, paper book, costs, rebalance band; `application` public data source, paper store, durable files, `DailyPaperPortfolio` loop); `funding-xs/domain` (frozen `xs-7d-r1d` definition, trailing funding, strategy — research imports it) and `application` (shadow executor); `combo-trend-funding/` (frozen H6 combination, derived paper portfolio). |
 | `src/risk/` | `RiskEngine` (admission), `PositionSizing` (pure risk-based sizing), `risk:reset` CLI. |
 | `src/execution/` | `MicroEntryExecutor`, `OrderExecutionService`, durable entry/stop/close journals, `shadow/` paper trading. |
 | `src/positions/` | Supervision, protection, recovery, settlement into the net-loss ledger. |
@@ -59,7 +63,7 @@ shadow (no orders).
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server (`/health`, `/ready`), health alerts. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
 | `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`, `ops:migrate-state` (persisted-layout migration; dry run by default). |
-| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
+| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report` and `ops:shadow:weekly` (weekly summary of the three paper portfolios). |
 | `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit), `testnet-trend-live.yaml` (testnet, trend-ensemble live, micro off). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
@@ -80,8 +84,9 @@ Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
 `ops:testnet:force-entry`, `ops:unlock-journals --apply`, `ops:migrate-state --apply` or `research:audit:account` /
 `research:record:*` unless explicitly asked (they open network connections or touch
 persisted state). Their `--help` is offline; `ops:testnet:report` only reads logs and
-`ops:shadow:trend-report` only reads `data/trend-ensemble/` and the public research cache
-(it downloads only with `--download`).
+`ops:shadow:trend-report` / `ops:shadow:weekly` only read `data/` and the public research
+cache (they download only with `--download`; `ops:shadow:weekly --telegram` sends a message).
+Do not run `scripts/weekly-shadow-summary.sh` or install it in pm2 unless asked.
 
 ## Conventions
 
@@ -89,6 +94,10 @@ persisted state). Their `--help` is offline; `ops:testnet:report` only reads log
   `src/bootstrap/`. No singletons or global state.
 - Strategy `domain/` code is pure: no I/O, no clock/config globals, no imports from other
   strategies.
+- The frozen candidates (`src/strategies/trend-ensemble/domain/`,
+  `src/strategies/funding-xs/domain/FundingXsDefinition.ts`) and the H6 combination
+  (`src/strategies/combo-trend-funding/domain/`) must not change.
+  `research/backtest/fundingXsParity.test.ts` must keep the funding bot and research identical.
 - The frozen trend candidate (`src/strategies/trend-ensemble/domain/`) must not change:
   its fingerprints are pinned by tests and research reproduces through it. A change is a new
   hypothesis (docs/research/PROTOCOL.md rule 8), not a fix; never update the pinned hashes.

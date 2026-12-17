@@ -118,4 +118,43 @@ describe('startup banner', () => {
     );
     expect(text).toMatch(/Strategy micro-burst: OFF/);
   });
+
+  it('lists the three daily portfolios for config/mainnet.yaml', () => {
+    const loaded = loadConfig({
+      path: `${REPO_ROOT}/config/mainnet.yaml`,
+      secrets: testSecrets(),
+      secretProblems: 'warn',
+    });
+    const text = formatStartupBanner(
+      startupBannerFields({
+        config: loaded.config,
+        loaded,
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    );
+    expect(text).toMatch(/Strategy trend-ensemble: SHADOW/);
+    expect(text).toContain(
+      'Strategy funding-xs: SHADOW - paper portfolio 10000 USDT, no orders, frozen xs-7d-r1d b02b83a2e775d1fd, 12 symbols (U12), daily after 00:00 UTC',
+    );
+    expect(text).toMatch(
+      /Combo trend\+funding \(H6\): SHADOW - derived paper portfolio 10000 USDT from both paper books, pre-registered combo-trend-funding-v1 [0-9a-f]{16}, from 2026-12-18/,
+    );
+  });
+
+  it('shows funding-xs and the combo OFF when not configured', () => {
+    const config = testConfig({});
+    const text = formatStartupBanner(
+      startupBannerFields({
+        config,
+        loaded: { config, path: `${REPO_ROOT}/config/bot.yaml`, hash: 'f'.repeat(64) },
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    );
+    expect(text).toContain('Strategy funding-xs: OFF');
+    expect(text).toContain('Combo trend+funding (H6): OFF');
+  });
 });

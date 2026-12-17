@@ -69,8 +69,8 @@ Lo común a todos los entornos vive en **`config/base.yaml`**; cada entorno es u
 | Fichero | Entorno | Modo | Qué cambia respecto a `base.yaml` |
 | ------- | ------- | ---- | --------------------------------- |
 | `config/base.yaml` | — | — | Todo lo compartido (riesgo, ejecución, market data, logs, Telegram, alertas, estrategias...). No se usa directamente. |
-| `config/testnet.yaml` | testnet | shadow | Default seguro: solo `bot.environment`/`bot.mode`. |
-| `config/mainnet.yaml` | mainnet | shadow | Entorno, `strategies.micro_burst.mode: off` (micro-burst descartada), `trend_ensemble` en shadow, `protection.*` heredados del antiguo config live. Nunca se versiona en `live`. |
+| `config/testnet.yaml` | testnet | shadow | Default seguro: `bot.environment`/`bot.mode` y `funding_xs` en shadow como prueba de humo (la combinación queda en `off`). |
+| `config/mainnet.yaml` | mainnet | shadow | Entorno, `strategies.micro_burst.mode: off` (micro-burst descartada), `trend_ensemble`, `funding_xs` y `combo_trend_funding` en shadow, `protection.*` heredados del antiguo config live. Nunca se versiona en `live`. |
 | `config/testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)): universo y riesgo reducidos, `trend_ensemble: off`, `data_dir`/`logs` y puerto propios, keepalive corto, `testnet_faults`. Overlay versionado con `mode: live` para micro-burst. |
 | `config/testnet-trend-live.yaml` | testnet | **live** | Validación del libro live de trend-ensemble ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live)): micro-burst `off`, `universe.symbols: [SUIUSDT]`, `trend_ensemble.mode: live` con 2000 USDT, `data_dir`/`logs` propios, diagnóstico en 8012. |
 | `config/bot.yaml`, `config/bot.mainnet.yaml`, `config/bot.testnet-live.yaml` | | | **Alias obsoletos** (solo `extends:` del overlay equivalente). Se mantienen **una versión** para que sigan funcionando los comandos existentes y el proceso pm2 que arrancó con `--config config/bot.mainnet.yaml`. Dan exactamente la misma config y el mismo hash que su overlay. |
@@ -130,6 +130,10 @@ overlay.
     error;
   - `strategies.trend_ensemble.mode: live` → error (no soportado);
     `strategies.trend_ensemble.symbols` solo del U12 congelado y sin duplicados;
+  - `strategies.funding_xs.mode` o `strategies.combo_trend_funding.mode` distinto de
+    `off`/`shadow` (p. ej. `live`) → error **en cualquier entorno**;
+    `strategies.funding_xs.symbols` solo del U12 congelado y sin duplicados;
+    `combo_trend_funding.mode: shadow` con `trend_ensemble` o `funding_xs` en `off` → error;
   - `mode: live` sin claves del entorno → error (warning en `config:check`/`--check`).
 - Los errores se listan todos juntos; el proceso sale con código 1.
 
@@ -310,6 +314,40 @@ comentado). `config/testnet-trend-live.yaml` la pone en `live` sobre testnet con
 micro-burst en `off`, `universe.symbols: [SUIUSDT]` (fuera del U12), 2000 USDT de capital
 y `data_dir: data/testnet-trend-live`.
 
+### `strategies.funding_xs`
+
+Cartera de papel de la candidata congelada `xs-7d-r1d` (H3, carry de funding transversal).
+**Solo shadow**: no hay ejecutor real y el esquema rechaza `live` en todos los entornos.
+Ver [strategies/funding-xs.md](strategies/funding-xs.md). La ventana de 7 días, los tercios,
+el bruto 1×, la banda del 25 % y los costes **no son claves**: están congelados en
+`src/strategies/funding-xs/domain/FundingXsDefinition.ts` (huella `b02b83a2e775d1fd`); la
+sección es `.strict()` y fijarlos desde el YAML es un error de arranque.
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `mode` | `off` \| `shadow` | `off` | `shadow`: cartera de papel con datos públicos reales (velas 1h y funding), nunca envía órdenes. `bot.mode` es el techo (`bot.mode: off` la apaga; `bot.mode: live` la deja en shadow). | `shadow` |
+| `paper_equity_usdt` | número > 0 | `10000` | Equity inicial de la cartera de papel. Cambiarlo con estado guardado la desactiva (`STATE_INCOMPATIBLE_WITH_CONFIG`). | |
+| `rebalance_delay_ms` | entero 30000–21600000 | `120000` | Espera tras el cierre de las 00:00 UTC antes de rebalancear. | |
+| `symbols` | lista de símbolos de U12, ≥ 1, sin duplicados | U12 | Universo del estudio. Un subconjunto ya no es la candidata de research (el banner lo avisa). | U12 |
+
+Estado en `<data_dir>/funding-xs/` (`state.json`, `days.jsonl`, caché pública en `market/`).
+
+### `strategies.combo_trend_funding`
+
+Combinación pre-registrada H6 de las dos carteras de papel
+([pre-registro](research/reports/2026-12-combo-trend-funding-v1-prereg.md)): cartera
+**derivada**, sin datos ni órdenes propias. Su construcción (pesos inversos a la volatilidad
+de 60 días, mínimo 20, rebalanceo diario con 8 bps, inicio 2026-12-18) está congelada en
+`src/strategies/combo-trend-funding/domain/ComboTrendFunding.ts` y no es configurable.
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `mode` | `off` \| `shadow` | `off` | `shadow` exige `trend_ensemble` y `funding_xs` distintos de `off` (error de esquema si no). Se apaga sola si `bot.mode: off` apaga alguna pata. | `shadow` |
+| `paper_equity_usdt` | número > 0 | `10000` | Equity inicial de la cartera derivada (solo escala la curva). Cambiarlo con estado guardado la desactiva. | |
+
+Estado en `<data_dir>/combo-trend-funding/`. Se ejecuta 1 min después de la mayor de las
+esperas de las dos patas y reintenta cada 5 min mientras alguna no haya procesado el día.
+
 ### `protection`
 
 Solo para posiciones **no** abiertas por micro-burst (manuales/externas o heredadas):
@@ -400,6 +438,7 @@ lectura (nunca envía órdenes).
 | `telegram.notifications.trades` | booleano | `true` | Entradas, salidas y posiciones. | |
 | `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados). | |
 | `telegram.notifications.trend_daily_summary` | booleano | `true` | Resumen diario de la cartera de papel de trend-ensemble (equity, retorno, drawdown, pesos), si la estrategia corre. | |
+| `telegram.notifications.funding_daily_summary` | booleano | `true` | Ídem para la cartera de papel de funding-xs. La combinación no envía resumen diario (sí el semanal, `npm run ops:shadow:weekly -- --telegram`). | |
 | `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
 | `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
 
