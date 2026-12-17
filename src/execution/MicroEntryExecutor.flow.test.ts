@@ -51,7 +51,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'micro-full-flow-'));
   const tradeSide = options.side ?? 'LONG';
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
-  let store = new FsStateStore('default', 'flow', dir).forSymbol('ETHUSDT');
+  let store = FsStateStore.forDataDir(dir).forSymbol('ETHUSDT');
   cleanups.push(() => store.flush!());
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const identity = createMicroBurstIdentity('b'.repeat(40), 'a'.repeat(64));
@@ -622,7 +622,7 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       await close.close();
       await stop.close();
       ledger.close();
-      store = new FsStateStore('default', 'flow', dir).forSymbol('ETHUSDT');
+      store = FsStateStore.forDataDir(dir).forSymbol('ETHUSDT');
       ledger = new MicroBurstNetLossLedger(ledgerOptions);
       entry = makeEntry();
       stop = makeStop();

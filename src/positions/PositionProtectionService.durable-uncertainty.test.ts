@@ -22,7 +22,7 @@ afterEach(async () => {
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-uncertainty-'));
   cleanup.push(async () => fs.rmSync(dir, { recursive: true, force: true }));
-  let store = new FsStateStore('default', 'test', dir).forSymbol('ADAUSDT');
+  let store = FsStateStore.forDataDir(dir).forSymbol('ADAUSDT');
   cleanup.push(() => store.flush());
   store.set({
     mode: 'SHORT_RIDE',
@@ -146,7 +146,7 @@ function fixture() {
       closeVisible = true;
     },
     reload: () => {
-      store = new FsStateStore('default', 'test', dir).forSymbol('ADAUSDT');
+      store = FsStateStore.forDataDir(dir).forSymbol('ADAUSDT');
     },
   };
 }

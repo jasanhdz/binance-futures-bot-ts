@@ -277,9 +277,11 @@ describe('e2e: risk halts', () => {
     const bot = await boot({ config: { risk: { min_cooldown_ms: 60_000 } } });
     await loseAtStop(bot);
     const history = fs
-      .readdirSync(`${bot.logsDir}/aegis`)
-      .filter((file) => file.startsWith('turbo_trades_'))
-      .flatMap((file) => fs.readFileSync(`${bot.logsDir}/aegis/${file}`, 'utf8').trim().split('\n'))
+      .readdirSync(`${bot.logsDir}/trade-history`)
+      .filter((file) => file.startsWith('trades-'))
+      .flatMap((file) =>
+        fs.readFileSync(`${bot.logsDir}/trade-history/${file}`, 'utf8').trim().split('\n'),
+      )
       .map((line) => JSON.parse(line));
     const closed = history.filter((row) => row.status === 'CLOSED');
     expect(closed).toHaveLength(1);

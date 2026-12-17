@@ -1,7 +1,7 @@
 import { BinanceExchange } from '../exchange/BinanceAdapter';
 import { TelegramService } from '../notifications/TelegramAdapter';
 import { FsLogger } from '../observability/FsLogger';
-import { FsStateStore } from '../persistence/FsStateStore';
+import { openStateStore } from './StateComposition';
 import { binanceConnection } from '../config/views';
 import { TradingSettings } from '../config/TradingSettings';
 import type { Notifier } from '../notifications/Notifier';
@@ -48,12 +48,6 @@ class TelegramNotifier implements Notifier {
   }
 }
 
-/**
- * Historical state file name. Kept unchanged so existing per-symbol state
- * (<runtime.data_dir>/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json) keeps loading after restart.
- */
-const STATE_FILE_NAME = 'aegis_state.json';
-
 export function createApplicationInfrastructure(ctx: AppContext) {
   const { config, secrets } = ctx;
   // Telegram is used only when enabled in YAML and credentials exist in .env.
@@ -75,6 +69,8 @@ export function createApplicationInfrastructure(ctx: AppContext) {
         : undefined,
   });
   telegram = telegramEnabled ? new TelegramService(secrets.telegram, logger) : null;
+  // Layout migration + state store first: nothing else has opened data_dir/logs_dir yet.
+  const stateStore = openStateStore(ctx.paths, logger);
   const faults = config.testnet_faults;
   // The schema already rejects active faults on mainnet; this is a second, local guard.
   const faultsActive =
@@ -126,7 +122,7 @@ export function createApplicationInfrastructure(ctx: AppContext) {
           paperEquityUsdt: config.execution.shadow_paper_equity_usdt,
         })
       : exchange,
-    stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir, logger),
+    stateStore,
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {
       codeCommitSha: ctx.build.commit,

@@ -22,6 +22,7 @@
     "bench:market-data": "node --expose-gc -r ts-node/register/transpile-only research/bench/MarketDataBenchCli.ts",
     "bench:market-data:profile": "node --expose-gc --cpu-prof --cpu-prof-dir=.cpu-profiles -r ts-node/register/transpile-only research/bench/MarketDataBenchCli.ts",
     "ops:unlock-journals": "ts-node src/ops/UnlockJournalsCli.ts",
+    "ops:migrate-state": "ts-node src/ops/MigrateStateCli.ts",
     "ops:shadow:trend-report": "ts-node -P research/tsconfig.json research/shadow/TrendShadowReportCli.ts",
     "research:record:freeze": "ts-node -P research/tsconfig.json research/record/MicroBurstCollectorFreeze.ts",
     "research:record:supervise": "ts-node -P research/tsconfig.json research/record/MicroBurstCaptureSupervisor.ts",

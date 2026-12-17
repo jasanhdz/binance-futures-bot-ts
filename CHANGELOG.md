@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — nombres persistidos neutros (layout v2) con migración automática
+
+- **Layout v2:** estado en `data/state/global.json` y `data/state/symbols/<SYMBOL>.json`
+  (antes `data/state_PROD_AEGIS_STATE_JSON[_<SYMBOL>].json`); historial de operaciones en
+  `logs/trade-history/{signals,trades,trade-events,account-snapshots}-<FECHA>.jsonl`
+  (antes `logs/aegis/turbo_*_<FECHA>.jsonl` y `account_snapshots_*`). Tabla completa en
+  [ARCHITECTURE.md](docs/ARCHITECTURE.md#migración-de-layout-v1--v2).
+- **Migración automática al arrancar** (`src/persistence/migrations/`), antes de abrir
+  estado, journals o ledger: renombrado atómico (copia + fsync + rename entre
+  dispositivos), idempotente y reanudable tras un crash, con lock, `data/.layout-version`,
+  `data/migrations.log` y `data/legacy-backup/<id>/` para lo retirado (`state_PROD.json`,
+  `state_PROD_PHANTOM_STATE_JSON.json`, `.tmp`/`.bak-*`, `phantom_*.json`,
+  `runtime/aegis_consecutive_loss_state.json`). Nunca borra datos. Con nombre antiguo y
+  nuevo distintos se detiene sin tocar nada (`LAYOUT_MIGRATION_CONFLICT`).
+- **`npm run ops:migrate-state`**: dry-run del plan (`--apply` para aplicarlo);
+  `--check` muestra el estado del layout.
+- El contenido no se reescribe: `positionOwner: 'AEGIS'`, `AEGIS_TURBO`/`MOMENTUM_RIDE` y
+  los ids `AEGIS-TURBO-…` se siguen leyendo como valores heredados.
+- `research:audit:account` lee `data/state/symbols/` y marca como no fiable el estado
+  todavía sin migrar. Eliminado el lector heredado del contador de pérdidas de Aegis
+  (`StrategyLossStateStore` `legacy`), que no se usaba.
+- **Actualizar:** copia `data/` y `logs/`, ejecuta el dry-run (RUNBOOK, "Actualizar").
+  Un rollback a un build anterior necesita restaurar esa copia.
+
 ## Unreleased — configuración en capas (base + overlays) y micro-burst off en mainnet
 
 - **Config en capas.** `config/base.yaml` guarda todo lo compartido; cada entorno es un

@@ -47,7 +47,7 @@ function fixture(maxConsecutiveLosses?: number) {
       stopStressBps: 10,
     },
   );
-  const store = new FsStateStore('default', 'fixture', dir).forSymbol('ETHUSDT');
+  const store = FsStateStore.forDataDir(dir).forSymbol('ETHUSDT');
   cleanup.push(async () => {
     await store.flush!();
   });

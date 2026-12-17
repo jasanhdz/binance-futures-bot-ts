@@ -5,7 +5,7 @@ import { type StateStore } from './StateStore';
 import { type BotState } from '../shared/types';
 import type { Logger } from '../observability/Logger';
 
-import { defaultRuntimePaths } from '../config/paths';
+import { globalStatePath, symbolStateDir, symbolStateFileName } from './StateLayout';
 
 const defaultState: BotState = { mode: 'IDLE' };
 
@@ -13,33 +13,36 @@ function ensureDir(directory: string) {
   if (!fs.existsSync(directory)) fs.mkdirSync(directory, { recursive: true });
 }
 
-function sanitizeKey(key: string) {
-  return key.toUpperCase().replace(/[^A-Z0-9]/g, '_');
-}
-
+/**
+ * JSON state on disk: the account-wide store (`<data_dir>/state/global.json`) and one
+ * store per symbol (`<data_dir>/state/symbols/<SYMBOL>.json`, via `forSymbol`). Older
+ * file names are moved here by the layout migration before any store is opened.
+ */
 export class FsStateStore implements StateStore {
   private readonly symbolStores = new Map<string, FsStateStore>();
-  private readonly statePath: string;
+  private readonly directory: string;
   private memoryCache: BotState;
   private savePromise: Promise<void> | null = null;
   private pendingSave: boolean = false;
   private saveError: unknown;
 
+  /** Account-wide store of `dataDir` (`runtime.data_dir`); symbol stores via `forSymbol`. */
+  static forDataDir(dataDir: string, logger?: Pick<Logger, 'error'>): FsStateStore {
+    return new FsStateStore(globalStatePath(dataDir), symbolStateDir(dataDir), logger);
+  }
+
   constructor(
-    private readonly key: string = 'default',
-    private readonly scope = 'prod',
-    /** Absolute directory (`runtime.data_dir`). */
-    private readonly baseDir = defaultRuntimePaths().dataDir,
+    /** Absolute path of this store's JSON file. */
+    private readonly statePath: string,
+    /** Directory of the per-symbol stores; undefined for a symbol store. */
+    private readonly symbolDir?: string,
     /** Background save failures are reported here (the composition root always injects it). */
     private readonly logger?: Pick<Logger, 'error'>,
   ) {
-    const scopeSuffix = this.scope ? `_${sanitizeKey(this.scope)}` : '';
-    const keySuffix = key === 'default' ? '' : `_${sanitizeKey(key)}`;
-    this.statePath = path.join(baseDir, `state${scopeSuffix}${keySuffix}.json`);
-
-    // Carga inicial SÍNCRONA (solo al arrancar el bot, esto está bien)
+    this.directory = path.dirname(statePath);
+    // Synchronous initial load (startup only).
     try {
-      ensureDir(baseDir);
+      ensureDir(this.directory);
       if (fs.existsSync(this.statePath)) {
         const raw = fs.readFileSync(this.statePath, 'utf8');
         this.memoryCache = parseState(raw);
@@ -75,11 +78,12 @@ export class FsStateStore implements StateStore {
   }
 
   forSymbol(symbol: string): FsStateStore {
-    const key = sanitizeKey(symbol);
-    let store = this.symbolStores.get(key);
+    if (!this.symbolDir) throw new Error('STATE_STORE_HAS_NO_SYMBOL_STORES');
+    const fileName = symbolStateFileName(symbol);
+    let store = this.symbolStores.get(fileName);
     if (!store) {
-      store = new FsStateStore(`${this.key}_${key}`, this.scope, this.baseDir, this.logger);
-      this.symbolStores.set(key, store);
+      store = new FsStateStore(path.join(this.symbolDir, fileName), undefined, this.logger);
+      this.symbolStores.set(fileName, store);
     }
     return store;
   }
@@ -130,7 +134,7 @@ export class FsStateStore implements StateStore {
       await file.close();
       file = undefined;
       await fsPromises.rename(tempPath, this.statePath);
-      const directory = await fsPromises.open(this.baseDir, 'r');
+      const directory = await fsPromises.open(this.directory, 'r');
       try {
         await directory.sync();
       } finally {

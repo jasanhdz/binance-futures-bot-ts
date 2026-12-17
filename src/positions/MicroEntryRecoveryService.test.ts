@@ -53,7 +53,7 @@ const request: DurableEntryRequest = {
 function fixture(durableStop = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'micro-recovery-'));
   dirs.push(dir);
-  const root = new FsStateStore('default', 'fixture', dir);
+  const root = FsStateStore.forDataDir(dir);
   const store = root.forSymbol('ETHUSDT');
   const position = { sideMode: 'BOTH' as const, qtyAbs: 2, entryPrice: 100, leverage: 10 };
   const evidence: RecoverableEntryPosition = {
@@ -93,7 +93,7 @@ function fixture(durableStop = false) {
       minNotional: 5,
     })),
     placeStopClose: vi.fn(async () => {
-      expect(new FsStateStore('default', 'fixture', dir).forSymbol('ETHUSDT').get()).toMatchObject({
+      expect(FsStateStore.forDataDir(dir).forSymbol('ETHUSDT').get()).toMatchObject({
         lastTradeId: request.parentTradeId,
         microStopSubmission: { tradeId: request.parentTradeId },
       });
@@ -161,7 +161,7 @@ describe('Micro entry recovery with durable state and the runtime protection ser
     f.evidence.position.leverage = 20;
     const receipt = { avgPrice: 100, orderId: '123' };
     expect(await f.service.recover(contextual, receipt)).toMatchObject({ status: 'PROTECTED' });
-    const recovered = new FsStateStore('default', 'fixture', f.dir).forSymbol('ETHUSDT').get();
+    const recovered = FsStateStore.forDataDir(f.dir).forSymbol('ETHUSDT').get();
     expect(recovered).toMatchObject({
       microBurstTradePolicy: policy,
       microBurstPnlUnverified: true,
@@ -330,7 +330,7 @@ describe('Micro entry recovery with durable state and the runtime protection ser
     });
     expect(f.exchange.marketOpen).not.toHaveBeenCalled();
     expect(f.exchange.placeTpClose).not.toHaveBeenCalled();
-    const restartedRoot = new FsStateStore('default', 'fixture', f.dir);
+    const restartedRoot = FsStateStore.forDataDir(f.dir);
     const recovered = new MicroEntryRecoveryService({
       exchange: f.exchange,
       stateForSymbol: (s) => restartedRoot.forSymbol(s),
@@ -350,7 +350,7 @@ describe('Micro entry recovery with durable state and the runtime protection ser
       'PENDING',
     );
     await f.store.flush!();
-    const root = new FsStateStore('default', 'fixture', f.dir);
+    const root = FsStateStore.forDataDir(f.dir);
     const restarted = new MicroEntryRecoveryService({
       exchange: f.exchange,
       stateForSymbol: (s) => root.forSymbol(s),

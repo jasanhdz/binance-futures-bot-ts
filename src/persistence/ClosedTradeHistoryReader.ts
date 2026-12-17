@@ -3,6 +3,7 @@ import path from 'path';
 import type { ClosedTradeOutcome } from '../risk/ConsecutiveLossTracker';
 import { isVerifiedBotMetricRecord } from './TradeOwnership';
 import { tradeHistoryDir } from './TradeHistoryLogger';
+import { TRADE_HISTORY_TRADES_FILE } from './StateLayout';
 import { isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
 
 type CachedFile<T> = { ino: number; mtimeMs: number; size: number; outcomes: T[] };
@@ -18,7 +19,7 @@ async function readCachedOutcomeFiles<T>(
   let files: string[];
   try {
     files = (await fs.readdir(baseDir))
-      .filter((file) => /^turbo_trades_\d{4}-\d{2}-\d{2}\.jsonl$/.test(file))
+      .filter((file) => TRADE_HISTORY_TRADES_FILE.test(file))
       .sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];

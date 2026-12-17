@@ -213,10 +213,14 @@ puerto `Exchange`, fábricas de WebSocket y reloj local; solo los conecta
 CLIs de operador del kit de validación en testnet: `TestnetForceEntry*.ts`
 (`npm run ops:testnet:force-entry`: una entrada sintética por `MicroEntryExecutor.open`
 sobre el runtime compuesto normal) y `TestnetSessionReport*.ts`
-(`npm run ops:testnet:report`: PASS/FAIL/NOT-SEEN a partir de los logs JSON).
+(`npm run ops:testnet:report`: PASS/FAIL/NOT-SEEN a partir de los logs JSON);
+`UnlockJournals*.ts` (`npm run ops:unlock-journals`) y `MigrateStateCli.ts`
+(`npm run ops:migrate-state`: plan/aplicación de la migración de layout).
 
 ### `persistence/`
-`FsStateStore.ts` (estado por símbolo en JSON), `SymbolStateRegistry.ts`,
+`StateLayout.ts` (rutas del layout v2), `migrations/` (migración versionada del layout,
+ver [Persistencia](#migración-de-layout-v1--v2)), `FsStateStore.ts` (estado global y por
+símbolo en JSON), `SymbolStateRegistry.ts`,
 `MicroBurstNetLossLedger.ts` (SQLite), `MicroUtcClock.ts`, `TradeHistoryLogger.ts` +
 `ClosedTradeHistoryReader.ts`, `StrategyLossStateStore.ts` + `StrategyLossStateRegistry.ts`,
 `TradeOwnership.ts`, `TradeProvenance.ts`.
@@ -275,7 +279,7 @@ sequenceDiagram
     MEE->>J: cierre MARKET reduce-only
     MEE->>MEE: bloquear símbolo block_symbol_after_stop_failure_ms + alerta
   else protegido
-    MEE->>MEE: persistir propiedad (state_*_SYMBOL.json) + historial
+    MEE->>MEE: persistir propiedad (state/symbols/SYMBOL.json) + historial
   end
   loop cada tick
     SUP->>BX: confirmar stop
@@ -368,8 +372,8 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 
 | Ruta | Qué guarda |
 | ---- | ---------- |
-| `data/state_PROD_AEGIS_STATE_JSON.json` | Estado global: riesgo del día (`dailyRisk`: trades, balance de inicio). |
-| `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` | Estado por símbolo: modo, propiedad, ids de trade/orden, política congelada, stop, cuarentenas. |
+| `data/state/global.json` | Estado global: riesgo del día (`dailyRisk`: trades, balance de inicio). |
+| `data/state/symbols/<SYMBOL>.json` | Estado por símbolo: modo, propiedad, ids de trade/orden, política congelada, stop, cuarentenas. |
 | `data/runtime/entry-mutations-binance-futures-bot-primary-<testnet\|production>.jsonl` | Journal durable de órdenes de entrada (+ `.lock`). |
 | `data/runtime/stop-mutations-…jsonl`, `close-mutations-…jsonl` | Journals de stops y cierres. |
 | `data/runtime/micro-net-loss/micro-net-loss-binance-key-<sha256>-<testnet\|production>.sqlite` | Ledger de pérdidas netas, halt y bloqueos de símbolo tras fallo de stop (WAL). Directorio con permisos 0700. La clave API solo aparece como hash. |
@@ -377,7 +381,7 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `data/strategy-telemetry/events-v2.jsonl` | Telemetría de estrategia (mismo presupuesto de disco que la black box). |
 | `data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl` (+ `.timing.jsonl`), `…/market-snapshots/snapshots-v2.jsonl` | Black box: las decisiones que elige `observability.decision_blackbox` y, para las de replay completo, la instantánea de mercado. Rotación a 256 MB con gzip; retención y presupuesto de disco de la misma sección. |
 | `logs/history-YYYY-MM-DD.log` | Log JSON (si `logging.to_file`), retención `logging.retain_days`. |
-| `logs/aegis/turbo_signals_*.jsonl`, `turbo_trades_*.jsonl`, `turbo_trade_events_*.jsonl` | Historial de operaciones (aperturas, cierres, eventos). Se relee al arrancar para cooldown y pérdida diaria. |
+| `logs/trade-history/signals-*.jsonl`, `trades-*.jsonl`, `trade-events-*.jsonl`, `account-snapshots-*.jsonl` | Historial de operaciones (señales, aperturas, cierres, eventos), un fichero por día UTC. Se relee al arrancar para cooldown y pérdida diaria. |
 | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/trades/`, `…/trade-events/` | Señales y operaciones simuladas de shadow. |
 | `logs/micro-burst/prospective-exits.jsonl` | Captura prospectiva de salidas (si `prospective_validation.enabled`). |
 | `data/micro-burst/market-data/`, `data/micro-burst/micro_burst_research.sqlite` | Archivo de mercado para investigación (si `market_archive.enabled`); `market_archive.root_dir` / `sqlite_path`, relativas a `runtime.data_dir`. |
@@ -385,13 +389,58 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `data/trend-ensemble/days.jsonl` | Un registro por día procesado: señales y pesos objetivo, fills de papel (precio y su fuente), funding, equity al cierre, drawdown. Se escribe (fsync) **antes** que `state.json`. |
 | `data/trend-ensemble/market/<SYMBOL>.json` | Caché de días completos (desde 2020-01-01) y eventos de funding de cada símbolo. |
 | `$TMPDIR/trading_system-binance-shared-rate-limit.sqlite3` | Presupuesto de rate-limit compartido entre procesos. |
+| `data/.layout-version` | Versión del layout persistido (hoy `2`; si falta, `1` = layout heredado). |
+| `data/migrations.log` | Registro (append + fsync) de cada paso de las migraciones de layout. |
+| `data/legacy-backup/<id>/` | Ficheros retirados o copiados entre dispositivos por una migración (nunca se borran). `<id>` = hora de inicio de la migración. |
 
-**Nombres heredados.** `state_PROD_AEGIS_STATE_JSON_*` (clave `aegis_state.json`),
-el directorio `logs/aegis/` y los prefijos `turbo_*` vienen de la estrategia Aegis
-eliminada. Se mantienen a propósito: renombrarlos haría que un bot actualizado no
-encontrara el estado de posiciones abiertas ni el historial con el que calcula cooldown y
-pérdida diaria. Igualmente se aceptan al leer los ids retirados `AEGIS_TURBO` y
-`MOMENTUM_RIDE` y el propietario `AEGIS` (se tratan como posiciones externas protegidas).
+### Migración de layout (v1 → v2)
+
+Los nombres persistidos de la era Aegis se sustituyeron por nombres neutros. La migración
+(`src/persistence/migrations/`) se ejecuta **sola al arrancar**, en
+`createApplicationInfrastructure`, antes de abrir el estado, los journals, el ledger o
+el historial; también a mano con `npm run ops:migrate-state` (dry-run por defecto). Es el
+único código que conoce los nombres antiguos.
+
+| v1 (heredado) | v2 |
+| ------------- | -- |
+| `data/state_PROD_AEGIS_STATE_JSON.json` | `data/state/global.json` |
+| `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` | `data/state/symbols/<SYMBOL>.json` |
+| `logs/aegis/turbo_signals_<FECHA>.jsonl` | `logs/trade-history/signals-<FECHA>.jsonl` |
+| `logs/aegis/turbo_trades_<FECHA>.jsonl` | `logs/trade-history/trades-<FECHA>.jsonl` |
+| `logs/aegis/turbo_trade_events_<FECHA>.jsonl` | `logs/trade-history/trade-events-<FECHA>.jsonl` |
+| `logs/aegis/account_snapshots_<FECHA>.jsonl` | `logs/trade-history/account-snapshots-<FECHA>.jsonl` |
+| `data/state_PROD.json`, `data/state_PROD_PHANTOM_STATE_JSON.json`, otros `state_PROD*` (`.tmp`, `.bak-*`), `data/phantom_*.json`, `data/runtime/aegis_consecutive_loss_state.json` | `data/legacy-backup/<id>/…` (ya no los lee nadie) |
+| `logs/aegis/` | se elimina cuando queda vacío (los ficheros no reconocidos se quedan y se listan en el plan) |
+
+El historial va a `logs/trade-history/` (no `logs/history/`) para no confundirlo con los
+logs `logs/history-YYYY-MM-DD.log`. Journals, ledger, `strategy-loss`, black box,
+telemetría y trend-ensemble ya tenían nombres neutros y no cambian.
+
+**Seguridad.**
+
+- El plan se calcula sin escribir nada. Si un nombre antiguo y su nombre nuevo existen
+  ambos con contenido distinto (**conflicto**), la migración no toca nada y el bot no
+  arranca (`LAYOUT_MIGRATION_CONFLICT`); si son idénticos, el antiguo va a
+  `legacy-backup/`.
+- Cada movimiento es un `rename` en el mismo sistema de ficheros (atómico) + fsync de los
+  directorios. Si cruza dispositivos (`EXDEV`): copia a `<nuevo>.migrating`, fsync,
+  `rename`, y el original va a `<raíz>/legacy-backup/<id>/` (para `logs/`, dentro de
+  `logs/legacy-backup/`).
+- Idempotente y reanudable: cada paso comprueba el estado del disco. Un crash en cualquier
+  punto se completa en el siguiente arranque, con el mismo `<id>` (marcador
+  `data/.layout-migration.json`). Un lock `data/.layout-migration.lock` (pid + host) evita
+  dos migraciones a la vez; el de un pid muerto del mismo host se recupera.
+- `.layout-version` se escribe al final. Un layout más nuevo que el build
+  (`LAYOUT_VERSION_UNSUPPORTED`) también impide arrancar. Las migraciones se re-planifican
+  en cada arranque: si reaparecen ficheros heredados (p. ej. al restaurar una copia
+  antigua) se migran o se detecta el conflicto.
+- El contenido de los ficheros no se reescribe. Los identificadores heredados dentro del
+  estado y del historial (`positionOwner: 'AEGIS'`, estrategias `AEGIS_TURBO` /
+  `MOMENTUM_RIDE`, ids `AEGIS-TURBO-…` / `MOMENTUM-RIDE-…`, contadores `MICRO_BURST_V1`)
+  son evidencia de propiedad y de contabilidad (resolución de propiedad, ledger, client
+  order ids) y se siguen aceptando al leer: las posiciones retiradas se tratan como
+  externas protegidas.
+- `node dist/main.js --check` informa del estado del layout sin modificarlo.
 
 ## Estrategias de cartera (trend-ensemble)
 

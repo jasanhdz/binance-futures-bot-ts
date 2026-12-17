@@ -139,7 +139,7 @@ coste de 0, 10, 14, 20 y 30 bps (`DEFAULT_COST_SCENARIOS`).
 | Eventos de estrategia | `data/strategy-telemetry/events-v2.jsonl` |
 | Señales shadow (precio, niveles, stop, objetivo, room, R:R, momentum, cohorte, commit, hash) | `logs/micro-burst/shadow-signals/` |
 | Operaciones y eventos shadow | `logs/micro-burst/shadow/trades/`, `logs/micro-burst/shadow/trade-events/` |
-| Operaciones reales (apertura, cierre, eventos) | `logs/aegis/turbo_*.jsonl` |
+| Operaciones reales (apertura, cierre, eventos) | `logs/trade-history/*.jsonl` |
 | Salidas prospectivas (opcional) | `logs/micro-burst/prospective-exits.jsonl` |
 | Diagnóstico de admisión (por qué se denegó una entrada) | log (`micro_burst_live_entry_denied`, `EntryGateDiagnostics`) |
 

@@ -40,32 +40,11 @@ describe('StrategyHistoryLogger', () => {
       path.join(__dirname, 'fixtures', 'strategy-history-signal.golden.jsonl'),
       'utf8',
     );
-    await expect(fs.readFile(path.join(tempDir, 'signals_2026-08-26.jsonl'), 'utf8')).resolves.toBe(
+    await expect(fs.readFile(path.join(tempDir, 'signals-2026-08-26.jsonl'), 'utf8')).resolves.toBe(
       golden,
     );
     await expect(
-      fs.readFile(path.join(tempDir, 'trade_events_2026-08-26.jsonl'), 'utf8'),
+      fs.readFile(path.join(tempDir, 'trade-events-2026-08-26.jsonl'), 'utf8'),
     ).resolves.toContain('"event":"SIGNAL_RECEIVED"');
-  });
-
-  it('can be configured with legacy file names without moving historical paths', async () => {
-    const logger = new StrategyHistoryLogger({
-      baseDir: tempDir,
-      filePrefixes: {
-        signals: 'turbo_signals',
-        trades: 'turbo_trades',
-        trade_events: 'turbo_trade_events',
-        account_snapshots: 'account_snapshots',
-      },
-    });
-    await logger.logSignal({
-      timestamp: '2026-08-26T10:15:00.000Z',
-      symbol: 'BTCUSDT',
-      strategy: 'MICRO_BURST',
-      mode: 'LIVE',
-    });
-    await expect(
-      fs.stat(path.join(tempDir, 'turbo_signals_2026-08-26.jsonl')),
-    ).resolves.toBeTruthy();
   });
 });

@@ -43,10 +43,6 @@ export interface StrategyLossStateStoreOptions {
   /** Absolute `runtime.data_dir` (used when filePath is omitted). */
   dataDir?: string;
   invalidStateError?: string;
-  legacy?: {
-    filePath: string;
-    schemaId: string;
-  };
 }
 
 const safeStrategyFileName = (strategyId: string): string =>
@@ -60,7 +56,6 @@ export class StrategyLossStateStore implements StrategyLossStateStorePort {
   readonly strategyId: string;
   private readonly filePath: string;
   private readonly invalidStateError: string;
-  private readonly legacy?: StrategyLossStateStoreOptions['legacy'];
 
   constructor(options: StrategyLossStateStoreOptions) {
     if (!options.strategyId.trim()) throw new Error('STRATEGY_ID_REQUIRED');
@@ -74,13 +69,10 @@ export class StrategyLossStateStore implements StrategyLossStateStorePort {
         `${safeStrategyFileName(this.strategyId)}.json`,
       );
     this.invalidStateError = options.invalidStateError ?? 'STRATEGY_LOSS_STATE_INVALID';
-    this.legacy = options.legacy;
   }
 
   async read(mode: string): Promise<StrategyLossState | null> {
-    const canonical = await this.readCanonical(mode);
-    if (canonical) return canonical;
-    return this.readLegacy(mode);
+    return this.readCanonical(mode);
   }
 
   private async readCanonical(mode: string): Promise<StrategyLossState | null> {
@@ -94,45 +86,6 @@ export class StrategyLossStateStore implements StrategyLossStateStorePort {
     const state = JSON.parse(raw) as Partial<StrategyLossState>;
     this.assertValid(state, mode);
     return state as StrategyLossState;
-  }
-
-  private async readLegacy(mode: string): Promise<StrategyLossState | null> {
-    if (!this.legacy) return null;
-    let raw: string;
-    try {
-      raw = await fs.readFile(this.legacy.filePath, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
-    const legacy = JSON.parse(raw) as Record<string, unknown>;
-    if (
-      legacy.schema_id !== this.legacy.schemaId ||
-      legacy.mode !== mode ||
-      !Number.isInteger(legacy.consecutive_losses) ||
-      Number(legacy.consecutive_losses) < 0
-    ) {
-      throw new Error(this.invalidStateError);
-    }
-    const migrated: StrategyLossState = {
-      schema_id: STRATEGY_LOSS_STATE_SCHEMA,
-      strategy_id: this.strategyId,
-      mode,
-      consecutive_losses: Number(legacy.consecutive_losses),
-      total_losses: 0,
-      total_wins: 0,
-      last_result: Number(legacy.consecutive_losses) > 0 ? 'LOSS' : null,
-      updated_at:
-        typeof legacy.updated_at === 'string' ? legacy.updated_at : new Date().toISOString(),
-      last_trade_id: typeof legacy.last_trade_id === 'string' ? legacy.last_trade_id : null,
-      reset_authority:
-        typeof legacy.reset_authority === 'string'
-          ? legacy.reset_authority
-          : 'LEGACY_STATE_MIGRATION',
-      reset_at: typeof legacy.reset_at === 'string' ? legacy.reset_at : new Date().toISOString(),
-    };
-    await this.write(migrated);
-    return migrated;
   }
 
   private assertValid(state: Partial<StrategyLossState>, mode: string): void {

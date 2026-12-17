@@ -154,7 +154,7 @@ export async function startSimulatedBot(options: SimulatedBotOptions) {
     codeCommitSha: 'b'.repeat(40),
     configHash: 'a'.repeat(64),
   });
-  const stateStore = new FsStateStore('aegis_state.json', undefined, dataDir);
+  const stateStore = FsStateStore.forDataDir(dataDir);
   const infrastructure = {
     ctx: {
       config,

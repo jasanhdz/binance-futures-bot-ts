@@ -11,6 +11,8 @@ import {
 } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { loadSecrets, type BinanceCredentials } from '../../../src/config/secrets';
+import { symbolStateDir } from '../../../src/persistence/StateLayout';
+import { legacyDataStateFiles } from '../../../src/persistence/migrations/v2NeutralNames';
 import { optionValue, printHelp, wantsHelp } from '../../shared/cli';
 import {
   AUDIT_MODE,
@@ -115,16 +117,17 @@ export function scanLocalState(stateRoot: string): LocalStateSummary {
     summary.incomplete_state_count = 1;
     return summary;
   }
-  const names = readdirSync(stateRoot).filter(
-    (name) => name.startsWith('state_PROD_AEGIS_STATE_JSON') && name.endsWith('.json'),
-  );
+  // State written in the pre-migration layout has not been brought to the current
+  // layout yet (the bot migrates it at startup): it cannot be trusted as current.
+  summary.incomplete_state_count += legacyDataStateFiles(stateRoot).length;
+  const symbolsDir = symbolStateDir(stateRoot);
+  const entries = existsSync(symbolsDir) ? readdirSync(symbolsDir) : [];
+  const names = entries.filter((name) => name.endsWith('.json'));
   summary.state_file_count = names.length;
-  summary.mutation_in_flight = readdirSync(stateRoot).some(
-    (name) => name.startsWith('state_PROD_AEGIS_STATE_JSON') && name.includes('.tmp'),
-  );
+  summary.mutation_in_flight = entries.some((name) => name.includes('.tmp'));
   for (const name of names) {
     try {
-      const value = JSON.parse(readFileSync(resolve(stateRoot, name), 'utf8')) as Record<
+      const value = JSON.parse(readFileSync(resolve(symbolsDir, name), 'utf8')) as Record<
         string,
         unknown
       >;

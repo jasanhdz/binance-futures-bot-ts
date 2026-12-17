@@ -9,6 +9,7 @@ describe('FsStateStore', () => {
 
   beforeEach(async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fs-state-'));
+    await fs.mkdir(path.join(directory, 'state', 'symbols'), { recursive: true });
   });
 
   afterEach(async () => {
@@ -16,7 +17,7 @@ describe('FsStateStore', () => {
   });
 
   it('round-trips daily risk state', async () => {
-    const state = new FsStateStore('default', 'test', directory);
+    const state = FsStateStore.forDataDir(directory);
     state.set({
       dailyRisk: {
         dayKey: 20600,
@@ -27,7 +28,7 @@ describe('FsStateStore', () => {
     });
     await state.flush();
 
-    expect(new FsStateStore('default', 'test', directory).get().dailyRisk).toEqual({
+    expect(FsStateStore.forDataDir(directory).get().dailyRisk).toEqual({
       dayKey: 20600,
       tradesToday: 2,
       strategyTradesToday: { MICRO_BURST: 2 },
@@ -36,7 +37,7 @@ describe('FsStateStore', () => {
   });
 
   it('combines persisted Micro counters at the read boundary without changing historical IDs or file bytes', async () => {
-    const file = path.join(directory, 'state_TEST.json');
+    const file = path.join(directory, 'state', 'global.json');
     const original = JSON.stringify({
       mode: 'IDLE',
       lastStrategy: 'MICRO_BURST_V1',
@@ -51,7 +52,7 @@ describe('FsStateStore', () => {
       },
     });
     await fs.writeFile(file, original);
-    const restored = new FsStateStore('default', 'test', directory).get();
+    const restored = FsStateStore.forDataDir(directory).get();
     expect(restored.dailyRisk?.strategyTradesToday).toEqual({ MICRO_BURST: 5 });
     expect(restored).toMatchObject({
       lastStrategy: 'MICRO_BURST_V1',
@@ -64,11 +65,11 @@ describe('FsStateStore', () => {
   });
 
   it('preserves the stop submission latch across a fresh store instance', async () => {
-    const state = new FsStateStore('default', 'test', directory);
+    const state = FsStateStore.forDataDir(directory);
     const submission = { attemptedAt: 1234, stopPrice: 99, tradeId: 'micro-1' };
     state.set({ microProtectionBlocked: true, microStopSubmission: submission });
     await state.flush();
-    expect(new FsStateStore('default', 'test', directory).get()).toMatchObject({
+    expect(FsStateStore.forDataDir(directory).get()).toMatchObject({
       microProtectionBlocked: true,
       microStopSubmission: submission,
     });
@@ -81,28 +82,34 @@ describe('FsStateStore', () => {
     null,
   ])('rejects malformed persisted stop submission %j', async (microStopSubmission) => {
     await fs.writeFile(
-      path.join(directory, 'state_TEST.json'),
+      path.join(directory, 'state', 'global.json'),
       JSON.stringify({ mode: 'LONG_RIDE', microStopSubmission }),
     );
-    expect(() => new FsStateStore('default', 'test', directory)).toThrow('BOT_STATE_LOAD_FAILED');
+    expect(() => FsStateStore.forDataDir(directory)).toThrow('BOT_STATE_LOAD_FAILED');
   });
 
   it('reports a failed background save through the injected logger (child stores too)', async () => {
     const logger = { error: vi.fn() };
-    const state = new FsStateStore('default', 'test', directory, logger);
+    const state = FsStateStore.forDataDir(directory, logger);
     const child = state.forSymbol('ETHUSDT');
     // A directory in place of the temp file makes the write fail.
-    await fs.mkdir(path.join(directory, 'state_TEST_DEFAULT_ETHUSDT.json.tmp'));
+    await fs.mkdir(path.join(directory, 'state', 'symbols', 'ETHUSDT.json.tmp'));
     child.set({ lastTradeId: 'x' });
     await expect(child.flush()).rejects.toThrow();
     expect(logger.error).toHaveBeenCalledWith(
       'state_save_failed',
-      expect.objectContaining({ path: path.join(directory, 'state_TEST_DEFAULT_ETHUSDT.json') }),
+      expect.objectContaining({ path: path.join(directory, 'state', 'symbols', 'ETHUSDT.json') }),
+    );
+  });
+
+  it('a symbol store has no nested symbol stores', () => {
+    expect(() => FsStateStore.forDataDir(directory).forSymbol('BTCUSDT').forSymbol('X')).toThrow(
+      'STATE_STORE_HAS_NO_SYMBOL_STORES',
     );
   });
 
   it('flushes pending writes and keeps child stores in the custom directory', async () => {
-    const state = new FsStateStore('default', 'test', directory);
+    const state = FsStateStore.forDataDir(directory);
     const child = state.forSymbol?.('ethusdt');
     expect(state.forSymbol('ETHUSDT')).toBe(child);
     expect(child).toBeDefined();
@@ -112,7 +119,7 @@ describe('FsStateStore', () => {
 
     expect(
       JSON.parse(
-        await fs.readFile(path.join(directory, 'state_TEST_DEFAULT_ETHUSDT.json'), 'utf8'),
+        await fs.readFile(path.join(directory, 'state', 'symbols', 'ETHUSDT.json'), 'utf8'),
       ),
     ).toEqual(expect.objectContaining({ lastTradeId: 'child-trade' }));
   });
@@ -136,7 +143,7 @@ describe('FsStateStore', () => {
       recoveryRequested: false,
     };
     await fs.writeFile(
-      path.join(directory, 'state_TEST.json'),
+      path.join(directory, 'state', 'global.json'),
       JSON.stringify({
         mode: 'SHORT_RIDE',
         lastTradeId: 'trade',
@@ -145,14 +152,17 @@ describe('FsStateStore', () => {
           patch === null ? null : Object.keys(patch).length ? { ...pending, ...patch } : {},
       }),
     );
-    expect(() => new FsStateStore('default', 'test', directory)).toThrow('BOT_STATE_LOAD_FAILED');
+    expect(() => FsStateStore.forDataDir(directory)).toThrow('BOT_STATE_LOAD_FAILED');
   });
 
   it('fails closed for corrupt or incompatible state', async () => {
-    await fs.writeFile(path.join(directory, 'state_TEST.json'), '{not-json');
-    expect(() => new FsStateStore('default', 'test', directory)).toThrow('BOT_STATE_LOAD_FAILED');
+    await fs.writeFile(path.join(directory, 'state', 'global.json'), '{not-json');
+    expect(() => FsStateStore.forDataDir(directory)).toThrow('BOT_STATE_LOAD_FAILED');
 
-    await fs.writeFile(path.join(directory, 'state_TEST.json'), JSON.stringify({ mode: 'BROKEN' }));
-    expect(() => new FsStateStore('default', 'test', directory)).toThrow('BOT_STATE_LOAD_FAILED');
+    await fs.writeFile(
+      path.join(directory, 'state', 'global.json'),
+      JSON.stringify({ mode: 'BROKEN' }),
+    );
+    expect(() => FsStateStore.forDataDir(directory)).toThrow('BOT_STATE_LOAD_FAILED');
   });
 });

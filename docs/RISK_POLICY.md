@@ -118,10 +118,10 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
 ## Stop de pérdida diaria
 
 - Balance de inicio del día: el equity en el **primer intento de entrada del día UTC**,
-  persistido en `data/state_PROD_AEGIS_STATE_JSON.json` (`dailyRisk`), así que sobrevive
+  persistido en `data/state/global.json` (`dailyRisk`), así que sobrevive
   a reinicios dentro del mismo día.
 - PnL del día: suma de `pnlUsdt` de las operaciones cerradas hoy según el historial
-  (`logs/aegis/turbo_trades_*.jsonl`). Para micro-burst la fila `CLOSED` se escribe una
+  (`logs/trade-history/trades-*.jsonl`). Para micro-burst la fila `CLOSED` se escribe una
   sola vez cuando `SettlementReconciler` verifica la liquidación neta exacta (fills,
   comisiones, funding), con `closed_at` = hora real del cierre; hasta entonces el símbolo
   sigue en cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`. El cooldown

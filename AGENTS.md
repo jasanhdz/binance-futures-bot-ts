@@ -55,7 +55,7 @@ orders).
 | `src/notifications/` | Telegram. |
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server (`/health`, `/ready`), health alerts. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
-| `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`. |
+| `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`, `ops:migrate-state` (persisted-layout migration; dry run by default). |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
 | `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
@@ -74,7 +74,7 @@ npm run research:<name> -- --help  # research tooling (see research/README.md)
 ```
 
 Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
-`ops:testnet:force-entry`, `ops:unlock-journals --apply` or `research:audit:account` /
+`ops:testnet:force-entry`, `ops:unlock-journals --apply`, `ops:migrate-state --apply` or `research:audit:account` /
 `research:record:*` unless explicitly asked (they open network connections or touch
 persisted state). Their `--help` is offline; `ops:testnet:report` only reads logs and
 `ops:shadow:trend-report` only reads `data/trend-ensemble/` and the public research cache
@@ -102,9 +102,13 @@ persisted state). Their `--help` is offline; `ops:testnet:report` only reads log
 - Commits: short imperative English subject (`Add ...`, `Remove ...`), body explaining
   why. One logical change per commit.
 - Adding a config key or a strategy: follow `CONTRIBUTING.md`.
-- Persisted legacy names (`state_PROD_AEGIS_STATE_JSON_*`, `logs/aegis/turbo_*`,
-  `AEGIS_TURBO`/`MOMENTUM_RIDE` ids) are intentional; do not rename them without a
-  migration.
+- Persisted paths live in `src/persistence/StateLayout.ts` (layout v2: `data/state/`,
+  `logs/trade-history/`). Renaming or moving any persisted file needs a new versioned
+  migration in `src/persistence/migrations/` (runs automatically at startup; dry run:
+  `npm run ops:migrate-state -- --data-dir <dir> --logs-dir <dir>`), with crash-resume
+  tests. Legacy file names are known only to the migrations. Legacy identifiers inside
+  persisted rows (`positionOwner: 'AEGIS'`, `AEGIS_TURBO`/`MOMENTUM_RIDE`,
+  `AEGIS-TURBO-` trade ids) are ownership evidence: keep reading them, never rewrite them.
 
 ## Where to read more
 

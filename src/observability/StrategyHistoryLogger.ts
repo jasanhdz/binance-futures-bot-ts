@@ -2,6 +2,7 @@ import path from 'path';
 import { defaultRuntimePaths } from '../config/paths';
 import { promises as fs } from 'fs';
 import { type Logger } from './Logger';
+import { TRADE_HISTORY_PREFIXES } from '../persistence/StateLayout';
 import { type LegacyStrategyId, type StrategyId } from '../strategies/StrategyIdentity';
 
 export type HistoryStrategy = StrategyId | LegacyStrategyId;
@@ -39,7 +40,6 @@ export type StrategySignalHistoryInput = StrategyProvenanceFields & {
   gated_action?: string;
   final_action?: string;
   reason?: string;
-  turbo_score?: number;
   confidence?: string;
   votes?: StrategyVotes;
   recent_scores?: Record<string, unknown>;
@@ -74,7 +74,6 @@ export type StrategyTradeOpenInput = StrategyProvenanceFields &
     position_fraction: number;
     margin_estimated?: number;
     notional_estimated?: number;
-    turbo_score?: number;
     votes?: Record<string, unknown>;
     stop_roe?: number;
     take_profit_roe?: number;
@@ -175,27 +174,20 @@ export class StrategyHistoryLogger {
   private readonly baseDir: string;
   private readonly logger?: Logger;
 
-  private readonly filePrefixes: Record<HistoryKind, string>;
+  /** Files are `<prefix>-YYYY-MM-DD.jsonl` (layout v2, see persistence/StateLayout.ts). */
+  private readonly filePrefixes: Record<HistoryKind, string> = TRADE_HISTORY_PREFIXES;
   private readonly writeFailureMessage: string;
 
   constructor(
     options: {
       baseDir?: string;
       logger?: Logger;
-      filePrefixes?: Partial<Record<HistoryKind, string>>;
       writeFailureMessage?: string;
     } = {},
   ) {
     this.baseDir = options.baseDir ?? path.join(defaultRuntimePaths().logsDir, 'strategy');
     this.logger = options.logger;
     this.writeFailureMessage = options.writeFailureMessage ?? 'strategy_history_write_failed';
-    this.filePrefixes = {
-      signals: 'signals',
-      trades: 'trades',
-      trade_events: 'trade_events',
-      account_snapshots: 'account_snapshots',
-      ...options.filePrefixes,
-    };
   }
 
   async logSignal(input: StrategySignalHistoryInput): Promise<void> {
@@ -235,7 +227,7 @@ export class StrategyHistoryLogger {
 
   private filePath(kind: HistoryKind, timestamp: string): string {
     const date = dateFromTimestamp(timestamp);
-    return path.join(this.baseDir, `${this.filePrefixes[kind]}_${date}.jsonl`);
+    return path.join(this.baseDir, `${this.filePrefixes[kind]}-${date}.jsonl`);
   }
 
   /** Without an injected logger (tests) a failed write is dropped silently. */
