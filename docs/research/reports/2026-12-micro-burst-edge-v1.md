@@ -27,7 +27,7 @@ costes realistas (comisiones, spread, slippage, funding y latencia)?
 
 | Id | Conjunto | Origen |
 | -- | -------- | ------ |
-| D1 | Señales registradas de micro-burst (`ENTRY_INTENT`) | `logs/micro-burst/shadow-signals/` y black box de decisiones de la copia de producción antigua (`trading_system/binance-futures-bot-ts`), 2026-08-28 → 2026-10-04; trayectorias con aggTrades públicos de data.binance.vision. |
+| D1 | Señales registradas de micro-burst (`ENTRY_INTENT`) | `logs/micro-burst/shadow-signals/` y black box de decisiones de la copia de producción antigua (`archive/legacy-prod-bot`), 2026-08-28 → 2026-10-04; trayectorias con aggTrades públicos de data.binance.vision. |
 | D2 | `approx-v1`: aproximación del disparador calculable con velas 1m públicas | BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, 2026-08-15 → 2026-11-12 (90 días de aggTrades). **No es la señal de producción.** |
 | D3 | 310 salidas auditadas de la política real | `reports/micro_exit_audit/` (2026-08-28 → 2026-09-04); solo descriptivo. |
 
@@ -86,7 +86,7 @@ taker; stop/objetivo en bps desde el precio de entrada.
 
 ### 2.1 Inventario de lo que grabó el bot (solo lectura)
 
-Copia de producción antigua: `/home/jasan/Develop/trading_system/binance-futures-bot-ts`
+Copia de producción antigua: `/home/jasan/Develop/archive/legacy-prod-bot`
 (`data/`, `logs/`, `reports/`). Nada se modificó; solo se leyó o se copió un subconjunto
 filtrado a la caché ignorada `research/data/cache/`. En el repositorio actual
 (`/home/jasan/Develop/binance-futures-bot-ts`) `data/` está vacío y `logs/` solo contiene
@@ -321,7 +321,7 @@ Recomendaciones:
 ## 8. Reproducir
 
 Desde la raíz del repositorio; todas las salidas van a `research/data/cache/` (ignorada).
-`OLD=/home/jasan/Develop/trading_system/binance-futures-bot-ts`.
+`OLD=/home/jasan/Develop/archive/legacy-prod-bot`.
 
 ```bash
 # Datos públicos

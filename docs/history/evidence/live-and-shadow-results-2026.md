@@ -43,7 +43,7 @@ Binance). El ledger no está en el repositorio (contiene datos de la cuenta).
 
 Fuente: `reports/micro_exit_audit/micro_exit_audit_summary.md` (+ `_trades.csv`,
 `_by_reason.csv`, `_counterfactuals.csv`, `_verdict.json`), generado el 2026-09-04 en
-el repositorio anterior (`trading_system/binance-futures-bot-ts`). Los ficheros siguen en
+el repositorio anterior (`archive/legacy-prod-bot`). Los ficheros siguen en
 disco sin versionar en esa copia de trabajo; no se copian aquí.
 
 - Población: **310 salidas** dinámicas auditables de registros prospectivos (shadow)
