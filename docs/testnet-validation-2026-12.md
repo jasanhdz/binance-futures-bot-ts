@@ -432,3 +432,141 @@ ticks) tampoco.
 **Pendiente:** repetir en testnet, sin parches, las sesiones 3 y 4 (incluida la variante de
 2000 ms con un corto) y una entrada forzada con `--hold-ms` para confirmar N1–N3; seguir
 comprobando en mainnet (solo lectura del log) si `RESULT` trae `avgPrice`.
+
+## Tercera ejecución (código c932fd5)
+
+Sesión 3 de micro-burst (con las comprobaciones de N1–N3) y sesiones trend T1–T7 **sin ningún
+parche** (ni en `src/` ni en `dist/`) sobre `origin/main` = `c932fd5`. Binance USDT-M
+**testnet**, 2026-12-17 17:43–18:43 UTC, mismo host. Saldo ficticio 4 947,43 → 4 942,06
+(tras micro) → 4 937,94 USDT al final.
+
+**Conclusión corta:** N1, N2 y N3 quedan **validados en testnet**: tras un -2021 el símbolo se
+bloquea, `risk:reset` lo libera y una entrada nueva se admite y termina con normalidad; un corto
+con el stop exactamente en un precio que antes se redondeaba mal (46317.7, tick 0.1) se
+supervisa sin `MICRO_STOP_RECOVERY_IDENTITY_UNVERIFIED`; el cierre tras `--hold-ms` llega en
+0,9–2,7 s. El libro live de trend-ensemble ejecutó T1–T7 correctamente (órdenes, giros,
+`kill -9` sin dobles envíos, stops de emergencia, kill switch, margen insuficiente, IOC), y el
+estado del exchange cuadró siempre con journals y estado. **Un fallo nuevo (T-1):** un ciclo de
+rebalanceo que coincide con el monitor se descarta en silencio (`BUSY`) y no se reintenta hasta
+el periodo siguiente; en modo diario se perdería el rebalanceo de ese día.
+
+### Cómo se ejecutó
+
+- Configs: overlays en `/tmp/tv3/*.yaml` que extienden `config/testnet-live.yaml` o
+  `config/testnet-trend-live.yaml` (las versionadas no se tocaron); `data_dir`/`logging.dir`
+  absolutos del worktree. El lanzador (`/tmp/tv3/run.sh`) ejecuta antes de cada arranque
+  `configCheck --env-file /dev/null` y se niega si el `environment` **fusionado** no es
+  `testnet`. Micro: `risk.min_cooldown_ms: 60000`, más `reject_next_stops: 1` (S3) o
+  `delay_stop_confirmation_ms: 2000` (N2). Trend, según la sesión:
+  `test_rebalance_every_ms: 180000` (ciclos de 3 min), `test_flip_targets_every_cycle: true`
+  (T2, T3, T7), `emergency_stop_vol_multiple: 0.05` (T4), `risk.portfolio.max_drawdown_pct:
+  0.001` (T5), `live_capital_usdt: 50000` con `data_dir` nuevo (T6), `order_type: limit_ioc`
+  (T7).
+- Secretos: `--env-file` del repo principal, nunca leído ni impreso. Telegram sin token.
+- Procesos: `node dist/main.js` / `node dist/ops/*.js` en segundo plano (diagnóstico micro
+  8011, trend 8012), nunca micro y trend a la vez. pm2 no se tocó (`micro-burst-shadow` mantuvo
+  el mismo pid toda la ejecución).
+- Herramienta de solo testnet `/tmp/tv3/acct.mjs` (URL fija `testnet.binancefuture.com`):
+  estado de la cuenta (posiciones, órdenes normales y *algo*), historial `allOrders` con
+  búsqueda de `clientOrderId` repetidos y `allAlgoOrders`. **No se usó para operar**: ninguna
+  orden manual en toda la ejecución.
+
+### Intervenciones manuales
+
+| # | Hora (UTC) | Qué | Por qué |
+| - | ---------- | --- | ------- |
+| M1 | 17:44:46 | `risk:reset` (micro) | Sesión 3 (lo pide la guía) |
+| M2 | 18:19:20 y arranques siguientes | Reinicio del bot trend a los :20 s de un minuto | Esquivar T-1: con el arranque a los :59 s el monitor coincidía con cada ciclo y se perdieron 3 ciclos seguidos |
+| M3 | 18:24:04.998 | `kill -9` del bot trend (script que vigila el log y mata tras el 3.er `order_params_formatted` de cierre) | T3 |
+| M4 | 18:33:20 | `risk:reset -- --trend --reason "T5 …"` | T5 |
+| M5 | 18:40:32 | Bot trend con `max_drawdown_pct: 0.0001` | Aplanar el libro con el propio kill switch (sin órdenes manuales) antes de T6 |
+| M6 | 18:41:15 | Copia de `trend-ensemble/market/` (caché de velas de testnet de esta ejecución) al `data_dir` nuevo de T6 | Evitar otra descarga de ~15 min |
+
+El halt de trend queda **latcheado** a propósito (`halt.json`, `MAX_DRAWDOWN` de M5): nadie
+debe reabrir el libro sin decidirlo.
+
+### Micro-burst: sesión 3, N2 y N3
+
+| Punto | Resultado | Evidencia |
+| ----- | --------- | --------- |
+| S3: -2021 → cierre inmediato | **PASS** | ETHUSDT LONG 17:44:08.919 `entry_filled status=FILLED executedQty=1.483` → 17:44:08.973 `testnet_fault_stop_rejected` → 17:44:09.084 `micro_burst_unprotected_position_closing` (`STOP_REJECTED_-2021`, `blockedUntil` 18:44:09) → `MARKET_CLOSE` 17:44:10.111 **con el stream activo** (lleno 17:44:10.668) → `micro_burst_unprotected_position_closed` 17:44:15.157 (6,1 s; la orden sale en 1 s, el resto es confirmación). Informe: fila S3 PASS. |
+| S3: bloqueo del símbolo | **PASS** | 2.º intento 17:44:44 → `micro_burst_live_entry_denied reason=SYMBOL_BLOCKED_AFTER_STOP_FAILURE`; `risk:reset --status`: `ETHUSDT until 18:44:09 (STOP_REJECTED_-2021)`. Pérdida liquidada 17:44:38 (`micro_burst_net_settlement_verified netPnlUsdt=-1.744`). |
+| **N1**: `risk:reset` → entrada nueva admitida y normal | **PASS** | `risk:reset` → `Symbols unblocked: ETHUSDT`, `blockedReason=none`. 17:45:53 `micro_burst_live_entry_admitted` ETHUSDT → `entry_filled` → `initial_stop_confirmed unprotectedMs=971` → `RESULT: CLOSED_AFTER_HOLD`. Ningún `STOP_MUTATION_PENDING`. |
+| **N2**: corto con stop en un precio mal redondeado antes | **PASS** | BTCUSDT SHORT 17:48:13 (overlay `delay_stop_confirmation_ms: 2000`): `STOP_MARKET triggerPrice=46317.7` (`46317.7 / 0.1 = 463176.99999999994` en coma flotante, el mismo caso que 45700.2); en Binance el *algo* quedó `tp=46317.70`. `initial_stop_confirmed_by_watcher`, supervisión durante 60 s y cierre normal: **0** `micro_stop_supervision_unknown` / `MICRO_STOP_RECOVERY_IDENTITY_UNVERIFIED` en todo el log. |
+| **N3**: cierre puntual tras `--hold-ms` | **PASS** | ETHUSDT: `testnet_force_entry_hold_close` 17:46:55.676 → `MARKET_CLOSE` 17:46:58.336 (2,7 s); BTCUSDT: 17:49:17.641 → 17:49:18.526 (0,9 s). Antes, 14 s. |
+
+`ops:testnet:report --since 17:43:58`: PASS 7, FAIL 0 (S1 reloj y pre-warm, S2 ×4, S3); el
+resto NOT-SEEN (no se repitieron esas sesiones). Estado micro al final: `halted=false
+consecutiveLosses=2 pendingSettlements=0 blockedReason=none`, sin bloqueos, sin locks.
+
+### Trend-ensemble live: T1–T7
+
+| # | Sesión | Resultado | Evidencia |
+| - | ------ | --------- | --------- |
+| T1 | Ciclo completo desde plano + idempotencia | **PASS** | Descarga de velas 17:49–18:06 (un `-1007` del testnet a las 17:59 se reintentó a los 5 min). 18:06:51 `trend_live_started baselineAccountEquity=4942.06`; `trend_live_symbol_configured` ×12 (ISOLATED, 2×); `trend_live_plan` 12 órdenes (pesos × 2000, bruto 0,35); `te-20261216-<SÍMBOLO>-o001` FILLED (`via: RESPONSE`); 12 stops `te-sl-…` reduce-only; `trend_ensemble_live_tracking`; 18:07:29 `trend_live_rebalanced COMPLETE`. Exchange: 12 posiciones ISOLATED 2× y 12 *algo* `te-sl-` con la cantidad y el lado de cada posición. Reinicio: `lastRun UP_TO_DATE`, ninguna orden. No hubo troceo (cada pata ≈ 60 USDT < 500). |
+| T2 | Ciclos de prueba y giros | **PASS** (con M2) | Ciclos `T5y1gq` (sin giro: 0 órdenes, stops renovados colocando el nuevo antes de cancelar el viejo), `T5y1gv` (giro: 12 cierres `-c001` reduce-only y luego 12 aperturas `-o002`, stops al otro lado), `T5y1gw` (vuelta). Ver T-1: los ciclos de 18:12, 18:15 y 18:18 no se ejecutaron. |
+| T3 | `kill -9` a mitad de ciclo | **PASS** | `kill -9` a las 18:24:04.998, justo tras `order_params_formatted te-T5y1gw-BNBUSDT-c001` (journal: `INTENT` sin `RESULT`; Binance la llenó a las 18:24:05.090). Arranque: `journal_stale_lock_taken_over` ×3 → 18:24:18 `trend_live_order te-T5y1gw-BNBUSDT-c001 via=LOOKUP FILLED` (no se reenvía) → el ciclo sigue con los 9 cierres restantes y 12 aperturas `-o002` → `COMPLETE`. `allOrders` de los 12 símbolos: **ningún `clientOrderId` repetido**; nº de órdenes `te-` en Binance = nº de `INTENT` del journal en los 12 símbolos (más una orden `te-sl-…` por cada stop disparado en T4). |
+| T4 | Stop de emergencia | **PASS** | `emergency_stop_vol_multiple: 0.05` → stops a ~0,17 % (`T5y1gx`). Se dispararon LTCUSDT (Binance `FINISHED`), XRPUSDT y DOGEUSDT; el monitor registró `trend_live_emergency_stop_triggered positionNow=0` (18:28:32, 18:29:28, 18:29:29; hasta 60 s después del disparo, según `monitor_interval_ms`) y el ciclo siguiente (`T5y1gy`) volvió a abrir solo esos 3 símbolos. |
+| T5 | Kill switch + `risk:reset -- --trend` | **PASS** | `max_drawdown_pct: 0.001`: 18:32:25 `trend_live_kill_switch drawdown=0.0013` → 12 órdenes `-k001` reduce-only → `trend_live_flattened residual=[]`; Binance sin posiciones ni *algo*; `halt.json` latcheado; ciclo de 18:33 `HALTED`. `risk:reset --trend` 18:33:20 → 18:33:24 `trend_live_halt_reset_applied` → ciclo `T5y1h0` (18:36) con `drawdown=0` y 12 aperturas. |
+| T6 | Margen insuficiente | **PASS** | `live_capital_usdt: 50000`, `data_dir` nuevo: 18:41:36 `trend_live_insufficient_balance requiredMargin=9216 availableBalance=4937.9 action="reductions only this cycle"` → 0 órdenes → `trend_live_rebalanced INCOMPLETE marginBlocked=true` (residual 12 símbolos) → siguiente ejecución la diaria (`nextRunAtMs` 00:02 UTC): sin bucle de reintentos. `-2019` no se pudo provocar (la comprobación previa lo evita). |
+| T7 | `limit_ioc` | **PASS** | Ciclo `T5y1h1` (giro): `order_params_formatted kind=PORTFOLIO_LIMIT_IOC` a mid ± 10 bps (p. ej. BTCUSDT compra a 46251.3 con mid ≈ 46205). En el testnet poco líquido LINK/AVAX salieron `PARTIAL` (`status: EXPIRED`) y DOT `EXPIRED`; las pasadas 2 y 3 las reintentaron (`-c003`, `-o004`, `-c005`, `-o006`) y el ciclo terminó `INCOMPLETE residualSymbols=[LINKUSDT, AVAXUSDT, DOTUSDT]`. Exchange: posiciones y stops idénticos al residuo (LINK −5.99, AVAX −1, DOT −83.7, cada uno con su stop de compra). |
+
+**Seguimiento live frente a papel:** `trend_ensemble_live_tracking` en cada ciclo ejecutado
+(9 registros en `live/tracking.jsonl`), con `trackingDifference` nulo en los ciclos girados.
+`fillVsPaperBps` ≈ ±500 bps: el precio de papel es la apertura del 2026-12-16 (BTCUSDT
+44024.9) y el live opera un día después a ~46200; en testnet no es significativo. No hay
+herramienta de informe para el libro live (`ops:shadow:trend-report` solo lee el papel); se
+leyeron `orders.jsonl`, `tracking.jsonl`, `state.json` y `halt.json` directamente.
+
+### Fallo nuevo
+
+**T-1 — Un ciclo de rebalanceo que coincide con el monitor se pierde sin aviso.** El monitor
+(`setInterval` de `monitor_interval_ms` desde el arranque,
+`src/bootstrap/TrendEnsembleComposition.ts:156-161`) pone `busy = true`
+(`src/strategies/trend-ensemble/application/TrendLiveExecutor.ts:179`) y tarda ~10–15 s con 12
+símbolos (lee y lista el stop de cada uno). Si el ciclo programado llega en ese intervalo,
+`runCycle` devuelve `BUSY` sin registrar nada (`TrendLiveExecutor.ts:163`); `runDue` lo traduce
+al estado del papel (`UP_TO_DATE`, `TrendEnsembleComposition.ts:121-128`) y el planificador solo
+reintenta `NOT_READY`/`ERROR` (`src/runtime/DailyPortfolioScheduler.ts:134`), así que el
+siguiente intento es el **periodo siguiente**. Visto en testnet: arranque a las 18:08:59.6 →
+monitor a los :59.6 de cada minuto → los ciclos de 18:12, 18:15 y 18:18 (`periodMs` 180 s)
+devolvieron `BUSY` (diagnóstico: `scheduler.lastStatus=UP_TO_DATE` con el papel actualizado y
+`live.lastRun` parado en 18:09:25), sin ninguna línea de log. Con el arranque a los :20 s (M2)
+todos los ciclos se ejecutaron. En modo diario (monitor cada 300 s, ciclo a las 00:02) la
+probabilidad es del orden de 15 s / 300 s ≈ 5 % por día, y el día perdido no se recupera (al
+día siguiente solo se ejecutan los últimos objetivos). Arreglo propuesto: tratar `BUSY` como
+reintento corto (o esperar a que termine el monitor) y registrar el ciclo omitido.
+
+### Observaciones menores
+
+- `UP_TO_DATE` y `HALTED` de un ciclo no se registran en el log (solo en
+  `/diagnostics/market-data` → `portfolioStrategies.trend_ensemble.live.lastRun`); la guía
+  (T1) dice "debe registrar `UP_TO_DATE`".
+- En un giro, entre el cierre y los stops nuevos la posición queda ~10–25 s sin stop de
+  emergencia (los stops se recolocan al final del ciclo); los stops viejos siguen vivos hasta
+  entonces, son reduce-only y no pueden aumentar la posición.
+- En `limit_ioc`, si el cierre de un giro solo se llena en parte, la apertura de la misma pasada
+  sale igualmente (sin `reduceOnly`) y reduce el resto del corto; la exposición nunca supera el
+  objetivo y la pasada siguiente re-planifica, pero el `leg` registrado (`OPEN`) no describe lo
+  que hizo la orden.
+- Vigilante del stop inicial (N2): `initial_stop_confirmed_by_watcher unprotectedMs=3570` con
+  `max_unprotected_ms: 3000`: la última consulta empieza antes del límite y su respuesta llega
+  después (`src/execution/OrderExecutionService.ts:543-552`). El stop existía y aceptarlo es
+  correcto, pero el valor supera el límite documentado.
+- El cierre "inmediato" tras -2021 sigue tardando ~6 s hasta `..._closed` (la orden sale en ~1 s).
+
+### Estado final
+
+Cuenta testnet **plana** (18:43 UTC: sin posiciones, sin órdenes normales ni *algo*; saldo
+4 937,94 USDT, `dualSidePosition=false`). Ningún proceso del bot ni de las herramientas vivo
+(solo `micro-burst-shadow` de pm2, intacto). Micro: sin halt ni bloqueos. Trend: `halt.json`
+latcheado (`MAX_DRAWDOWN`, de M5) en `data/testnet-trend-live/`; `data/testnet-trend-live-t6/`
+con capital 50 000 (solo T6). Evidencia en el worktree (no versionada): `logs/testnet-live/`,
+`logs/testnet-trend-live/`, `data/testnet-live/`, `data/testnet-trend-live*/`.
+
+### Pendiente
+
+1. Corregir T-1 (con un test que haga coincidir monitor y ciclo) y registrar en el log los
+   ciclos `UP_TO_DATE`/`HALTED`/`BUSY`.
+2. `-2019` real del exchange (T6) sigue sin observarse; la sesión 5 de micro no se repitió (pasó
+   en la segunda ejecución).
