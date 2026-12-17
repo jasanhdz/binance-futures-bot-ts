@@ -402,6 +402,34 @@ export interface PortfolioTradingPort {
   cancelPortfolioStop(symbol: string, algoId: string): Promise<void>;
 }
 
+/**
+ * The venue's definitive "this order does not exist" answer to an exact lookup
+ * (Binance HTTP 400 `-2013 Order does not exist`, for normal and algo orders alike).
+ * Lookups that document "null when unknown" map it to null; callers that may receive
+ * the raw error (a defensive port or a faithful simulator) treat it the same way.
+ * Anything else (timeouts, 5xx, rate limits) is transient: it must never be read as absence.
+ */
+export function isUnknownOrderError(error: unknown): boolean {
+  const candidate = error as {
+    code?: unknown;
+    response?: { data?: { code?: unknown } };
+    body?: { code?: unknown };
+  } | null;
+  return [candidate?.code, candidate?.response?.data?.code, candidate?.body?.code]
+    .map((code) => Number(code))
+    .some((code) => code === -2013);
+}
+
+/** Resolves an exact lookup, mapping the venue's "order does not exist" to null. */
+export async function nullIfUnknownOrder<T>(lookup: Promise<T>): Promise<T | null> {
+  try {
+    return await lookup;
+  } catch (error) {
+    if (isUnknownOrderError(error)) return null;
+    throw error;
+  }
+}
+
 export function isPortfolioTradingPort(value: unknown): value is PortfolioTradingPort {
   const port = value as Partial<PortfolioTradingPort> | null;
   return (

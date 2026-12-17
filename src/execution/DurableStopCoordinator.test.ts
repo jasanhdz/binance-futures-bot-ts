@@ -70,12 +70,14 @@ function fixture() {
     cancelOrderById: vi.fn(),
     closeSideMarketSafe: vi.fn(),
   };
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const make = (customScope = scope, io = fs) => {
     const coordinator = new DurableStopCoordinator({
       scope: customScope,
       exchange: exchange as unknown as TradingExchangePort,
       journal: () => new FileBackedExecutionJournal(file, io),
       wait: async () => {},
+      logger,
     });
     cleanup.push(() => coordinator.close().catch(() => undefined));
     const protection = new PositionProtectionService({
@@ -93,6 +95,7 @@ function fixture() {
     scope,
     store,
     exchange,
+    logger,
     make,
     hide: () => {
       visible = false;
@@ -665,5 +668,92 @@ describe('initial stop placement REST budget', () => {
     const { coordinator } = f.make();
     expect(await coordinator.supervise(input, () => true, false)).toBe(true);
     expect(restCalls(f.exchange)).toEqual({ listings: 1, sends: 0, lookups: 0 });
+  });
+});
+
+describe('retirement of a stop the venue refused (testnet N1)', () => {
+  const unknownOrder = () =>
+    Object.assign(new Error('Order does not exist.'), { code: -2013, status: 400 });
+
+  async function rejectedAndClosed() {
+    const f = fixture();
+    f.exchange.sendStopCloseOnce.mockRejectedValueOnce(
+      Object.assign(new Error('Order would immediately trigger.'), { code: -2021 }),
+    );
+    const first = f.make();
+    expect((await first.run()).status).not.toBe('PROTECTED');
+    expect(first.coordinator.stopRejection('trade')).toMatchObject({ code: -2021 });
+    // The unprotected position was closed at once (CloseCoordinator), durably.
+    f.store.set({
+      mode: 'IDLE',
+      lastExitAt: Date.now(),
+      lastExitReason: 'FLAT_CONFIRMED_ACCOUNTING_PENDING',
+      microBurstPnlUnverified: true,
+      microProtectionBlocked: false,
+    });
+    await f.store.flush();
+    return { ...f, first };
+  }
+
+  it('the real -2013 answer of the stop lookup resolves the mutation as never acknowledged', async () => {
+    const f = await rejectedAndClosed();
+    f.exchange.readStopCloseState.mockRejectedValue(unknownOrder());
+    expect(f.first.coordinator.blockedReason()).toBe('STOP_MUTATION_PENDING');
+    // Definitive rejection: no absence grace is needed (nothing was ever placed).
+    await f.first.coordinator.reconcileClosed(() => f.store);
+    expect(f.first.coordinator.blockedReason()).toBeUndefined();
+    expect(fs.readFileSync(f.file, 'utf8')).toContain('ABSENT_NEVER_ACKNOWLEDGED');
+    expect(f.exchange.sendStopCloseOnce).toHaveBeenCalledTimes(1);
+    expect(f.logger.error).not.toHaveBeenCalled();
+  });
+
+  it('the durable rejection survives a restart: retired without waiting the absence grace', async () => {
+    const f = await rejectedAndClosed();
+    f.exchange.readStopCloseState.mockResolvedValue(null);
+    await f.first.coordinator.close();
+    const restarted = f.make();
+    await restarted.coordinator.start();
+    expect(restarted.coordinator.blockedReason()).toBe('STOP_MUTATION_PENDING');
+    await restarted.coordinator.reconcileClosed(() => f.store);
+    expect(restarted.coordinator.blockedReason()).toBeUndefined();
+  });
+
+  it('a transient lookup failure is logged, retried with backoff and escalated, never swallowed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const f = await rejectedAndClosed();
+      f.exchange.readStopCloseState.mockRejectedValue(new Error('ETIMEDOUT'));
+      const { coordinator } = f.first;
+      await coordinator.reconcileClosed(() => f.store);
+      expect(coordinator.blockedReason()).toBe('STOP_MUTATION_PENDING');
+      expect(f.logger.warn).toHaveBeenCalledWith(
+        'stop_retirement_lookup_failed',
+        expect.objectContaining({ symbol: 'ETHUSDT', failures: 1, error: expect.any(String) }),
+      );
+      // Backoff: an immediate second pass does not hammer the venue.
+      await coordinator.reconcileClosed(() => f.store);
+      expect(f.exchange.readStopCloseState).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 6; i += 1) {
+        vi.advanceTimersByTime(120_000);
+        await coordinator.reconcileClosed(() => f.store);
+      }
+      expect(f.exchange.readStopCloseState).toHaveBeenCalledTimes(7);
+      expect(f.logger.error).toHaveBeenCalledTimes(1);
+      expect(f.logger.error).toHaveBeenCalledWith(
+        'stop_retirement_lookup_escalated',
+        expect.objectContaining({ symbol: 'ETHUSDT', blockedReason: 'STOP_MUTATION_PENDING' }),
+      );
+      // Recovery: the venue answers again and the mutation is retired.
+      f.exchange.readStopCloseState.mockRejectedValue(unknownOrder());
+      vi.advanceTimersByTime(120_000);
+      await coordinator.reconcileClosed(() => f.store);
+      expect(coordinator.blockedReason()).toBeUndefined();
+      expect(f.logger.info).toHaveBeenCalledWith(
+        'stop_retirement_lookup_recovered',
+        expect.objectContaining({ failures: 7 }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

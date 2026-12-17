@@ -16,11 +16,13 @@ import type {
   JournalEventType,
   OperationScope,
 } from './ExecutionJournal';
-import type {
-  CancelTarget,
-  IdentifiedStopRequest,
-  TradingExchangePort,
+import {
+  nullIfUnknownOrder,
+  type CancelTarget,
+  type IdentifiedStopRequest,
+  type TradingExchangePort,
 } from '../exchange/Exchange';
+import type { Logger } from '../observability/Logger';
 import type { StateStore } from '../persistence/StateStore';
 import { RuntimeShutdownError } from '../runtime/RuntimeShutdown';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
@@ -28,6 +30,17 @@ import { sameEntryPrice } from '../shared/entryPrice';
 
 /** A never-acknowledged stop is only retired once its last send attempt is this old. */
 export const STOP_ABSENCE_GRACE_MS = 10_000;
+/** First retry delay after a failed retirement lookup; doubles per failure up to the max. */
+export const STOP_RETIREMENT_RETRY_BASE_MS = 2_000;
+export const STOP_RETIREMENT_RETRY_MAX_MS = 60_000;
+/** Consecutive failed retirement lookups before the block is escalated (logger.error). */
+export const STOP_RETIREMENT_ESCALATE_AFTER = 5;
+
+interface RetirementLookupFailures {
+  count: number;
+  nextAttemptAtMs: number;
+  escalated: boolean;
+}
 
 interface StopRetirement {
   protocol: 'STOP_RETIREMENT_V1';
@@ -162,6 +175,8 @@ export class DurableStopCoordinator {
   private readonly scope: OperationScope;
   /** Definitive exchange rejections of an initial stop, by parent trade (in-memory evidence). */
   private readonly rejections = new Map<string, { code: number; atMs: number }>();
+  /** Retirement lookups that failed transiently, by stop operation (backoff + escalation). */
+  private readonly lookupFailures = new Map<string, RetirementLookupFailures>();
 
   constructor(
     private readonly deps: {
@@ -169,6 +184,8 @@ export class DurableStopCoordinator {
       journal: () => ExecutionJournal;
       exchange: TradingExchangePort;
       wait?: (delayMs: number) => Promise<void>;
+      /** Retirement lookup failures (warn) and their escalation (error → Telegram). */
+      logger?: Logger;
     },
   ) {
     this.scope = { ...deps.scope };
@@ -227,6 +244,55 @@ export class DurableStopCoordinator {
         throw error;
       }
     }));
+  }
+
+  private noteRetirementLookupFailure(
+    id: string,
+    request: StopMutationRequest,
+    error: unknown,
+  ): void {
+    const previous = this.lookupFailures.get(id);
+    const count = (previous?.count ?? 0) + 1;
+    const delayMs = Math.min(
+      STOP_RETIREMENT_RETRY_BASE_MS * 2 ** (count - 1),
+      STOP_RETIREMENT_RETRY_MAX_MS,
+    );
+    const failure = {
+      count,
+      nextAttemptAtMs: Date.now() + delayMs,
+      escalated: previous?.escalated ?? false,
+    };
+    this.lookupFailures.set(id, failure);
+    const context = {
+      symbol: request.symbol,
+      side: request.side,
+      clientOrderId: request.clientOrderId,
+      parentTradeId: request.parentTradeId,
+      failures: count,
+      retryInMs: delayMs,
+      error: String(error),
+    };
+    this.deps.logger?.warn('stop_retirement_lookup_failed', context);
+    if (count >= STOP_RETIREMENT_ESCALATE_AFTER && !failure.escalated) {
+      failure.escalated = true;
+      this.deps.logger?.error('stop_retirement_lookup_escalated', {
+        ...context,
+        blockedReason: 'STOP_MUTATION_PENDING',
+        action:
+          'Entries stay blocked until the stop lookup answers; check connectivity/credentials and the stop on the venue',
+      });
+    }
+  }
+
+  private noteRetirementLookupRecovered(id: string, request: StopMutationRequest): void {
+    const previous = this.lookupFailures.get(id);
+    if (!previous) return;
+    this.lookupFailures.delete(id);
+    this.deps.logger?.info('stop_retirement_lookup_recovered', {
+      symbol: request.symbol,
+      clientOrderId: request.clientOrderId,
+      failures: previous.count,
+    });
   }
 
   blockedReason(): string | undefined {
@@ -439,14 +505,16 @@ export class DurableStopCoordinator {
       )
     )
       return false;
-    const status = await exchange.readCancelTarget?.({
-      symbol: request.symbol,
-      side: request.side,
-      positionSide: 'BOTH',
-      type: 'STOP_MARKET',
-      orderId: coverage.orderId,
-      stopPrice: coverage.triggerPrice,
-    });
+    const status = await nullIfUnknownOrder(
+      exchange.readCancelTarget?.({
+        symbol: request.symbol,
+        side: request.side,
+        positionSide: 'BOTH',
+        type: 'STOP_MARKET',
+        orderId: coverage.orderId,
+        stopPrice: coverage.triggerPrice,
+      }) ?? Promise.resolve(null),
+    );
     if (status !== 'NEW') return false;
     const position = await exchange.readFreshActivePosition?.(request.symbol, request.side);
     return (
@@ -873,7 +941,12 @@ export class DurableStopCoordinator {
           } catch (error) {
             if (this.failure) return false;
             const code = definiteStopRejectionCode(error);
-            latest = await this.append(request, 'UNKNOWN');
+            latest = await this.append(
+              request,
+              'UNKNOWN',
+              undefined,
+              code !== undefined ? { rejectionCode: code } : undefined,
+            );
             if (code !== undefined) {
               // A definitive refusal placed nothing: no lookup can confirm protection.
               this.rejections.set(request.parentTradeId, { code, atMs: Date.now() });
@@ -1052,6 +1125,7 @@ export class DurableStopCoordinator {
           if (this.closing || this.failure) return;
           if (this.retired.has(id)) continue;
           if (this.busy.has(id)) continue;
+          if ((this.lookupFailures.get(id)?.nextAttemptAtMs ?? 0) > Date.now()) continue;
           this.busy.add(id);
           try {
             const history = await this.journal!.read(id);
@@ -1085,23 +1159,32 @@ export class DurableStopCoordinator {
               await store.flush();
               if (!sameClosed()) continue;
               const query = { ...request, scope: { ...request.scope } };
-              const canceled = await exchange.readStopCloseState(query);
+              // The venue answers an unknown stop with -2013: that is "not found", the
+              // evidence the never-acknowledged branch needs, not a lookup failure (N1).
+              const canceled = await nullIfUnknownOrder(exchange.readStopCloseState(query));
               const triggered =
                 canceled === null && isMicroBurstPolicy(store.get().lastStrategyVersion)
-                  ? await exchange.readTriggeredStop?.(query, request.positionQuantity)
+                  ? await nullIfUnknownOrder(
+                      exchange.readTriggeredStop?.(query, request.positionQuantity) ??
+                        Promise.resolve(null),
+                    )
                   : null;
+              this.noteRetirementLookupRecovered(id, request);
               const observed =
                 canceled ?? (triggered ? { ...triggered, status: 'FILLED' as const } : null);
               const last = history[history.length - 1];
               // A stop the venue refused (-2021) or never acknowledged has no order to
               // observe: without this the mutation stays pending and blocks every entry
-              // (STOP_MUTATION_PENDING) after the unprotected position was closed.
+              // (STOP_MUTATION_PENDING) after the unprotected position was closed. A
+              // definitive refusal (durably recorded) placed nothing, so it needs no
+              // visibility grace; an ambiguous send waits STOP_ABSENCE_GRACE_MS.
+              const definitelyRefused = typeof last.metadata?.rejectionCode === 'number';
               const neverAcknowledged =
                 !observed &&
                 !triggered &&
                 last.event === 'UNKNOWN' &&
                 history.every((entry) => !entry.orderId) &&
-                Date.now() - last.timestampMs >= STOP_ABSENCE_GRACE_MS;
+                (definitelyRefused || Date.now() - last.timestampMs >= STOP_ABSENCE_GRACE_MS);
               if (
                 !neverAcknowledged &&
                 (!observed ||
@@ -1139,9 +1222,12 @@ export class DurableStopCoordinator {
                 lastExitAt: lastExitAt!,
                 flatObservedAt,
               };
-            } catch {
+            } catch (error) {
+              // Unknown exchange/state evidence retains the block, without mutation, but is
+              // never silent: logged, retried with backoff and escalated when persistent.
+              this.noteRetirementLookupFailure(id, request, error);
               continue;
-            } // Unknown exchange/state evidence retains the block, without mutation.
+            }
             const retirementId = id.replace(/^stop:/, 'stop-retirement:');
             let retirement = await this.journal!.readLatest(retirementId);
             if (retirement) {
@@ -1345,6 +1431,7 @@ export class DurableStopCoordinator {
     request: StopMutationRequest,
     event: JournalEventType,
     orderId?: string,
+    evidence?: { rejectionCode: number },
   ): Promise<JournalEntry> {
     try {
       return await this.journal!.append({
@@ -1365,6 +1452,7 @@ export class DurableStopCoordinator {
           request,
           journalOperationMeaning: 'STOP_MUTATION_NOT_TRADE',
           terminalMeaning: 'STOP_OBSERVED_NOT_POSITION_FLAT',
+          ...evidence,
         },
       });
     } catch (error) {

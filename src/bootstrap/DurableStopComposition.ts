@@ -21,6 +21,7 @@ export function composeDurableStopCoordinator(
   return new DurableStopCoordinator({
     scope,
     exchange,
+    logger,
     journal: () => {
       const data = dataDir;
       const directory = path.join(data, 'runtime');
