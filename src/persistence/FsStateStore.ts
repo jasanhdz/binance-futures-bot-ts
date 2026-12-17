@@ -3,6 +3,7 @@ import fsPromises, { type FileHandle } from 'fs/promises';
 import path from 'path';
 import { type StateStore } from './StateStore';
 import { type BotState } from '../shared/types';
+import type { Logger } from '../observability/Logger';
 
 import { defaultRuntimePaths } from '../config/paths';
 
@@ -29,6 +30,8 @@ export class FsStateStore implements StateStore {
     private readonly scope = 'prod',
     /** Absolute directory (`runtime.data_dir`). */
     private readonly baseDir = defaultRuntimePaths().dataDir,
+    /** Background save failures are reported here (the composition root always injects it). */
+    private readonly logger?: Pick<Logger, 'error'>,
   ) {
     const scopeSuffix = this.scope ? `_${sanitizeKey(this.scope)}` : '';
     const keySuffix = key === 'default' ? '' : `_${sanitizeKey(key)}`;
@@ -44,7 +47,6 @@ export class FsStateStore implements StateStore {
         this.memoryCache = { ...defaultState };
       }
     } catch (err) {
-      console.error('State load failed', err);
       const failure = new Error('BOT_STATE_LOAD_FAILED');
       (failure as Error & { cause?: unknown }).cause = err;
       throw failure;
@@ -76,7 +78,7 @@ export class FsStateStore implements StateStore {
     const key = sanitizeKey(symbol);
     let store = this.symbolStores.get(key);
     if (!store) {
-      store = new FsStateStore(`${this.key}_${key}`, this.scope, this.baseDir);
+      store = new FsStateStore(`${this.key}_${key}`, this.scope, this.baseDir, this.logger);
       this.symbolStores.set(key, store);
     }
     return store;
@@ -136,7 +138,7 @@ export class FsStateStore implements StateStore {
       }
     } catch (err) {
       this.saveError = err;
-      console.error('State async save failed:', err);
+      this.logger?.error('state_save_failed', { path: this.statePath, error: String(err) });
       throw err;
     } finally {
       await file?.close().catch(() => undefined);

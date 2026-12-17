@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TelegramService } from './TelegramAdapter';
 
-const client = () => new TelegramService({ botToken: 'alert-token', chatId: 'chat-id' });
+const logger = { warn: vi.fn() };
+const client = () => new TelegramService({ botToken: 'alert-token', chatId: 'chat-id' }, logger);
 
 describe('TelegramService', () => {
   afterEach(() => {
@@ -60,9 +61,23 @@ describe('TelegramService', () => {
   it('skips sending when the token or chat id is missing', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const unconfigured = new TelegramService({ botToken: '', chatId: 'chat-id' });
+    const unconfigured = new TelegramService({ botToken: '', chatId: 'chat-id' }, logger);
     expect(unconfigured.isConfigured).toBe(false);
     await expect(unconfigured.sendAlert('startup')).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith('telegram_send_skipped_not_configured');
+  });
+
+  it('reports transport failures at warn (never error, which would loop back to Telegram)', async () => {
+    const warn = vi.fn();
+    const error = vi.fn();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const service = new TelegramService({ botToken: 'alert-token', chatId: 'chat-id' }, {
+      warn,
+      error,
+    } as never);
+    await expect(service.sendSystemLog('boom')).rejects.toThrow('offline');
+    expect(warn).toHaveBeenCalledWith('telegram_send_failed', { error: 'Error: offline' });
+    expect(error).not.toHaveBeenCalled();
   });
 });

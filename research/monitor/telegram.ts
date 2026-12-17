@@ -26,7 +26,14 @@ export async function sendSummaryToTelegram(options: {
     return 'skipped';
   }
   const sender =
-    options.senderFactory?.(botToken, chatId) ?? new TelegramService({ botToken, chatId });
+    options.senderFactory?.(botToken, chatId) ??
+    new TelegramService(
+      { botToken, chatId },
+      {
+        warn: (message, context) =>
+          options.log(`telegram: ${message} ${JSON.stringify(context ?? {})}`),
+      },
+    );
   await sender.sendAlert(options.text);
   options.log('telegram: summary sent');
   return 'sent';

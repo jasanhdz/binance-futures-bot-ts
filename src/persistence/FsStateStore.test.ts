@@ -1,7 +1,7 @@
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FsStateStore } from './FsStateStore';
 
 describe('FsStateStore', () => {
@@ -85,6 +85,20 @@ describe('FsStateStore', () => {
       JSON.stringify({ mode: 'LONG_RIDE', microStopSubmission }),
     );
     expect(() => new FsStateStore('default', 'test', directory)).toThrow('BOT_STATE_LOAD_FAILED');
+  });
+
+  it('reports a failed background save through the injected logger (child stores too)', async () => {
+    const logger = { error: vi.fn() };
+    const state = new FsStateStore('default', 'test', directory, logger);
+    const child = state.forSymbol('ETHUSDT');
+    // A directory in place of the temp file makes the write fail.
+    await fs.mkdir(path.join(directory, 'state_TEST_DEFAULT_ETHUSDT.json.tmp'));
+    child.set({ lastTradeId: 'x' });
+    await expect(child.flush()).rejects.toThrow();
+    expect(logger.error).toHaveBeenCalledWith(
+      'state_save_failed',
+      expect.objectContaining({ path: path.join(directory, 'state_TEST_DEFAULT_ETHUSDT.json') }),
+    );
   });
 
   it('flushes pending writes and keeps child stores in the custom directory', async () => {
