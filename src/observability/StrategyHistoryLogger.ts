@@ -238,13 +238,9 @@ export class StrategyHistoryLogger {
     return path.join(this.baseDir, `${this.filePrefixes[kind]}_${date}.jsonl`);
   }
 
+  /** Without an injected logger (tests) a failed write is dropped silently. */
   private warn(message: string, error: unknown): void {
-    const payload = { error: String(error) };
-    if (this.logger) {
-      this.logger.warn(message, payload);
-      return;
-    }
-    console.warn(message, payload);
+    this.logger?.warn(message, { error: String(error) });
   }
 }
 

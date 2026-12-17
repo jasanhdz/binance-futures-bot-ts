@@ -124,6 +124,40 @@ describe('bot config schema', () => {
     );
   });
 
+  it('defaults health alerts on, with Telegram delivery and sane thresholds', () => {
+    const config = parseBotConfig({ universe: { symbols: ['BTCUSDT'] } });
+    expect(config.alerts).toEqual({
+      enabled: true,
+      telegram: true,
+      check_interval_ms: 60_000,
+      repeat_after_ms: 3_600_000,
+      notify_recovery: true,
+      market_data_stale_ms: 300_000,
+      ready_market_data_max_age_ms: 30_000,
+      ws_disconnected_ms: 300_000,
+      loop_stalled_ms: 60_000,
+      clock_max_offset_ms: 1_000,
+      clock_sync_max_age_ms: 600_000,
+      disk_min_free_mb: 1_024,
+      disk_max_used_pct: 0.9,
+      data_dir_max_mb: 20_000,
+      logs_dir_max_mb: 10_000,
+      dir_size_check_interval_ms: 600_000,
+      restart_max_boots: 5,
+      restart_window_ms: 1_800_000,
+    });
+    const found = problems(() =>
+      parseBotConfig({
+        universe: { symbols: ['BTCUSDT'] },
+        alerts: { check_interval_ms: 100, disk_max_used_pct: 1.5, restart_max_boots: 0, typo: 1 },
+      }),
+    ).join('\n');
+    expect(found).toMatch(/alerts\.check_interval_ms/);
+    expect(found).toMatch(/alerts\.disk_max_used_pct/);
+    expect(found).toMatch(/alerts\.restart_max_boots/);
+    expect(found).toMatch(/typo/);
+  });
+
   it('requires a non-empty universe and rejects out-of-range values', () => {
     expect(problems(() => parseBotConfig({}))).toEqual(['universe: is required']);
     const found = problems(() =>

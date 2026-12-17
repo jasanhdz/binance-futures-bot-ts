@@ -520,7 +520,7 @@ describe('BtcMicroContextProvider', () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(deps.getCandles).toHaveBeenCalledTimes(2);
-    expect(deps.logger.error).toHaveBeenCalledWith(
+    expect(deps.logger.warn).toHaveBeenCalledWith(
       'BtcMicroContextProvider poll failed',
       expect.any(Object),
     );

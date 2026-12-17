@@ -104,7 +104,7 @@ export class TradeNotifier {
         `🚨 **${type}**\nSymbol: ${symbol}\nError: \`${String(error).slice(0, 150)}\``,
       );
     } catch (e) {
-      this.deps.logger.error('Failed to notify error', { error: String(e) });
+      this.deps.logger.warn('Failed to notify error', { error: String(e) });
     }
   }
 

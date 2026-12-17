@@ -31,7 +31,7 @@ export function accountReadsDisabled(
 class TelegramNotifier implements Notifier {
   constructor(
     private readonly telegram: TelegramService | null,
-    private readonly logger: { error(message: string, context?: unknown): void },
+    private readonly logger: { warn(message: string, context?: unknown): void },
   ) {}
 
   async sendMessage(message: string): Promise<void> {
@@ -39,7 +39,7 @@ class TelegramNotifier implements Notifier {
     try {
       await this.telegram.sendAlert(message);
     } catch (error) {
-      this.logger.error('telegram_notification_failed', { error: String(error) });
+      this.logger.warn('telegram_notification_failed', { error: String(error) });
     }
   }
 
@@ -56,9 +56,12 @@ const STATE_FILE_NAME = 'aegis_state.json';
 
 export function createApplicationInfrastructure(ctx: AppContext) {
   const { config, secrets } = ctx;
-  const telegramClient = new TelegramService(secrets.telegram);
   // Telegram is used only when enabled in YAML and credentials exist in .env.
-  const telegram = config.telegram.enabled && telegramClient.isConfigured ? telegramClient : null;
+  const telegramEnabled =
+    config.telegram.enabled && Boolean(secrets.telegram.botToken && secrets.telegram.chatId);
+  // The logger forwards errors to Telegram and the Telegram client logs through the
+  // logger: the sink reads the client lazily, once both exist.
+  let telegram: TelegramService | null = null;
   const logger = new FsLogger({
     level: config.logging.level,
     pretty: config.logging.pretty,
@@ -67,10 +70,11 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     dir: ctx.paths.logsDir,
     systemErrorDedupeMs: config.telegram.system_error_dedupe_ms,
     systemErrorSink:
-      telegram && config.telegram.notifications.system_errors
-        ? (text) => telegram.sendSystemLog(text)
+      telegramEnabled && config.telegram.notifications.system_errors
+        ? (text) => telegram?.sendSystemLog(text) ?? Promise.resolve()
         : undefined,
   });
+  telegram = telegramEnabled ? new TelegramService(secrets.telegram, logger) : null;
   const faults = config.testnet_faults;
   // The schema already rejects active faults on mainnet; this is a second, local guard.
   const faultsActive =
@@ -122,7 +126,7 @@ export function createApplicationInfrastructure(ctx: AppContext) {
           paperEquityUsdt: config.execution.shadow_paper_equity_usdt,
         })
       : exchange,
-    stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
+    stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir, logger),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {
       codeCommitSha: ctx.build.commit,

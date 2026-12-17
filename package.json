@@ -21,6 +21,7 @@
     "ops:testnet:report": "ts-node src/ops/TestnetSessionReportCli.ts",
     "bench:market-data": "node --expose-gc -r ts-node/register/transpile-only research/bench/MarketDataBenchCli.ts",
     "bench:market-data:profile": "node --expose-gc --cpu-prof --cpu-prof-dir=.cpu-profiles -r ts-node/register/transpile-only research/bench/MarketDataBenchCli.ts",
+    "ops:unlock-journals": "ts-node src/ops/UnlockJournalsCli.ts",
     "research:record:freeze": "ts-node -P research/tsconfig.json research/record/MicroBurstCollectorFreeze.ts",
     "research:record:supervise": "ts-node -P research/tsconfig.json research/record/MicroBurstCaptureSupervisor.ts",
     "research:replay:exact": "ts-node -P research/tsconfig.json research/replay/MicroBurstExactReplayCli.ts",
@@ -70,6 +71,11 @@
     "vitest": "^4.1.12"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "^11.0.13"
+    }
   }
 }

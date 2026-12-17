@@ -3,7 +3,7 @@
 ## Preparar el entorno
 
 ```bash
-nvm use                 # Node 22 (.nvmrc)
+nvm use                 # Node 24 LTS (.nvmrc)
 npm ci
 cp .env.example .env    # opcional: solo para probar contra testnet
 npm run check           # typecheck + lint + formato + tests; debe quedar en verde
@@ -37,7 +37,18 @@ format check, tests, build, `node dist/main.js --check --env-file /dev/null` y
   configurables por otra vía.
 - **Rutas de disco** desde `runtime.data_dir` / `logging.dir` (pasadas por la composición),
   nunca construidas a mano.
-- **Logs** con el `Logger` inyectado (`no-console` está activo en `src/`).
+- **Logs** con el `Logger` inyectado (`no-console` está activo en `src/`; solo los CLI y
+  el propio `FsLogger` imprimen en consola). Niveles:
+  - `error` = **necesita atención humana** (se reenvía a Telegram si
+    `telegram.notifications.system_errors`): estado o dinero en riesgo, fallo de
+    persistencia, un bug (excepción inesperada), algo que no se recupera solo.
+  - `warn` = anómalo pero recuperable sin intervención (reconexión de WebSocket, poll o
+    snapshot fallido que se reintenta, fallo de envío a Telegram, limpieza al apagar).
+  - `info` = ciclo de vida y telemetría (arranque, readiness, estados "todavía no listo").
+  - `debug` = detalle de diagnóstico.
+  Los fallos del propio transporte de Telegram se registran como `warn`, nunca `error`
+  (evita el bucle error → Telegram → error). Una condición persistente (datos parados,
+  WebSocket caído minutos) la avisa `AlertMonitor`, no cada reintento.
 - **Promesas:** nada de promesas flotantes (`void` explícito si es intencionado).
 - **Tests junto al código:** `Foo.ts` → `Foo.test.ts` en la misma carpeta. Cambios de
   comportamiento llevan test.

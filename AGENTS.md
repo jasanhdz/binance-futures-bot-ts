@@ -5,7 +5,7 @@ Spanish: start at [README.md](README.md) and [docs/README.md](docs/README.md).
 
 ## What this is
 
-A TypeScript/Node.js 22 bot for Binance USDT-M futures that runs a single strategy,
+A TypeScript/Node.js 24 bot for Binance USDT-M futures that runs a single strategy,
 **micro-burst** (short-horizon reactions at support/resistance confirmed by momentum,
 taker flow and the order book). **Profitability has not been demonstrated** — the
 evidence is negative after fees (see `docs/strategies/micro-burst.md`, "Evidencia y
@@ -50,9 +50,9 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/exchange/` | Exchange ports (`Exchange.ts`) and the Binance adapter, clock, request queue, user-data stream. |
 | `src/persistence/` | State store, net-loss ledger (SQLite), trade history. |
 | `src/notifications/` | Telegram. |
-| `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
+| `src/observability/` | Logger, decision black box, telemetry, diagnostics server (`/health`, `/ready`), health alerts. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
-| `src/ops/` | Operator CLIs for the testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`). |
+| `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`. |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |
 | `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow), `bot.testnet-live.yaml` (testnet, live: validation kit). |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
@@ -71,9 +71,9 @@ npm run research:<name> -- --help  # research tooling (see research/README.md)
 ```
 
 Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
-`ops:testnet:force-entry` or `research:audit:account` / `research:record:*` unless
-explicitly asked (they open network connections or touch persisted state). Their `--help`
-is offline; `ops:testnet:report` only reads logs.
+`ops:testnet:force-entry`, `ops:unlock-journals --apply` or `research:audit:account` /
+`research:record:*` unless explicitly asked (they open network connections or touch
+persisted state). Their `--help` is offline; `ops:testnet:report` only reads logs.
 
 ## Conventions
 

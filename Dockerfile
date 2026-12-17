@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: compile TypeScript and native modules ----------------------------
-FROM node:22-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 # Toolchain for better-sqlite3 when no prebuilt binary matches.
 RUN apt-get update \
@@ -14,7 +14,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ---- runtime: production dependencies + dist, non-root -----------------------
-FROM node:22-slim AS runtime
+FROM node:24-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json ./

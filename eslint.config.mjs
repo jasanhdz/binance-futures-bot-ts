@@ -70,12 +70,6 @@ export default tseslint.config(
       'src/ops/*Cli.ts',
       // The logger itself.
       'src/observability/FsLogger.ts',
-      // Fallbacks used before/without an injected Logger (state store load/save
-      // failures, Telegram transport errors, history logger without a logger).
-      // Kept until those classes receive a Logger at construction.
-      'src/persistence/FsStateStore.ts',
-      'src/notifications/TelegramAdapter.ts',
-      'src/observability/StrategyHistoryLogger.ts',
     ],
     rules: { 'no-console': 'off' },
   },

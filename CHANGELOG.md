@@ -44,6 +44,45 @@
   eventos de user-data) y 16 escenarios sobre la composición real con reloj falso. Guía en
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Unreleased — salud, alertas y logging
+
+- **`npm run ops:unlock-journals`**: revisa los `.lock` de los journals de
+  `data_dir/runtime` y, con `--apply`, borra solo los seguros: ningún proceso del host tiene
+  abierto el lock ni el journal (`/proc/<pid>/fd`), el pid dueño no está vivo y el contenido
+  no cambió. Los locks de otro hostname (contenedor Docker recreado) o de formato
+  desconocido necesitan además `--confirm-owner-stopped`. Sustituye al borrado manual
+  documentado antes en el RUNBOOK.
+- **`GET /health` y `GET /ready`** en el servidor de diagnóstico (`diagnostics.*`).
+  `/health` es liveness (`200`; `503` solo si el arranque falló). `/ready` devuelve `200` o
+  `503` con la lista de checks: runtime arrancado, bucle de supervisión con ticks recientes,
+  datos de mercado frescos por símbolo suscrito, WebSockets abiertos, reloj sincronizado con
+  Binance, journals y logs escribibles con espacio libre suficiente.
+- **`AlertMonitor`** y nueva sección **`alerts`** (todos los YAML): evalúa periódicamente las
+  mismas condiciones y avisa por log y Telegram, deduplicado (reenvío cada
+  `repeat_after_ms`, mensaje de resolución): datos de mercado parados, WebSocket caído,
+  bucle de supervisión parado, desfase o sincronización del reloj, disco lleno o poco
+  espacio libre, `data_dir`/`logging.dir` demasiado grandes, almacenamiento no escribible y
+  bucle de reinicios. El contador de arranques se guarda en `data_dir/boot-history.json`
+  (fichero nuevo, últimas 24 h).
+- **Node 24 LTS**: `.nvmrc`, `engines` (`>=24`), imágenes del `Dockerfile` (`node:24-slim`)
+  y CI (lee `.nvmrc`). `@types/node` ya era 24.
+- Override de `minimatch` (`^11.0.13`) para `nodemon`: corrige los avisos
+  GHSA-g3hv-75wg-m249 y GHSA-c859-jr93-m5j4 (dependencia de desarrollo) sin bajar de versión
+  `nodemon`.
+- **Niveles de log**: regla documentada en `CONTRIBUTING.md` (`error` = necesita atención
+  humana; es lo que llega a Telegram). Bajan de `error` a `warn`/`info` 16 llamadas que no lo
+  eran: `MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY` (`info` en arranque normal, `warn` tras
+  un fallo de arranque, que ya se registra como `error`), reconexiones de WebSocket
+  (`market_data_ws_connect_failed`, `user_data_ws_connect_failed`), snapshot de order book
+  fallido (se resincroniza), polls de precio de referencia y contexto BTC, fallos de envío a
+  Telegram (`startup_banner_telegram_failed`, `startup_telegram_notification_failed`,
+  `telegram_notification_failed`, `Failed to notify error`), `telegram_risk_reset_failed`
+  (el operador ya recibe la respuesta) y limpiezas del servidor de diagnóstico al apagar.
+- `FsStateStore`, `TelegramService` y `StrategyHistoryLogger` ya no usan `console.*`: reciben
+  el `Logger` inyectado (`state_save_failed` es `error`; los fallos de Telegram,
+  `telegram_send_failed`/`telegram_api_error`, son `warn`). Se eliminan sus excepciones de
+  `no-console` en ESLint.
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`

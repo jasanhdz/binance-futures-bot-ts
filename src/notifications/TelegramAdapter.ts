@@ -1,3 +1,5 @@
+import type { Logger } from '../observability/Logger';
+
 export interface TelegramClientOptions {
   /** TELEGRAM_BOT_TOKEN from .env. Empty disables sending. */
   botToken: string;
@@ -5,13 +7,21 @@ export interface TelegramClientOptions {
   chatId: string;
 }
 
-/** Minimal Telegram Bot API client (sendMessage only). Credentials come from `secrets.ts`. */
+/**
+ * Minimal Telegram Bot API client (sendMessage only). Credentials come from `secrets.ts`.
+ *
+ * Transport problems are logged at `warn`, never `error`: the logger forwards `error`
+ * lines to Telegram, so an `error` here would loop back into a failing transport.
+ */
 export class TelegramService {
   private static readonly MAX_MESSAGE_LENGTH = 3900;
   private static readonly REQUEST_TIMEOUT_MS = 5000;
   private static readonly MAX_ATTEMPTS = 3;
 
-  constructor(private readonly options: TelegramClientOptions) {}
+  constructor(
+    private readonly options: TelegramClientOptions,
+    private readonly logger: Pick<Logger, 'warn'>,
+  ) {}
 
   get botToken(): string {
     return this.options.botToken;
@@ -41,7 +51,7 @@ export class TelegramService {
 
   private async send(token: string, message: string) {
     if (!token || !this.CHAT_ID) {
-      console.warn('⚠️ Telegram skipped: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in .env');
+      this.logger.warn('telegram_send_skipped_not_configured');
       return;
     }
 
@@ -68,11 +78,11 @@ export class TelegramService {
       });
       if (!response.ok) {
         const err = await response.text();
-        console.warn(`⚠️ Telegram API Error: ${err}`);
+        this.logger.warn('telegram_api_error', { status: response.status, error: err });
 
         // Fallback: If Markdown fails, send as plain text
         if (err.includes("can't parse entities")) {
-          console.warn('⚠️ Retrying as Plain Text...');
+          this.logger.warn('telegram_retrying_as_plain_text');
           const fallbackController = new AbortController();
           const fallbackTimeoutId = setTimeout(
             () => fallbackController.abort(),
@@ -98,7 +108,7 @@ export class TelegramService {
         throw new Error(`Telegram HTTP ${response.status}: ${err}`);
       }
     } catch (error) {
-      console.error('❌ Error en Telegram Gateway:', error);
+      this.logger.warn('telegram_send_failed', { error: String(error) });
       throw error;
     } finally {
       clearTimeout(timeoutId);
@@ -121,7 +131,7 @@ export class TelegramService {
 
   async sendPlainTextToChat(chatId: string, message: string, token = this.ALERT_BOT_TOKEN) {
     if (!token || !chatId) {
-      console.warn('⚠️ Telegram plain text skipped: Missing TOKEN or chatId');
+      this.logger.warn('telegram_plain_text_skipped_not_configured');
       return;
     }
     try {
@@ -139,7 +149,7 @@ export class TelegramService {
       });
       clearTimeout(timeoutId);
     } catch (error) {
-      console.error('❌ Error en Telegram Plain Text Gateway:', error);
+      this.logger.warn('telegram_plain_text_send_failed', { error: String(error) });
     }
   }
 

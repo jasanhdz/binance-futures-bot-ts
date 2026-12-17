@@ -191,7 +191,12 @@ Telegram: `TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
 (`StrategyDecisionBlackBox.ts`, `DecisionBlackBoxPolicy.ts`, `Jsonl*Sink.ts`,
 `RotatingJsonlWriter.ts`, `JsonlRetentionSweeper.ts`), telemetría
 (`StrategyTelemetryBus.ts`), `EntryGateDiagnostics.ts`, servidor de diagnóstico HTTP
-(`MarketDataDiagnosticsServer.ts`: `GET /diagnostics/market-data`).
+(`MarketDataDiagnosticsServer.ts`: `GET /diagnostics/market-data`, `GET /health`,
+`GET /ready`), salud y alertas: `HealthProbe.ts` (recoge el estado: diagnóstico del runtime,
+reloj del servidor, escritura y espacio en disco), `HealthChecks.ts` (veredicto puro de
+readiness), `AlertMonitor.ts` (avisos periódicos deduplicados a log y Telegram, sección
+`alerts`) y `BootHistory.ts` (contador de arranques en `data_dir/boot-history.json`). Se
+conectan en `bootstrap/HealthComposition.ts`.
 
 ### `shared/` y `testing/`
 `shared/`: `KeyedMutex.ts`, `types.ts` (incluye `BotState`), `TechnicalIndicators.ts`.

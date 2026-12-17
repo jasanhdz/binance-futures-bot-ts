@@ -101,8 +101,8 @@ describe('TradeHistoryLogger', () => {
   it('does not throw on logging failure', async () => {
     const baseDir = path.join(tempDir, 'not-a-dir');
     await fs.writeFile(baseDir, 'file');
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const logger = new TradeHistoryLogger({ baseDir });
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const logger = new TradeHistoryLogger({ baseDir, logger: log });
 
     await expect(
       logger.logSignal({
@@ -112,7 +112,7 @@ describe('TradeHistoryLogger', () => {
         mode: 'MICRO_SHADOW',
       }),
     ).resolves.toBeUndefined();
-    expect(console.warn).toHaveBeenCalledWith('trade_history_write_failed', expect.anything());
+    expect(log.warn).toHaveBeenCalledWith('trade_history_write_failed', expect.anything());
   });
 
   it('sanitizes NaN and Infinity', async () => {

@@ -17,14 +17,14 @@ describe('startup failure cleanup', () => {
           order.push('diagnostics');
         }),
       },
-      logger: { error: vi.fn() },
+      logger: { warn: vi.fn(), error: vi.fn() },
     });
 
     expect(order).toEqual(['commands', 'service', 'diagnostics']);
   });
 
   it('does not hide cleanup failures', async () => {
-    const logger = { error: vi.fn() };
+    const logger = { warn: vi.fn(), error: vi.fn() };
 
     await cleanupFailedStartup({
       service: {
@@ -44,7 +44,7 @@ describe('startup failure cleanup', () => {
       'startup_cleanup_failed',
       expect.objectContaining({ error: 'Error: service cleanup' }),
     );
-    expect(logger.error).toHaveBeenCalledWith(
+    expect(logger.warn).toHaveBeenCalledWith(
       'startup_diagnostics_cleanup_failed',
       expect.objectContaining({ error: 'Error: diagnostics cleanup' }),
     );

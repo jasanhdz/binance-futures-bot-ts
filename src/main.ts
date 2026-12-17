@@ -9,6 +9,7 @@ import { createCommandListener } from './bootstrap/CommandComposition';
 import { composeStrategyRuntime } from './bootstrap/StrategyComposition';
 import { MarketDataDiagnosticsServer } from './observability/MarketDataDiagnosticsServer';
 import { runStartupCheck } from './bootstrap/StartupCheck';
+import { composeHealth } from './bootstrap/HealthComposition';
 
 export const HELP_TEXT = `Usage: node dist/main.js [options]
 
@@ -27,14 +28,17 @@ export async function cleanupFailedStartup(input: {
   commands?: { stop(): void } | null;
   service: { stop(): Promise<void> };
   diagnostics: { stop(): Promise<void> };
-  logger: { error(message: string, context?: unknown): void };
+  logger: {
+    warn(message: string, context?: unknown): void;
+    error(message: string, context?: unknown): void;
+  };
 }): Promise<void> {
   input.commands?.stop();
   await input.service.stop().catch((error) => {
     input.logger.error('startup_cleanup_failed', { error: String(error) });
   });
   await input.diagnostics.stop().catch((error) => {
-    input.logger.error('startup_diagnostics_cleanup_failed', { error: String(error) });
+    input.logger.warn('startup_diagnostics_cleanup_failed', { error: String(error) });
   });
 }
 
@@ -96,27 +100,40 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     void infrastructure.telegram
       .sendAlert(formatStartupBanner(banner))
       .catch((error) =>
-        infrastructure.logger.error('startup_banner_telegram_failed', { error: String(error) }),
+        infrastructure.logger.warn('startup_banner_telegram_failed', { error: String(error) }),
       );
 
   const runtime = composeStrategyRuntime(infrastructure);
   const commands = createCommandListener(infrastructure, runtime);
+  const health = composeHealth({
+    config: ctx.config,
+    paths: ctx.paths,
+    logger: infrastructure.logger,
+    exchange: infrastructure.exchange,
+    runtime: runtime.runtime,
+    telegram: infrastructure.telegram,
+  });
+  health.recordBoot();
   const diagnostics = new MarketDataDiagnosticsServer({
     getDiagnostics: () => runtime.runtime.getMarketDataDiagnostics(),
+    getLiveness: health.liveness,
+    getReadiness: health.readiness,
     logger: infrastructure.logger,
     host: ctx.config.diagnostics.host,
     port: ctx.config.diagnostics.port,
   });
   if (ctx.config.diagnostics.enabled) diagnostics.start();
+  health.start();
 
   let shutdownStarted = false;
   const shutdown = async (signal: 'SIGINT' | 'SIGTERM'): Promise<void> => {
     if (shutdownStarted) return;
     shutdownStarted = true;
     commands?.stop();
+    health.stop();
     const completed = await stopWithTimeout(runtime.runtime.stop(), infrastructure.logger, signal);
     await diagnostics.stop().catch((error) =>
-      infrastructure.logger.error('market_data_diagnostics_stop_failed', {
+      infrastructure.logger.warn('market_data_diagnostics_stop_failed', {
         error: String(error),
       }),
     );
@@ -131,6 +148,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     await runtime.runtime.start();
   } catch (error) {
     console.error('Fatal startup error:', error);
+    health.stop();
     await cleanupFailedStartup({
       commands,
       service: runtime.runtime,

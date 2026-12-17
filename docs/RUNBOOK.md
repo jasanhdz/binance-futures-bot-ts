@@ -45,7 +45,7 @@ Para usar otro YAML, edita `args` en `ecosystem.config.js` o crea un
 
 ## Alternativa: Docker
 
-El `Dockerfile` (multi-stage, `node:22-slim`) ejecuta `dist/main.js` como usuario
+El `Dockerfile` (multi-stage, `node:24-slim`) ejecuta `dist/main.js` como usuario
 `node`, con `data/` y `logs/` como volúmenes y `config/bot.mainnet.yaml` por defecto.
 
 ```bash
@@ -78,8 +78,58 @@ docker stop -t 30 micro-burst-bot
 | Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
 | Black box | `data/strategy-blackbox/` |
 | Diagnóstico de mercado | `curl http://127.0.0.1:8010/diagnostics/market-data` |
+| Salud | `curl -i http://127.0.0.1:8010/health` y `curl -i http://127.0.0.1:8010/ready` |
+| Contador de arranques | `data/boot-history.json` (marcas de tiempo de los últimos arranques) |
 
 Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
+
+## Salud, readiness y alertas
+
+El servidor de diagnóstico (`diagnostics.*`, por defecto `127.0.0.1:8010`) expone:
+
+| Endpoint | Uso | Códigos |
+| -------- | --- | ------- |
+| `GET /health` | Liveness: el proceso responde. Devuelve `pid`, `uptimeMs`, `runtimeStatus` y `startupPhase`. | `200`; `503` solo si el arranque falló (`runtimeStatus: FAILED`). |
+| `GET /ready` | Readiness: lista `checks` con `name`, `ok`, `reason` y `detail`, más `activeAlerts`. | `200` si todos los checks pasan; `503` si alguno falla. |
+
+Checks de `/ready` (umbrales en la sección [`alerts`](CONFIGURATION.md#alerts)):
+
+| Check | Falla con | Significado |
+| ----- | --------- | ----------- |
+| `runtime` | `RUNTIME_STARTING`, `RUNTIME_FAILED`, ... | El arranque no ha terminado (journals, reconciliación, producers). Normal durante el primer minuto. |
+| `loop` | `LOOP_NOT_STARTED`, `LOOP_STALLED` | Bucle de supervisión sin tick en `loop_stalled_ms`. |
+| `market_data` / `market_data:<SYMBOL>` | `MARKET_DATA_NOT_INITIALIZED`, `NO_MARKET_DATA`, `MARKET_DATA_STALE` | Datos del símbolo más viejos que `ready_market_data_max_age_ms`. Solo los símbolos con stream suscrito. |
+| `websocket` | `WEBSOCKET_NOT_OPEN` | Algún stream de mercado suscrito no está abierto (`detail.disconnected`). |
+| `clock` | `CLOCK_NOT_SYNCED`, `CLOCK_SYNC_STALE`, `CLOCK_OFFSET_TOO_LARGE` | Sincronización con la hora de Binance. `NOT_AVAILABLE` (ok) si el exchange no tiene reloj. |
+| `storage:journals` / `storage:logs` | `NOT_WRITABLE`, `LOW_DISK_SPACE` | `data_dir/runtime` (journals) o `logging.dir` no escribibles, o con menos de `disk_min_free_mb` libres. |
+
+`/ready` en `503` no para el bot: es una señal para el operador o el orquestador. Úsalo para
+saber si un arranque terminó bien (`curl -fsS .../ready && echo listo`); no lo uses como
+liveness (con mercado parado un rato fallaría sin que reiniciar ayude).
+
+**Alertas.** Con `alerts.enabled` el `AlertMonitor` evalúa cada `check_interval_ms` (60 s):
+
+| Clave del aviso | Condición (default) |
+| --------------- | ------------------- |
+| `MARKET_DATA_STALE:<SYMBOL>` | Sin datos de mercado > 5 min (`market_data_stale_ms`), con el runtime en marcha. |
+| `WS_DISCONNECTED:<SYMBOL>` | WebSocket de mercado sin abrir > 5 min (`ws_disconnected_ms`). |
+| `LOOP_STALLED` | Bucle de supervisión sin tick > 60 s (`loop_stalled_ms`). El watchdog sale con código 1 a los 180 s. |
+| `CLOCK_OFFSET_TOO_LARGE` / `CLOCK_SYNC_STALE` / `CLOCK_NOT_SYNCED` | Desfase > 1000 ms o sin sincronizar > 10 min. |
+| `DISK_FREE_LOW:<journals\|logs>` / `DISK_USAGE_HIGH:<...>` | < 1024 MB libres o > 90 % usado. |
+| `DIRECTORY_SIZE_HIGH:<data_dir\|logs_dir>` | `data_dir` > 20000 MB o `logging.dir` > 10000 MB. |
+| `STORAGE_NOT_WRITABLE:<journals\|logs>` | El proceso no puede escribir ahí. |
+| `RESTART_LOOP` | Más de 5 arranques en 30 min (`restart_max_boots` / `restart_window_ms`). |
+
+Cada aviso se envía una vez (`🚨 ALERT <clave>`), se reenvía cada `repeat_after_ms` (1 h)
+mientras siga activo (`STILL ACTIVE`) y se cierra con `✅ RESOLVED`. Todos los avisos de una
+evaluación van en un solo mensaje, prefijado con `[<entorno>/<modo>]`. En el log aparecen
+como `health_alert_raised` / `health_alert_still_active` (warn) y `health_alert_resolved`
+(info). A Telegram solo van si `alerts.telegram` y `telegram.enabled` están activos y hay
+credenciales; si no, quedan en el log.
+
+El contador de arranques es `data/boot-history.json`: cada arranque añade su hora (se
+guardan las últimas 24 h). pm2 y Docker no exponen su contador de reinicios al proceso, por
+eso el bot lleva el suyo. Borrarlo solo pone el contador a cero.
 
 ### Uso de disco de la black box
 
@@ -201,6 +251,8 @@ el -1021 real y el ledger tras un cierre completo).
 | `BOT_STATE_LOAD_FAILED` | JSON de estado ilegible | Restaura copia de `data/`; no arranques en live sin entender el estado. |
 | Errores `-1021` frecuentes | Reloj del host muy desviado o red lenta | Sincroniza NTP; revisa `server_clock_synced`. |
 | Muchos `market_data_ws_reconnect_scheduled` | Red inestable | El backoff lo gestiona; si persiste, revisa conectividad. |
+| `/ready` responde `503` | Algún check falla | Mira `checks[].reason` en la respuesta; ver "Salud, readiness y alertas". |
+| Aviso `RESTART_LOOP` | El proceso se reinicia en bucle (crash al arrancar, OOM, watchdog) | `pm2 logs` / `docker logs`: busca el error previo a cada arranque. |
 | `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
 | Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID` | `config:check` lo avisa. |
 
@@ -219,9 +271,35 @@ arrancar, si el `.lock` ya existe:
   siempre. Hay otro bot usando el mismo `data_dir`: páralo.
 - **No verificable** (hostname distinto, fichero vacío o con formato desconocido, o un
   `<journal>.lock.takeover` que quedó de una recuperación interrumpida): falla con
-  `JOURNAL_WRITER_LOCKED`. Comprueba a mano que no hay otro bot (`pm2 list`, `ps`, otros
-  hosts/contenedores con el mismo volumen) y solo entonces borra el `.lock` (y el
-  `.lock.takeover` si existe).
+  `JOURNAL_WRITER_LOCKED`. Usa `ops:unlock-journals` (abajo); no borres los ficheros a mano.
 
 Con Docker, recrear el contenedor cambia el hostname: un `.lock` de un contenedor anterior
-se considera de otro host y hay que revisarlo a mano.
+se considera de otro host y el bot no lo toma solo.
+
+### `npm run ops:unlock-journals`
+
+Con el bot **parado**, como el usuario del bot y en el host/contenedor que monta el volumen
+de datos:
+
+```bash
+npm run ops:unlock-journals -- --config config/bot.mainnet.yaml            # dry run: qué haría
+npm run ops:unlock-journals -- --config config/bot.mainnet.yaml --apply    # borra los seguros
+# Docker (imagen sin ts-node): mismo volumen, contenedor de un solo uso
+docker run --rm -v bot-data:/app/data --entrypoint node <imagen> \
+  dist/ops/UnlockJournalsCli.js --config config/bot.mainnet.yaml --apply --confirm-owner-stopped
+```
+
+Para cada `*.jsonl.lock` / `*.jsonl.lock.takeover` de `data_dir/runtime` indica un veredicto:
+
+| Veredicto | Significado | Se borra |
+| --------- | ----------- | -------- |
+| `STALE` | El pid dueño no existe en este host (o es un `.takeover` huérfano). | Con `--apply`. |
+| `UNVERIFIABLE` | Escrito en otro hostname (otro contenedor) o formato desconocido. | Con `--apply --confirm-owner-stopped`, tras comprobar que ningún otro bot, host o contenedor usa ese `data_dir`. |
+| `OWNER_ALIVE` | El pid dueño está vivo en este host. | Nunca: para ese bot primero. |
+| `HELD_OPEN` | Algún proceso de este host tiene abierto el `.lock` o el journal (`/proc/<pid>/fd`; un bot vivo los mantiene abiertos). | Nunca. |
+| `CANNOT_CHECK_HANDLES` | Sin `/proc` (no Linux) no se pueden listar ficheros abiertos. | Nunca: revisa a mano. |
+
+Antes de borrar vuelve a leer el `.lock` y no lo toca si cambió; un `.takeover` solo se
+borra si su `.lock` también se borra (o ya no existe). Nunca modifica los journals. Con
+`--apply` sale con código 1 si queda algún lock. Ejecutado como otro usuario no ve los
+ficheros abiertos de los procesos del bot: hazlo como el usuario del bot (o root).
