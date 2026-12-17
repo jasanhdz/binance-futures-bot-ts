@@ -54,10 +54,23 @@ interface OutcomeTrackerDeps {
 }
 
 const DEFAULT_MAX_PENDING = 500;
+/** Signal window that links signals into one episode (and the outcome's maximum horizon). */
+const EPISODE_WINDOW_MS = 300_000;
+/**
+ * A closed episode is kept this long past the newest signal of its symbol/side before its
+ * signals are forgotten, so a slightly out-of-order arrival still joins the right episode.
+ */
+const CLOSED_EPISODE_GRACE_MS = EPISODE_WINDOW_MS;
+/** Completed ids answer re-tracking idempotently; durable stores cover anything older. */
+const COMPLETED_ID_RETENTION_MS = 60 * 60_000;
+const MAX_COMPLETED_IDS = 10_000;
 
 export class MicroBurstOutcomeTracker {
   private readonly pending = new Map<string, PendingOutcome>();
-  private readonly completedIds = new Set<string>();
+  /** Completed signal id -> signalAtMs, bounded by COMPLETED_ID_RETENTION_MS / MAX_COMPLETED_IDS. */
+  private readonly completedIds = new Map<string, number>();
+  private latestCompletedSignalAtMs = Number.NEGATIVE_INFINITY;
+  private recovering = false;
   private readonly episodes = new Map<
     string,
     {
@@ -152,6 +165,69 @@ export class MicroBurstOutcomeTracker {
 
     // Memory safety: evict oldest if over limit
     this.evictIfNeeded();
+    if (!this.recovering) this.pruneClosedEpisodes(signal.symbol, signal.side);
+  }
+
+  /** Bounded-memory diagnostics: retained signal/episode/completed-id counts. */
+  getRetentionCounts(): {
+    knownSignals: number;
+    episodes: number;
+    completedIds: number;
+    pending: number;
+  } {
+    return {
+      knownSignals: this.knownSignals.size,
+      episodes: this.episodes.size,
+      completedIds: this.completedIds.size,
+      pending: this.pending.size,
+    };
+  }
+
+  /**
+   * Forget episodes that can no longer change: every member's window ended more than
+   * CLOSED_EPISODE_GRACE_MS before the newest signal of the same symbol/side, and no member
+   * is still pending. Their signals and episodes are already persisted; keeping them would
+   * make `knownSignals`/`episodes` (and the per-signal rebuild) grow without bound.
+   */
+  private pruneClosedEpisodes(symbol: string, side: string): void {
+    let latestSignalAtMs = Number.NEGATIVE_INFINITY;
+    for (const candidate of this.knownSignals.values())
+      if (candidate.symbol === symbol && candidate.side === side)
+        latestSignalAtMs = Math.max(latestSignalAtMs, candidate.signalAtMs);
+    const cutoff = latestSignalAtMs - CLOSED_EPISODE_GRACE_MS;
+    const closed = (episode: { endedAtMs: number; signalIds: Set<string> }) =>
+      episode.endedAtMs < cutoff && ![...episode.signalIds].some((id) => this.pending.has(id));
+    for (const [episodeId, episode] of this.episodes) {
+      if (episode.symbol !== symbol || episode.side !== side || !closed(episode)) continue;
+      for (const id of episode.signalIds) this.knownSignals.delete(id);
+      this.episodes.delete(episodeId);
+    }
+    // Signals never placed in an episode (cohort edge cases) age out on the same rule.
+    for (const [id, candidate] of this.knownSignals)
+      if (
+        candidate.symbol === symbol &&
+        candidate.side === side &&
+        candidate.signalAtMs + EPISODE_WINDOW_MS < cutoff &&
+        !this.pending.has(id)
+      )
+        this.knownSignals.delete(id);
+  }
+
+  private pruneAllClosedEpisodes(): void {
+    const groups = new Map<string, { symbol: string; side: string }>();
+    for (const candidate of this.knownSignals.values())
+      groups.set(`${candidate.symbol}\u0000${candidate.side}`, candidate);
+    for (const { symbol, side } of groups.values()) this.pruneClosedEpisodes(symbol, side);
+  }
+
+  private rememberCompleted(id: string, signalAtMs: number): void {
+    this.completedIds.set(id, signalAtMs);
+    this.latestCompletedSignalAtMs = Math.max(this.latestCompletedSignalAtMs, signalAtMs);
+    const cutoff = this.latestCompletedSignalAtMs - COMPLETED_ID_RETENTION_MS;
+    for (const [completedId, completedAtSignalMs] of this.completedIds) {
+      if (this.completedIds.size <= MAX_COMPLETED_IDS && completedAtSignalMs >= cutoff) continue;
+      this.completedIds.delete(completedId);
+    }
   }
 
   private rebuildEpisodes(symbol: string, side: string): void {
@@ -547,7 +623,7 @@ export class MicroBurstOutcomeTracker {
 
       // Update metrics
       this.completedOutcomes++;
-      this.completedIds.add(id);
+      this.rememberCompleted(id, pending.signal.signalAtMs);
       if (barrierOutcome === 'TARGET_FIRST') this.targetFirst++;
       else if (barrierOutcome === 'STOP_FIRST') this.stopFirst++;
       else if (barrierOutcome === 'AMBIGUOUS_SAME_INTERVAL') this.ambiguous++;
@@ -583,15 +659,25 @@ export class MicroBurstOutcomeTracker {
   /** Restore durable pending snapshots and replay only archived exchange-time trades. */
   recoverPending(): void {
     if (!this.deps.storage) return;
-    const reconciliation = this.deps.storage.loadOutcomeReconciliation();
+    // Pruning waits until every recovered signal is back, so recovered episodes keep their ids.
+    this.recovering = true;
+    try {
+      this.recoverPendingFromStorage(this.deps.storage);
+    } finally {
+      this.recovering = false;
+    }
+    this.pruneAllClosedEpisodes();
+  }
+
+  private recoverPendingFromStorage(storage: MicroBurstStorage): void {
+    const reconciliation = storage.loadOutcomeReconciliation();
     const unresolved = new Set(reconciliation.unresolvedOutcomeIds);
     for (const outcome of reconciliation.outcomes) {
       if (!unresolved.has(outcome.shadowSignalId)) continue;
-      if (this.deps.journal.append(outcome))
-        this.deps.storage.markOutcomeJournaled(outcome.shadowSignalId);
+      if (this.deps.journal.append(outcome)) storage.markOutcomeJournaled(outcome.shadowSignalId);
       else this.outcomeErrors++;
     }
-    for (const recovered of this.deps.storage.recoverPending()) {
+    for (const recovered of storage.recoverPending()) {
       const signal = recovered.snapshot as ShadowSignalSnapshot;
       if (
         !signal ||
@@ -600,24 +686,24 @@ export class MicroBurstOutcomeTracker {
       )
         continue;
       const requiredUntilMs = signal.signalAtMs + 300_000;
-      const history = this.deps.storage.queryArchivedTrades(
+      const history = storage.queryArchivedTrades(
         signal.symbol,
         signal.signalAtMs,
         Math.min(requiredUntilMs, this.deps.clock.now()),
       );
-      const watermark = this.deps.storage.archiveWatermark(signal.symbol);
+      const watermark = storage.archiveWatermark(signal.symbol);
       if (
         this.deps.clock.now() >= requiredUntilMs &&
         (watermark === null ||
           watermark < requiredUntilMs ||
-          this.deps.storage.hasGapForFeed(
+          storage.hasGapForFeed(
             signal.symbol,
             signal.signalAtMs,
             requiredUntilMs,
             MICRO_BURST_OUTCOME_FEED_DEPENDENCIES.SIGNAL_PRICE[0],
           ))
       ) {
-        this.deps.storage.persistPendingState(signal.shadowSignalId, 'INCOMPLETE_DATA_GAP', {
+        storage.persistPendingState(signal.shadowSignalId, 'INCOMPLETE_DATA_GAP', {
           shadowSignalId: signal.shadowSignalId,
           recoveredAtMs: this.deps.clock.now(),
           requiredUntilMs,
@@ -629,7 +715,7 @@ export class MicroBurstOutcomeTracker {
       this.trackSignal(signal);
       for (const trade of history)
         this.replayTradeEvent({ symbol: signal.symbol, ...(trade as any) });
-      this.deps.storage.persistPendingState(signal.shadowSignalId, 'RECOVERED', {
+      storage.persistPendingState(signal.shadowSignalId, 'RECOVERED', {
         shadowSignalId: signal.shadowSignalId,
         recoveredAtMs: this.deps.clock.now(),
         requiredUntilMs,
