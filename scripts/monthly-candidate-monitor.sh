@@ -11,6 +11,10 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${MONITOR_OUT_DIR:-$REPO_DIR/research/data/cache/reports/monitor}"
 LOG_FILE="$OUT_DIR/cron.log"
 LOCK_FILE="$OUT_DIR/.monitor.lock"
+# Telegram credentials for reports (a "logs/reports" bot). Defaults to a private file outside
+# the repo; falls back to the bot's .env. Only TELEGRAM_* keys are needed here.
+REPORTS_ENV_FILE="${REPORTS_ENV_FILE:-$HOME/.config/berzerker/bot-reports.env}"
+[ -f "$REPORTS_ENV_FILE" ] || REPORTS_ENV_FILE="$REPO_DIR/.env"
 
 cd "$REPO_DIR"
 mkdir -p "$OUT_DIR"
@@ -24,7 +28,7 @@ fi
 status=0
 {
   echo "=== $(date -u +%FT%TZ) start"
-  npm run -s research:monitor:candidates -- --out-dir "$OUT_DIR" --telegram --env-file .env "$@" ||
+  npm run -s research:monitor:candidates -- --out-dir "$OUT_DIR" --telegram --env-file "$REPORTS_ENV_FILE" "$@" ||
     status=$?
   echo "=== $(date -u +%FT%TZ) end (exit $status)"
 } >>"$LOG_FILE" 2>&1

@@ -168,3 +168,11 @@ comprobarlo sin esperar al día 3, ejecuta el script a mano y mira `cron.log`.
 - **Mirar cada mes** infla la probabilidad de un falso "pasa" (ver arriba).
 - La combinación ignora los costes de rebalancear entre las dos carteras.
 - El backtest no modela margen ni liquidaciones (como en los estudios).
+
+### Credenciales de Telegram para reportes
+
+Los reportes (monitor mensual y, más adelante, el resumen semanal del shadow) usan un bot
+de Telegram dedicado a logs y reportes. El script lee sus credenciales de
+`~/.config/berzerker/bot-reports.env` (permisos `600`, fuera del repo; solo
+`TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`) o, si no existe, del `.env` del bot.
+`REPORTS_ENV_FILE=<ruta>` cambia el fichero.
