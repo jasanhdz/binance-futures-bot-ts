@@ -1,3 +1,4 @@
+import { decisionBlackBoxSettings } from '../config/views';
 /**
  * `node dist/main.js --check`: builds the whole trading runtime from the real
  * config with an offline exchange (every call throws) and in-memory state, so
@@ -87,6 +88,7 @@ export function runStartupCheck(ctx: AppContext): string {
       adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
       supervisionConcurrency: config.runtime.supervision_concurrency,
       tradingMode: config.runtime.trade_history_label,
+      decisionBlackBox: decisionBlackBoxSettings(config),
     },
   );
   const limits = trading.risk.limits();

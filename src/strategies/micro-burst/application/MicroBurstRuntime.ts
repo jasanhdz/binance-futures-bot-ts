@@ -58,6 +58,7 @@ import type {
   MarketSnapshotEvidenceSink,
 } from '../../../observability/StrategyDecisionBlackBox';
 import { createMicroBurstBlackBoxObservation } from './MicroBurstBlackBoxObservation';
+import type { DecisionBlackBoxPolicy } from '../../../observability/DecisionBlackBoxPolicy';
 import { validateMicroBurstEntryMarket } from '../domain/MicroBurstEntryMarketGuard';
 import type { StrategyExecutionIntent } from '../../StrategyExecution';
 
@@ -274,6 +275,7 @@ export interface MicroBurstRuntimeDeps {
   blackBox?: {
     decisionSink: DecisionEvidenceSink;
     marketSnapshotSink: MarketSnapshotEvidenceSink;
+    policy?: DecisionBlackBoxPolicy;
   };
   liveTrading?: {
     open(request: MicroBurstLiveEntryRequest): Promise<boolean>;
@@ -630,10 +632,12 @@ export class MicroBurstRuntime {
           aggTradeFor: (symbol) => this.symbolStates.get(symbol.toUpperCase())?.aggTradeBuffer,
           decisionSink: this.deps.blackBox.decisionSink,
           marketSnapshotSink: this.deps.blackBox.marketSnapshotSink,
+          policy: this.deps.blackBox.policy,
         }),
       );
       logger.info('micro_burst_decision_blackbox_attached', {
         schema: 'STRATEGY_DECISION_BLACKBOX_V2',
+        policyMode: this.deps.blackBox.policy?.mode ?? 'full',
         authority: 'OBSERVATIONAL_ONLY',
         liveExecution: false,
       });

@@ -13,7 +13,12 @@ import {
   resolveConfigPath,
 } from './loadConfig';
 import { REPO_ROOT } from './secrets';
-import { microBurstRuntimeConfig, protectionConfig, riskConfig } from './views';
+import {
+  decisionBlackBoxSettings,
+  microBurstRuntimeConfig,
+  protectionConfig,
+  riskConfig,
+} from './views';
 import { testConfig, testSecrets } from '../testing/testConfig';
 
 const dirs: string[] = [];
@@ -58,6 +63,47 @@ describe('bot config schema', () => {
     expect(config.telegram.commands_enabled).toBe(false);
     expect(Object.isFrozen(config.risk)).toBe(true);
   });
+
+  it('defaults the decision black box to actionable with a bounded disk budget', () => {
+    const config = parseBotConfig({ universe: { symbols: ['BTCUSDT'] } });
+    expect(config.observability.decision_blackbox).toEqual({
+      mode: 'actionable',
+      hold_sample_rate: 0,
+      full_replay_for: ['ENTRY_INTENT', 'FINAL_VALIDATION', 'REJECTED_AT_EXECUTION'],
+      retention_days: 14,
+      max_total_mb: 5_000,
+      retention_check_interval_ms: 600_000,
+      summary_interval_ms: 300_000,
+    });
+    expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
+    expect(decisionBlackBoxSettings(config)).toMatchObject({
+      mode: 'actionable',
+      maxTotalBytes: 5_000 * 1024 * 1024,
+    });
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT'] },
+          observability: {
+            decision_blackbox: { mode: 'everything', hold_sample_rate: 2, full_replay_for: ['X'] },
+          },
+        }),
+      ).join('\n'),
+    ).toMatch(/observability\.decision_blackbox\.mode/);
+  });
+
+  it.each(['config/bot.yaml', 'config/bot.mainnet.yaml', 'config/bot.testnet-live.yaml'])(
+    '%s ships the black box in actionable mode',
+    (file) => {
+      const { config } = loadConfig({
+        path: path.join(REPO_ROOT, file),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      });
+      expect(config.observability.decision_blackbox.mode).toBe('actionable');
+      expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
+    },
+  );
 
   it('rejects unknown keys with the exact path', () => {
     expect(

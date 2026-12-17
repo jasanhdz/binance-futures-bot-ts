@@ -219,6 +219,11 @@ export const ExecutionSchema = z
     max_unprotected_ms: z.number().int().min(500).default(3_000),
     /** Balance/position reads come from the user-data stream while its state is younger than this. */
     account_state_max_age_ms: z.number().int().min(1_000).default(30_000),
+    /**
+     * Paper account equity (USDT) used in shadow/off mode when no API credentials are set:
+     * the keyless exchange reports it as wallet/equity instead of reading the account.
+     */
+    shadow_paper_equity_usdt: z.number().positive().default(1_000),
   })
   .strict()
   .refine((value) => value.confirmation_delays_ms.length >= value.confirmation_attempts, {
@@ -317,6 +322,50 @@ export const TelegramSchema = z
   })
   .strict();
 
+// ─── observability ──────────────────────────────────────────────────────────
+/** Decision classes of the black box (see src/observability/DecisionBlackBoxPolicy.ts). */
+export const DecisionBlackBoxClassSchema = z.enum([
+  'ENTRY_INTENT',
+  'REJECTED_AT_EXECUTION',
+  'FINAL_VALIDATION',
+  'LATE_STAGE_REJECT',
+  'EVALUATION_ERROR',
+  'EARLY_FILTER',
+]);
+
+export const DecisionBlackBoxSchema = z
+  .object({
+    /**
+     * off        - persist no decision (summary line only).
+     * actionable - persist only actionable decisions (everything but EARLY_FILTER).
+     * sampled    - actionable + a `hold_sample_rate` fraction of EARLY_FILTER as COMPACT records.
+     * full       - persist every decision with FULL_REPLAY evidence + market snapshot (research;
+     *              ~11 GB/day gzipped with 11 symbols).
+     */
+    mode: z.enum(['off', 'actionable', 'sampled', 'full']).default('actionable'),
+    /** Fraction of EARLY_FILTER decisions kept (COMPACT, no snapshot) when mode=sampled. */
+    hold_sample_rate: pct('observability.decision_blackbox.hold_sample_rate').default(0),
+    /** Classes stored with FULL_REPLAY evidence and a market snapshot; others are COMPACT. */
+    full_replay_for: z
+      .array(DecisionBlackBoxClassSchema)
+      .default(['ENTRY_INTENT', 'FINAL_VALIDATION', 'REJECTED_AT_EXECUTION']),
+    /** Rotated black-box/snapshot/telemetry files older than this are deleted. */
+    retention_days: positiveInt().default(14),
+    /** Total disk budget (MB) of those sinks; oldest rotated files are deleted beyond it. */
+    max_total_mb: positiveInt().default(5_000),
+    /** How often the retention sweep runs (also once at startup). */
+    retention_check_interval_ms: z.number().int().min(60_000).default(600_000),
+    /** Per-symbol decision counter line (`decision_blackbox_summary`); 0 disables it. */
+    summary_interval_ms: nonNegativeInt().default(300_000),
+  })
+  .strict();
+
+export const ObservabilitySchema = z
+  .object({
+    decision_blackbox: DecisionBlackBoxSchema.prefault({}),
+  })
+  .strict();
+
 // ─── diagnostics ────────────────────────────────────────────────────────────
 export const DiagnosticsSchema = z
   .object({
@@ -369,6 +418,7 @@ export const BotConfigSchema = z
     runtime: RuntimeSchema.prefault({}),
     logging: LoggingSchema.prefault({}),
     telegram: TelegramSchema.prefault({}),
+    observability: ObservabilitySchema.prefault({}),
     diagnostics: DiagnosticsSchema.prefault({}),
     testnet_faults: TestnetFaultsSchema.prefault({}),
   })

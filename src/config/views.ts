@@ -231,3 +231,27 @@ export function publicBinanceConnection(
     ...(rateLimitDbPath ? { rateLimitDbPath } : {}),
   });
 }
+
+/** `observability.decision_blackbox`, camel-cased for the composition root. */
+export interface DecisionBlackBoxSettings {
+  readonly mode: 'off' | 'actionable' | 'sampled' | 'full';
+  readonly holdSampleRate: number;
+  readonly fullReplayFor: readonly BotConfig['observability']['decision_blackbox']['full_replay_for'][number][];
+  readonly retentionDays: number;
+  readonly maxTotalBytes: number;
+  readonly retentionCheckIntervalMs: number;
+  readonly summaryIntervalMs: number;
+}
+
+export function decisionBlackBoxSettings(config: BotConfig): DecisionBlackBoxSettings {
+  const section = config.observability.decision_blackbox;
+  return Object.freeze({
+    mode: section.mode,
+    holdSampleRate: section.hold_sample_rate,
+    fullReplayFor: Object.freeze([...section.full_replay_for]),
+    retentionDays: section.retention_days,
+    maxTotalBytes: section.max_total_mb * 1024 * 1024,
+    retentionCheckIntervalMs: section.retention_check_interval_ms,
+    summaryIntervalMs: section.summary_interval_ms,
+  });
+}

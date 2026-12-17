@@ -1,3 +1,4 @@
+import { decisionBlackBoxSettings } from '../config/views';
 import { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
 import { credentialsFor } from '../config/secrets';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
@@ -25,6 +26,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
     supervisionConcurrency: config.runtime.supervision_concurrency,
     tradingMode: config.runtime.trade_history_label,
+    decisionBlackBox: decisionBlackBoxSettings(config),
   };
 
   const microNetLossLedger = composeMicroNetLossLedger(

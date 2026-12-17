@@ -76,6 +76,7 @@ execution:
   unprotected_check_interval_ms: 500 # fast watcher poll while an initial stop is unconfirmed
   max_unprotected_ms: 3000 # close a fresh position whose stop is still unconfirmed after this long
   account_state_max_age_ms: 30000 # entry hot path uses user-data-stream balances/positions younger than this, else REST
+  shadow_paper_equity_usdt: 1000 # paper equity reported in shadow/off mode when no API keys are set
 
 market_data:
   reconnect_base_delay_ms: 500 # WS reconnect backoff base: attempt n waits random(0, min(cap, base*2^n))
@@ -109,6 +110,16 @@ telegram:
     system_errors: true
   system_error_dedupe_ms: 900000
   commands_enabled: false
+
+observability:
+  decision_blackbox:
+    mode: actionable # off | actionable | sampled | full (full = research, ~11 GB/day gzipped)
+    hold_sample_rate: 0.0 # fraction of non-actionable (EARLY_FILTER) decisions kept, compact, when mode=sampled
+    full_replay_for: [ENTRY_INTENT, FINAL_VALIDATION, REJECTED_AT_EXECUTION] # classes stored with full replay + market snapshot
+    retention_days: 14 # delete rotated black-box/snapshot/telemetry files older than this
+    max_total_mb: 5000 # delete the oldest rotated files beyond this total budget
+    retention_check_interval_ms: 600000 # retention sweep period (also runs at startup)
+    summary_interval_ms: 300000 # per-symbol decision counter line (decision_blackbox_summary); 0 = off
 
 diagnostics:
   enabled: true

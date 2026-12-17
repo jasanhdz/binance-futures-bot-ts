@@ -16,7 +16,7 @@ export interface StrategyDecisionObservationHook<TContext = unknown> {
   enqueueExactDecision?(
     snapshot: MarketSnapshotV1,
     decision: StrategyDecisionEnvelope,
-  ): void | 'QUEUED' | 'OBSERVATIONAL_DROP';
+  ): void | 'QUEUED' | 'OBSERVATIONAL_DROP' | 'POLICY_SKIPPED';
   close?(): Promise<void> | void;
   observationHealth?(): Readonly<Record<string, unknown>>;
   /** Optional required minimum audit, outside the droppable observational queue. */

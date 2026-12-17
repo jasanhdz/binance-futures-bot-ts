@@ -1,4 +1,6 @@
+import type { MicroBurstStrategyContext } from './MicroBurstStrategy';
 import {
+  type OrderBookSnapshot,
   type BtcContext,
   type MicroBurstContext,
   type SupportResistanceLevel,
@@ -105,5 +107,57 @@ export function makeMicroBurstContext(
       invalidReasons: [],
     },
     ...overrides,
+  };
+}
+
+/** Context that produces a MICRO ENTRY_INTENT (LONG at support / SHORT at resistance). */
+export function temporalFixture(side: 'LONG' | 'SHORT' = 'LONG'): MicroBurstStrategyContext {
+  const ctx = makeMicroBurstContext();
+  const support = makeLevel('support', side === 'LONG' ? 99.7 : 98);
+  const resistance = makeLevel('resistance', side === 'LONG' ? 102 : 100.3);
+  ctx.levels = {
+    ...ctx.levels,
+    levels: [support, resistance],
+    nearest: { ...ctx.levels.nearest, support, resistance },
+  };
+  ctx.momentum.direction = side;
+  ctx.candles.candles1m = [
+    {
+      timestamp: TEST_SNAPSHOT_AT_MS - 60_000,
+      openTime: TEST_SNAPSHOT_AT_MS - 60_000,
+      closeTime: TEST_SNAPSHOT_AT_MS,
+      open: side === 'LONG' ? 99.8 : 100.2,
+      high: side === 'LONG' ? 100.05 : 100.35,
+      low: side === 'LONG' ? 99.65 : 99.95,
+      close: 100,
+      volume: 100,
+      buyVolume: 50,
+    },
+  ];
+  ctx.aggTradeFlow = {
+    buyTakerVolume: side === 'LONG' ? 60 : 40,
+    sellTakerVolume: side === 'LONG' ? 40 : 60,
+    netTakerFlow: side === 'LONG' ? 20 : -20,
+    tradeCount: 20,
+    requestedWindowMs: 5000,
+    observedWindowMs: 5000,
+    observedSampleCount: 20,
+    eventWatermarkMs: TEST_SNAPSHOT_AT_MS,
+    capacityTruncated: false,
+    coverageStartedAtMs: TEST_SNAPSHOT_AT_MS - 5000,
+    windowComplete: true,
+    gapFree: true,
+  };
+  const executionBook: OrderBookSnapshot = {
+    observedAtMs: TEST_SNAPSHOT_AT_MS,
+    status: 'HEALTHY',
+    bidDepth: [{ price: 99.99, qty: 100 }],
+    askDepth: [{ price: 100.01, qty: 100 }],
+  };
+  return {
+    ...ctx,
+    executionBook,
+    observedAtMs: TEST_SNAPSHOT_AT_MS,
+    exchangeObservedAtMs: TEST_SNAPSHOT_AT_MS,
   };
 }

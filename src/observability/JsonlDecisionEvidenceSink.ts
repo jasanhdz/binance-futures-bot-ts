@@ -15,9 +15,13 @@ export class JsonlDecisionEvidenceSink implements DecisionEvidenceSink {
   private readonly writer: RotatingJsonlWriter;
   private readonly timingWriter: RotatingJsonlWriter;
 
+  /** Active file of the persistence-timing side channel. */
+  readonly timingPath: string;
+
   constructor(filePath: string, options?: RotatingJsonlWriterOptions) {
+    this.timingPath = `${filePath}.timing.jsonl`;
     this.writer = new RotatingJsonlWriter(filePath, options);
-    this.timingWriter = new RotatingJsonlWriter(`${filePath}.timing.jsonl`, options);
+    this.timingWriter = new RotatingJsonlWriter(this.timingPath, options);
   }
 
   async append(record: StrategyDecisionEvidenceV2): Promise<void> {

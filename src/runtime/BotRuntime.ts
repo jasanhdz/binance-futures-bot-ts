@@ -113,6 +113,8 @@ export interface BotRuntimeDeps {
     telemetryBus: { health(): unknown };
     exitObservation: { close(): Promise<unknown> };
   };
+  /** Disk-budget sweep of the observational sinks: started after boot, stopped on shutdown. */
+  retention?: { start(): void; stop(): Promise<void> };
   watchdogIntervalMs?: number;
   deadlockAfterMs?: number;
   exitProcess?: (code: number) => void;
@@ -188,6 +190,7 @@ export class BotRuntime {
         await this.startupTask?.catch(() => undefined);
         await deps.strategyRuntime.stop();
         await deps.exchange.stopSession?.();
+        await deps.retention?.stop();
       },
       activeTasks: () => deps.tasks.snapshot(),
       flushResources: () => [
@@ -303,6 +306,7 @@ export class BotRuntime {
     if (!(await phase('ENTRY_COORDINATOR_STARTING', () => coordinators.entry.start()))) return;
     if (!(await phase('STOP_RECONCILIATION', () => coordinators.stop.reconcileClosed(stateFor))))
       return;
+    deps.retention?.start();
     this.markProgress('STARTING', 'EXCHANGE_BOOTSTRAP');
     const identity = readStartupIdentity();
     deps.logger.info('runtime_boot', { ...identity });

@@ -35,6 +35,9 @@ import { StrategyHistoryService } from '../observability/StrategyHistoryService'
 import { JsonlDecisionEvidenceSink } from '../observability/JsonlDecisionEvidenceSink';
 import { JsonlMarketSnapshotSink } from '../observability/JsonlMarketSnapshotSink';
 import { JsonlStrategyTelemetrySink } from '../observability/JsonlStrategyTelemetrySink';
+import { DecisionBlackBoxPolicy } from '../observability/DecisionBlackBoxPolicy';
+import { JsonlRetentionSweeper } from '../observability/JsonlRetentionSweeper';
+import type { DecisionBlackBoxSettings } from '../config/views';
 import { StrategyTelemetryBus } from '../observability/StrategyTelemetryBus';
 import { DecisionEvidenceTelemetrySink } from '../observability/DecisionEvidenceTelemetrySink';
 import { TelemetryStrategyExecutionPort } from '../observability/TelemetryStrategyExecutionPort';
@@ -111,6 +114,8 @@ export interface TradingRuntimeConfig {
   adoptionScanIntervalMs: number;
   supervisionConcurrency: number;
   tradingMode?: string;
+  /** `observability.decision_blackbox`; absent = persist every decision (legacy/tests). */
+  decisionBlackBox?: DecisionBlackBoxSettings;
 }
 
 export type TradingRuntime = ReturnType<typeof composeTradingRuntime>;
@@ -132,16 +137,29 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
 
   // ── observability ──────────────────────────────────────────────────────────
   const { dataDir, logsDir } = config.paths;
-  const telemetrySink = new JsonlStrategyTelemetrySink(
-    path.join(dataDir, 'strategy-telemetry/events-v2.jsonl'),
+  const telemetryPath = path.join(dataDir, 'strategy-telemetry/events-v2.jsonl');
+  const decisionsPath = path.join(
+    dataDir,
+    'strategy-blackbox/strategy-decisions/decisions-v2.jsonl',
   );
+  const snapshotsPath = path.join(dataDir, 'strategy-blackbox/market-snapshots/snapshots-v2.jsonl');
+  const telemetrySink = new JsonlStrategyTelemetrySink(telemetryPath);
   const telemetry = new StrategyTelemetryBus([telemetrySink]);
-  const decisionSink = new JsonlDecisionEvidenceSink(
-    path.join(dataDir, 'strategy-blackbox/strategy-decisions/decisions-v2.jsonl'),
-  );
-  const snapshotSink = new JsonlMarketSnapshotSink(
-    path.join(dataDir, 'strategy-blackbox/market-snapshots/snapshots-v2.jsonl'),
-  );
+  const decisionSink = new JsonlDecisionEvidenceSink(decisionsPath);
+  const snapshotSink = new JsonlMarketSnapshotSink(snapshotsPath);
+  const blackBoxSettings = config.decisionBlackBox;
+  const decisionBlackBoxPolicy = blackBoxSettings
+    ? new DecisionBlackBoxPolicy(blackBoxSettings, { now: () => Date.now(), logger })
+    : undefined;
+  // Disk budget for every rotating observational sink (the active files are never deleted).
+  const blackBoxRetention = blackBoxSettings
+    ? new JsonlRetentionSweeper({
+        activeFiles: [decisionsPath, decisionSink.timingPath, snapshotsPath, telemetryPath],
+        retentionDays: blackBoxSettings.retentionDays,
+        maxTotalBytes: blackBoxSettings.maxTotalBytes,
+        logger,
+      })
+    : undefined;
   const admissionDiagnostics = new EntryGateDiagnostics(logger, 'MICRO_BURST', () => Date.now());
   const exitObservation = new MicroBurstExitObservation({
     append: (record) =>
@@ -280,6 +298,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     microBurstStrategyRouter: microBurstRouter,
     decisionSink: new DecisionEvidenceTelemetrySink(decisionSink, telemetry),
     marketSnapshotSink: snapshotSink,
+    decisionBlackBoxPolicy,
     microBurstLiveTrading: { open: (request) => entries.open(request) },
     microBurstProspectiveExit: deps.microBurstProspectiveExit
       ? { source: deps.microBurstProspectiveExit, bus: deps.microBurstProspectiveExit }
@@ -534,6 +553,10 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
       telemetry: telemetrySink,
       telemetryBus: telemetry,
       exitObservation,
+    },
+    retention: blackBoxRetention && {
+      start: () => blackBoxRetention.start(blackBoxSettings!.retentionCheckIntervalMs),
+      stop: () => blackBoxRetention.stop(),
     },
   });
 

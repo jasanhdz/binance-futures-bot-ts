@@ -38,6 +38,7 @@ import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroB
 import type { MicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import { microBurstExecutableExitEconomics } from '../strategies/micro-burst/domain/MicroBurstExecutableExitEconomics';
 import path from 'node:path';
+import type { DecisionBlackBoxPolicy } from '../observability/DecisionBlackBoxPolicy';
 
 export type MicroBurstRuntimeProvenance = NonNullable<MicroBurstRuntimeDeps['provenance']>;
 
@@ -54,6 +55,8 @@ export interface StrategyRuntimeCoordinatorDeps {
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   decisionSink: DecisionEvidenceSink;
   marketSnapshotSink: MarketSnapshotEvidenceSink;
+  /** `observability.decision_blackbox` persistence policy (absent = persist everything). */
+  decisionBlackBoxPolicy?: DecisionBlackBoxPolicy;
   microBurstLiveTrading?: {
     open(request: MicroBurstLiveEntryRequest): Promise<boolean>;
   };
@@ -340,6 +343,7 @@ export class StrategyRuntimeCoordinator {
           blackBox: {
             decisionSink: this.deps.decisionSink,
             marketSnapshotSink: this.deps.marketSnapshotSink,
+            policy: this.deps.decisionBlackBoxPolicy,
           },
           outcomeTracker,
           marketStorage: storage,
