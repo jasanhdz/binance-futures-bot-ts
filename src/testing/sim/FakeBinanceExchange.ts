@@ -138,6 +138,17 @@ export interface FakeBinanceExchangeOptions {
   /** Visible quantity at the single book level on each side. */
   depthQty?: number;
   now?: () => number;
+  /**
+   * Exchange clock minus local clock (ms). Testnet hosts measured +50…+200 ms: server
+   * timestamps (getServerTime, risk evidence) are then ahead of the local `Date.now()`.
+   */
+  serverClockOffsetMs?: number;
+  /**
+   * Fresh REST position reads (`readFreshActivePosition`, positionRisk) report the entry
+   * price with a different rounding than the stream-backed view (`readActivePosition`,
+   * ACCOUNT_UPDATE `ep`): testnet saw `1467.04926776` vs `1467.049267759`.
+   */
+  restEntryPriceRoundingDelta?: number;
 }
 
 export type SimAccountEvent = { kind: 'PROTECTIVE_FILL' | 'POSITION_CLOSED'; symbol: string };
@@ -182,6 +193,8 @@ export class FakeBinanceExchange implements Exchange {
   private readonly liquidationFeeRate: number;
   private readonly spreadTicks: number;
   private readonly depthQty: number;
+  private readonly serverClockOffsetMs: number;
+  private readonly restEntryPriceRoundingDelta: number;
 
   constructor(options: FakeBinanceExchangeOptions) {
     this.now = options.now ?? (() => Date.now());
@@ -190,6 +203,8 @@ export class FakeBinanceExchange implements Exchange {
     this.liquidationFeeRate = options.liquidationFeeRate ?? 0.005;
     this.spreadTicks = options.spreadTicks ?? 0;
     this.depthQty = options.depthQty ?? 1_000;
+    this.serverClockOffsetMs = options.serverClockOffsetMs ?? 0;
+    this.restEntryPriceRoundingDelta = options.restEntryPriceRoundingDelta ?? 0;
     for (const [symbol, config] of Object.entries(options.symbols)) {
       this.marks.set(symbol, config.price);
       this.filters.set(symbol, { ...DEFAULT_FILTERS, ...config.filters });
@@ -243,6 +258,25 @@ export class FakeBinanceExchange implements Exchange {
   /** Opens a position directly (manual/external trade outside the bot). */
   openExternalPosition(symbol: string, side: Side, quantity: number): string {
     return this.executeMarket(symbol, side === 'LONG' ? 'BUY' : 'SELL', quantity, false).orderId;
+  }
+
+  /**
+   * Operator closes the position by hand (reduce-only market order without a bot
+   * clientOrderId) and, optionally, cancels every working stop: what the testnet
+   * `flat.js --close` helper and the Binance UI do.
+   */
+  closeExternally(symbol: string, options: { cancelStops?: boolean } = {}): string | null {
+    const position = this.positions.get(symbol);
+    if (!position || position.amt === 0) return null;
+    const order = this.executeMarket(
+      symbol,
+      position.amt > 0 ? 'SELL' : 'BUY',
+      Math.abs(position.amt),
+      true,
+    );
+    if (options.cancelStops) for (const stop of this.workingStops(symbol)) stop.status = 'CANCELED';
+    this.emitIfFlat(symbol);
+    return order.orderId;
   }
 
   mark(symbol: string): number {
@@ -305,9 +339,13 @@ export class FakeBinanceExchange implements Exchange {
 
   // ── market data (inert: the harness feeds strategy snapshots) ──────────────
 
+  exchangeNow(): number {
+    return this.serverNow();
+  }
+
   async getServerTime(): Promise<number> {
     this.count('getServerTime');
-    return this.now();
+    return this.serverNow();
   }
 
   async getCandles(): Promise<Candle[]> {
@@ -379,7 +417,10 @@ export class FakeBinanceExchange implements Exchange {
 
   async readFreshActivePosition(symbol: string, sideHint: Side): Promise<PositionInfo | null> {
     this.before('readFreshActivePosition');
-    return this.sidePosition(symbol, sideHint);
+    const position = this.sidePosition(symbol, sideHint);
+    return position && this.restEntryPriceRoundingDelta
+      ? { ...position, entryPrice: position.entryPrice + this.restEntryPriceRoundingDelta }
+      : position;
   }
 
   async readLiquidationPrice(symbol: string, side: Side): Promise<number | null> {
@@ -419,7 +460,8 @@ export class FakeBinanceExchange implements Exchange {
     if (!(available > 0)) return null;
     return {
       source: 'BINANCE_ISOLATED_USDT_TIERS_V1',
-      observedAtMs: this.now(),
+      // Sealed with the exchange clock, as the adapter does (getServerTime).
+      observedAtMs: this.serverNow(),
       availableWallet: available,
       equity: account.equityTotal,
       takerFeeRate: this.takerFeeRate,
@@ -1013,6 +1055,10 @@ export class FakeBinanceExchange implements Exchange {
   private roundQty(symbol: string, quantity: number): number {
     const filters = this.filters.get(symbol) ?? DEFAULT_FILTERS;
     return Number(quantity.toFixed(filters.qtyPrecision));
+  }
+
+  private serverNow(): number {
+    return this.now() + this.serverClockOffsetMs;
   }
 
   private take(method: string): SimFault | undefined {
