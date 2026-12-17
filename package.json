@@ -25,6 +25,7 @@
     "ops:unlock-journals": "ts-node src/ops/UnlockJournalsCli.ts",
     "ops:migrate-state": "ts-node src/ops/MigrateStateCli.ts",
     "ops:shadow:trend-report": "ts-node -P research/tsconfig.json research/shadow/TrendShadowReportCli.ts",
+    "ops:shadow:weekly": "ts-node -P research/tsconfig.json research/shadow/WeeklyShadowSummaryCli.ts",
     "research:record:freeze": "ts-node -P research/tsconfig.json research/record/MicroBurstCollectorFreeze.ts",
     "research:record:supervise": "ts-node -P research/tsconfig.json research/record/MicroBurstCaptureSupervisor.ts",
     "research:replay:exact": "ts-node -P research/tsconfig.json research/replay/MicroBurstExactReplayCli.ts",
