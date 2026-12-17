@@ -3,8 +3,9 @@
 Un único proceso Node.js. Lee la configuración una vez al arrancar, se conecta a Binance
 USDT-M (REST + WebSockets), evalúa micro-burst para cada símbolo del universo y, solo en
 `mode: live`, envía órdenes protegidas por stop. En paralelo, y sin compartir nada con
-micro salvo el puerto del exchange, corre la estrategia de cartera **trend-ensemble** en
-shadow (ver [Estrategias de cartera](#estrategias-de-cartera-trend-ensemble)). Todo lo que debe sobrevivir a un
+micro salvo el puerto del exchange, corren las estrategias de cartera **trend-ensemble** y
+**funding-xs** en shadow, más la **combinación H6** derivada de ambas (ver
+[Estrategias de cartera](#estrategias-de-cartera)). Todo lo que debe sobrevivir a un
 reinicio (intención de orden, propiedad de la posición, pérdidas) se escribe en disco
 **antes** de actuar.
 
@@ -86,7 +87,8 @@ exchange, Telegram, state store), `StrategyComposition.ts` (journals, ledger, ru
 `TradingComposition.ts` (todo el grafo de trading), `Durable*Composition.ts` (ficheros de
 journal), `MicroNetLossComposition.ts` (ruta y permisos del ledger),
 `CommandComposition.ts` (comandos Telegram), `TrendEnsembleComposition.ts` (cartera de
-papel de trend-ensemble y su programador), `StartupCheck.ts` (`--check` offline),
+papel de trend-ensemble y su programador), `FundingXsComposition.ts` (cartera de papel de
+funding-xs), `ComboTrendFundingComposition.ts` (combinación H6), `StartupCheck.ts` (`--check` offline),
 `StartupBanner.ts`.
 
 ### `config/`
@@ -137,7 +139,33 @@ Contratos genéricos de estrategia (`EntryStrategy.ts`, `PortfolioStrategy.ts`, 
   `TrendEnsembleStrategy.ts` (implementa `PortfolioStrategy`).
 - `application/` — `TrendMarketDataSource.ts` (velas 1h y funding públicos con caché en
   disco), `TrendPaperStore.ts` (estado y diario durables), `TrendEnsembleShadow.ts`
-  (ejecutor shadow: liquidar el día, decidir, ejecutar en la apertura siguiente).
+  (ejecutor shadow: liquidar el día, decidir, ejecutar en la apertura siguiente). Los tres
+  son nombres de trend sobre las piezas compartidas de `strategies/portfolio/`.
+
+`strategies/portfolio/` (compartido por las carteras diarias; no es una estrategia):
+
+- `domain/` — `DailyBars.ts` (velas 1h → días UTC completos, panel con relleno),
+  `PaperBook.ts` (contabilidad de papel paso a paso como el motor de research),
+  `PortfolioCosts.ts` (modelo de costes), `Rebalance.ts` (tope bruto, banda de no-operar,
+  redondeo de marcas de funding). `TrendBars.ts`/`TrendPaperBook.ts` los reexportan.
+- `application/` — `PublicDailyMarketDataSource.ts` (velas 1h y funding públicos con caché
+  en disco), `PaperPortfolioStore.ts` (estado y diario durables), `DurableFiles.ts`,
+  `DailyPaperPortfolio.ts` (bucle diario idempotente: liquidar, decidir, ejecutar).
+
+`strategies/funding-xs/`:
+
+- `domain/` — `FundingXsDefinition.ts` (la candidata congelada `xs-7d-r1d`, fuente única
+  que reexporta `research/backtest/frozenCandidates.ts`), `FundingCarry.ts` (funding
+  acumulado de la ventana, compartido con research), `FundingXsStrategy.ts` (implementa
+  `PortfolioStrategy`; lee el funding de `PortfolioHistory.funding`).
+- `application/` — `FundingXsShadow.ts` (la cartera diaria compartida con esta candidata).
+
+`strategies/combo-trend-funding/`:
+
+- `domain/ComboTrendFunding.ts` — construcción congelada de H6 (pesos inversos a la
+  volatilidad, coste de reasignación), pura.
+- `application/ComboTrendFundingShadow.ts` — cartera derivada: lee los diarios de las dos
+  carteras de papel y persiste la combinación.
 
 ### `risk/`
 `RiskEngine.ts` (admisión + reserva de hueco + tamaño), `PositionSizing.ts` (fórmula pura),
@@ -388,6 +416,10 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `data/trend-ensemble/state.json` | Cartera de papel de trend-ensemble: caja, cantidades, últimas marcas, primer y último día procesados, totales. Reemplazo atómico por día. |
 | `data/trend-ensemble/days.jsonl` | Un registro por día procesado: señales y pesos objetivo, fills de papel (precio y su fuente), funding, equity al cierre, drawdown. Se escribe (fsync) **antes** que `state.json`. |
 | `data/trend-ensemble/market/<SYMBOL>.json` | Caché de días completos (desde 2020-01-01) y eventos de funding de cada símbolo. |
+| `data/funding-xs/state.json`, `days.jsonl` | Cartera de papel de funding-xs, mismo formato y semántica que trend-ensemble (`strategy: FUNDING_XS`). |
+| `data/funding-xs/market/<SYMBOL>.json` | Caché de días completos (desde 2026-12-01) y funding (desde 14 días antes del primer día de decisión). |
+| `data/combo-trend-funding/state.json`, `days.jsonl` | Combinación H6: libro derivado (equity, historial de rendimientos pareados, pesos derivados, exposición de las patas), un registro por día pareado. Mismo orden diario → estado. |
+| `data/reports/weekly/YYYY-Www.md`, `.json`, `cron.log` | Resumen semanal de los shadow (`npm run ops:shadow:weekly`); solo informes, el bot no los lee. |
 | `$TMPDIR/trading_system-binance-shared-rate-limit.sqlite3` | Presupuesto de rate-limit compartido entre procesos. |
 | `data/.layout-version` | Versión del layout persistido (hoy `2`; si falta, `1` = layout heredado). |
 | `data/migrations.log` | Registro (append + fsync) de cada paso de las migraciones de layout. |
@@ -442,14 +474,16 @@ telemetría y trend-ensemble ya tenían nombres neutros y no cambian.
   externas protegidas.
 - `node dist/main.js --check` informa del estado del layout sin modificarlo.
 
-## Estrategias de cartera (trend-ensemble)
+## Estrategias de cartera
 
 Micro-burst propone operaciones sueltas con stop; una **estrategia de cartera**
 (`src/strategies/PortfolioStrategy.ts`) decide **pesos objetivo por símbolo** (nocional /
-equity, con signo) una vez por barra, a partir de las barras cerradas de todo su universo.
-Hoy hay una, `TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`). En shadow el
-ejecutor es una cartera de papel; en `live` (solo testnet, ver abajo) un ejecutor de
-órdenes reales sigue a esa cartera.
+equity, con signo) una vez por barra, a partir de las barras cerradas de todo su universo
+(y, si lo necesita, del funding publicado: `PortfolioHistory.funding`). Hay dos:
+`TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`) y `FundingXsStrategy`
+(`xs-7d-r1d`, ver [más abajo](#funding-xs-y-la-combinación-h6)). Ambas corren sobre la misma
+cartera de papel diaria (`DailyPaperPortfolio`); en `live` (solo trend-ensemble, solo
+testnet, ver abajo) un ejecutor de órdenes reales sigue a esa cartera.
 
 ```mermaid
 flowchart LR
@@ -495,6 +529,31 @@ estrategia se desactiva (`trend_ensemble_disabled`) sin afectar a micro-burst.
 `bot.mode`) es `shadow` o `live`; `BotRuntime` la arranca al final del arranque y la para
 antes que micro-burst (la parada cancela una descarga en curso). Su estado aparece en
 `getRuntimeSnapshot().portfolioStrategies` y en el diagnóstico HTTP.
+
+### funding-xs y la combinación H6
+
+`FundingXsShadow` es la misma `DailyPaperPortfolio` (idéntica liquidación, ejecución,
+idempotencia, recuperación y regla de datos que faltan) con la candidata `xs-7d-r1d`:
+cada cierre ordena los elegibles por funding acumulado de 7 días (solo eventos con marca ≤
+cierre), corto en el tercio alto y largo en el bajo, ±1/(2k), banda del 25 %. Diferencias
+operativas: la caché de velas empieza el 2026-12-01 (la ordenación no tiene memoria) y el
+funding se descarga desde 14 días antes del primer día de decisión, para que la primera
+ventana esté cubierta exactamente como en research. Eventos `funding_xs_*`, estado en
+`data/funding-xs/`. `research/backtest/fundingXsParity.test.ts` comprueba la paridad con
+`runBacktest` + `xsCarryStrategy` (research con la historia completa, bot con la corta).
+
+`ComboTrendFundingShadow` (H6, [pre-registro](research/reports/2026-12-combo-trend-funding-v1-prereg.md))
+no consulta el exchange: con su propio programador (1 min después de la mayor espera de las
+dos patas, reintento cada 5 min) lee los `days.jsonl` de ambas carteras y añade, en orden,
+los días pareados posteriores al último procesado. Pesos del día D inversos a la
+volatilidad de 60 rendimientos pareados hasta D−1 (50/50 hasta 20), coste de 8 bps sobre la
+exposición reasignada, base = primer día pareado ≥ 2026-12-18. Antes de esa fecha devuelve
+`UP_TO_DATE` sin reintentar. Si su estado no cuadra con la config, se desactiva
+(`combo_trend_funding_disabled`).
+
+Las tres aparecen en `portfolioStrategies` (diagnóstico y `/ready`, como comprobaciones
+informativas `strategy:<nombre>`) y en las alertas `PORTFOLIO_DISABLED:<nombre>` /
+`PORTFOLIO_STALE:<nombre>` (más de 3 días sin procesar).
 
 ### Ejecución real (`live`, solo testnet)
 
