@@ -43,4 +43,39 @@ describe('startup banner', () => {
     expect(lines[1]).toBe('FAULTS: clock_skew_ms=2000, reject_next_stops=1');
     expect(lines.at(-1)).toBe('⚠️ TESTNET FAULTS ACTIVE: clock_skew_ms=2000, reject_next_stops=1');
   });
+
+  it('lists both strategies with their effective modes', () => {
+    const config = testConfig({
+      bot: { environment: 'mainnet', mode: 'shadow' },
+      strategies: { trend_ensemble: { mode: 'shadow' } },
+    });
+    const text = formatStartupBanner(
+      startupBannerFields({
+        config,
+        loaded: { config, path: `${REPO_ROOT}/config/bot.mainnet.yaml`, hash: 'f'.repeat(64) },
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    );
+    expect(text).toContain('Strategy micro-burst: SHADOW (follows bot.mode)');
+    expect(text).toContain(
+      'Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT, no orders, frozen ens-1d-LS f6ae7b1b09934df4, 12 symbols (U12)',
+    );
+    const off = testConfig({
+      bot: { mode: 'off' },
+      strategies: { trend_ensemble: { mode: 'shadow' } },
+    });
+    expect(
+      formatStartupBanner(
+        startupBannerFields({
+          config: off,
+          loaded: { config: off, path: `${REPO_ROOT}/config/bot.yaml`, hash: 'f'.repeat(64) },
+          secrets: testSecrets(),
+          build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+          paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+        }),
+      ),
+    ).toContain('Strategy trend-ensemble: OFF');
+  });
 });

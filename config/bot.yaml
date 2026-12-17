@@ -52,6 +52,7 @@ risk:
 
 strategies:
   micro_burst:
+    # mode: off # optional: off | shadow | live, capped by bot.mode (omitted = follow bot.mode)
     # Per-symbol tweaks (optional). Example:
     #   SOLUSDT: { btc_conflict_threshold_bps: 25 }
     #   LTCUSDT: { enabled: false }
@@ -65,6 +66,28 @@ strategies:
       sqlite_path: micro-burst/micro_burst_research.sqlite # relative to runtime.data_dir
       book_checkpoint_interval_ms: 60000
       compression: gzip
+
+  # Frozen trend ensemble ens-1d-LS (H1), paper portfolio only (docs/strategies/trend-ensemble.md).
+  # Rules, sizing, leverage cap and band are frozen in code and cannot be set here.
+  trend_ensemble:
+    mode: shadow # off | shadow (testnet data: smoke test only); live is not supported; bot.mode is a ceiling
+    paper_equity_usdt: 10000
+    rebalance_delay_ms: 120000 # after the 00:00 UTC daily close
+    symbols:
+      [
+        BTCUSDT,
+        ETHUSDT,
+        BNBUSDT,
+        SOLUSDT,
+        XRPUSDT,
+        ADAUSDT,
+        DOGEUSDT,
+        LINKUSDT,
+        LTCUSDT,
+        AVAXUSDT,
+        DOTUSDT,
+        TRXUSDT,
+      ]
 
 # Applied only to positions NOT owned by micro-burst (manual/external or legacy).
 protection:
@@ -119,6 +142,7 @@ telegram:
     startup: true
     trades: true
     system_errors: true
+    trend_daily_summary: true # trend-ensemble paper summary after each daily close
   system_error_dedupe_ms: 900000
   commands_enabled: false # /status, /risk, ... ; /reset_risk also needs TELEGRAM_ALLOWED_USER_IDS
 

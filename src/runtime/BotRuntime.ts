@@ -32,6 +32,7 @@ import { RuntimeShutdown, RuntimeShutdownError } from './RuntimeShutdown';
 import type { RuntimeTasks } from './RuntimeTasks';
 import type { SupervisionLoop } from './SupervisionLoop';
 import type { StrategyRuntimeCoordinator } from './StrategyRuntimeCoordinator';
+import type { PortfolioStrategyRuntime } from './DailyPortfolioScheduler';
 
 export const LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS = 30_000;
 
@@ -49,6 +50,8 @@ export interface RuntimeSnapshot {
   liquidityStressInputVersionBySymbol: Record<string, typeof LIQUIDITY_STRESS_INPUT_VERSION>;
   microBurstReadiness: MicroBurstRuntimeReadiness | null;
   microBurst: { enabled: boolean; mode: string };
+  /** Snapshots of the daily portfolio strategies (trend-ensemble paper state), by name. */
+  portfolioStrategies: Record<string, Record<string, unknown>>;
   entryMutationBlockedReason?: string;
   entryPreparationTiming?: ReturnType<DurableEntryCoordinator['getTimingHealth']>;
   stopMutationBlockedReason?: string;
@@ -113,6 +116,8 @@ export interface BotRuntimeDeps {
     telemetryBus: { health(): unknown };
     exitObservation: { close(): Promise<unknown> };
   };
+  /** Daily portfolio strategies (trend-ensemble shadow): started after boot, stopped first. */
+  portfolioStrategies?: readonly PortfolioStrategyRuntime[];
   /** Disk-budget sweep of the observational sinks: started after boot, stopped on shutdown. */
   retention?: { start(): void; stop(): Promise<void> };
   watchdogIntervalMs?: number;
@@ -188,6 +193,7 @@ export class BotRuntime {
       stopProducers: async () => {
         // Initialization may still be adopting/protecting positions or starting a producer.
         await this.startupTask?.catch(() => undefined);
+        for (const portfolio of deps.portfolioStrategies ?? []) await portfolio.stop();
         await deps.strategyRuntime.stop();
         await deps.exchange.stopSession?.();
         await deps.retention?.stop();
@@ -259,7 +265,15 @@ export class BotRuntime {
       liquidityStressInputVersionBySymbol: version,
       microBurstReadiness: deps.strategyRuntime.getMicroBurstReadiness(),
       microBurst: { enabled: micro.enabled, mode: micro.mode },
+      portfolioStrategies: this.portfolioSnapshots(),
     };
+  }
+
+  private portfolioSnapshots(): Record<string, Record<string, unknown>> {
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const portfolio of this.deps.portfolioStrategies ?? [])
+      out[portfolio.name] = portfolio.snapshot();
+    return out;
   }
 
   getMicroBurstReadiness(): MicroBurstRuntimeReadiness | null {
@@ -278,6 +292,7 @@ export class BotRuntime {
         telemetry: sinks.telemetry.health?.(),
         observation: sinks.telemetryBus.health(),
       },
+      portfolioStrategies: this.portfolioSnapshots(),
     };
   }
 
@@ -357,6 +372,10 @@ export class BotRuntime {
           : undefined,
     });
     if (tasks.stopping) return;
+    for (const portfolio of deps.portfolioStrategies ?? []) {
+      deps.logger.info('portfolio_strategy_started', { strategy: portfolio.name, mode: 'shadow' });
+      portfolio.start();
+    }
     this.markProgress('RUNNING', 'LOOP_READY');
     this.startWatchdog();
   }

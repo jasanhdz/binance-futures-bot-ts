@@ -14,8 +14,10 @@ import {
 } from './loadConfig';
 import { REPO_ROOT } from './secrets';
 import {
+  cappedStrategyMode,
   decisionBlackBoxSettings,
   microBurstRuntimeConfig,
+  trendEnsembleSettings,
   protectionConfig,
   riskConfig,
 } from './views';
@@ -440,5 +442,113 @@ describe('config views', () => {
       feeReserveBps: 14,
       stopStressBps: 10,
     });
+  });
+});
+
+describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
+  const base = { universe: { symbols: ['BTCUSDT'] } };
+
+  it('defaults to off with the frozen U12 and 10000 USDT of paper equity', () => {
+    const config = parseBotConfig(base);
+    expect(config.strategies.trend_ensemble).toEqual({
+      mode: 'off',
+      paper_equity_usdt: 10_000,
+      rebalance_delay_ms: 120_000,
+      symbols: [
+        'BTCUSDT',
+        'ETHUSDT',
+        'BNBUSDT',
+        'SOLUSDT',
+        'XRPUSDT',
+        'ADAUSDT',
+        'DOGEUSDT',
+        'LINKUSDT',
+        'LTCUSDT',
+        'AVAXUSDT',
+        'DOTUSDT',
+        'TRXUSDT',
+      ],
+    });
+    expect(config.strategies.micro_burst.mode).toBeUndefined();
+  });
+
+  it('rejects mode: live (not supported yet)', () => {
+    const found = problems(() =>
+      parseBotConfig({ ...base, strategies: { trend_ensemble: { mode: 'live' } } }),
+    );
+    expect(found.join('\n')).toMatch(/live is not supported yet/);
+  });
+
+  it.each([
+    ['target_vol', 0.3],
+    ['max_gross_leverage', 3],
+    ['rebalance_band', 0.1],
+    ['rules', []],
+    ['lookbacks', [10]],
+  ])('cannot override the frozen parameter %s from YAML', (key, value) => {
+    const found = problems(() =>
+      parseBotConfig({ ...base, strategies: { trend_ensemble: { mode: 'shadow', [key]: value } } }),
+    );
+    expect(found.join('\n')).toMatch(new RegExp(key));
+  });
+
+  it('accepts only symbols of the frozen U12, without duplicates', () => {
+    expect(
+      problems(() =>
+        parseBotConfig({ ...base, strategies: { trend_ensemble: { symbols: ['PEPEUSDT'] } } }),
+      ).join('\n'),
+    ).toMatch(/not in the frozen U12/);
+    expect(
+      problems(() =>
+        parseBotConfig({
+          ...base,
+          strategies: { trend_ensemble: { symbols: ['BTCUSDT', 'BTCUSDT'] } },
+        }),
+      ).join('\n'),
+    ).toMatch(/duplicates/);
+  });
+
+  it('uses bot.mode as a ceiling for both strategies', () => {
+    expect(cappedStrategyMode('off', 'live')).toBe('off');
+    expect(cappedStrategyMode('shadow', 'live')).toBe('shadow');
+    expect(cappedStrategyMode('live', 'off')).toBe('off');
+    expect(cappedStrategyMode('live', undefined)).toBe('live');
+    const off = parseBotConfig({
+      ...base,
+      bot: { mode: 'off' },
+      strategies: { trend_ensemble: { mode: 'shadow' } },
+    });
+    expect(trendEnsembleSettings(off)).toMatchObject({ mode: 'off', configuredMode: 'shadow' });
+    const shadow = parseBotConfig({
+      ...base,
+      bot: { mode: 'live' },
+      strategies: { trend_ensemble: { mode: 'shadow' }, micro_burst: { mode: 'off' } },
+    });
+    expect(trendEnsembleSettings(shadow).mode).toBe('shadow');
+    expect(microBurstRuntimeConfig(shadow)).toMatchObject({ enabled: false, mode: 'OFF' });
+  });
+
+  it('keeps micro-burst following bot.mode when its mode is omitted', () => {
+    for (const mode of ['off', 'shadow', 'live'] as const) {
+      const micro = microBurstRuntimeConfig(testConfig({ bot: { mode } }));
+      expect(micro.mode).toBe(mode.toUpperCase());
+      expect(micro.enabled).toBe(mode !== 'off');
+    }
+  });
+
+  it('ships trend_ensemble in shadow on bot.yaml and bot.mainnet.yaml, off on testnet-live', () => {
+    const load = (name: string) =>
+      loadConfig({
+        path: path.join(REPO_ROOT, 'config', name),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      }).config;
+    for (const name of ['bot.yaml', 'bot.mainnet.yaml']) {
+      const config = load(name);
+      expect(trendEnsembleSettings(config).mode).toBe('shadow');
+      expect(config.strategies.trend_ensemble.symbols).toHaveLength(12);
+      expect(config.strategies.micro_burst.mode).toBeUndefined();
+    }
+    expect(trendEnsembleSettings(load('bot.testnet-live.yaml')).mode).toBe('off');
   });
 });
