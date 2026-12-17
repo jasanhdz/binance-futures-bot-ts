@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased — correcciones de la segunda ejecución en testnet (N1–N5)
+
+Detalle y mapa a commits en
+[testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-segunda-ejecución).
+
+- **N1 (bloqueante):** un stop rechazado (-2021) ya no deja `STOP_MUTATION_PENDING` para
+  siempre. La consulta del stop que Binance contesta con `400 -2013 Order does not exist`
+  es "no existe" (adaptador y coordinador); el rechazo definitivo queda en el journal y se
+  retira sin esperar la gracia. Los fallos de consulta al retirar se registran
+  (`stop_retirement_lookup_failed`), se reintentan con espera exponencial y escalan una vez
+  (`stop_retirement_lookup_escalated`, error → Telegram). El simulador contesta `-2013`
+  como Binance; esto destapó el mismo fallo en las consultas del ejecutor live de
+  trend-ensemble (corregido).
+- **N2:** redondeo a tick/paso con tolerancia relativa (`shared/stepMath`) en stops,
+  cantidades y formato de órdenes: un corto con stop 45700.2 (tick 0.1) ya no se redondea a
+  45700.1 ni la supervisión deja de reconocer su propio stop. Auditados y corregidos todos
+  los ayudantes de redondeo (incluido `formatQuantity`, que con cantidades grandes podía
+  bajar un paso).
+- **Simulador y fixtures** con las formas reales de testnet: ciclo `ALGO_UPDATE`
+  `NEW → TRIGGERING → TRIGGERED → FINISHED`, `EXPIRED` al cerrar por otra vía, campos que
+  faltan en `NEW`/`EXPIRED`, `ia`, la orden `MARKET` del disparo (`c=bot_sl_…`) antes del
+  `ALGO_UPDATE` y `RESULT` sin `avgPrice`/`cumQuote`. Esa orden cuenta como condicional
+  por su identidad.
+- **N3:** `ops:testnet:force-entry` espera en la cola del lock del símbolo para el cierre
+  tras `--hold-ms` (antes sondeaba y perdía frente a la supervisión: 14 s de retraso).
+- **N4:** el mensaje de salida usa el disparador (stop del bot, cierre externo) y no el
+  signo del PnL: un stop llenado en ganancia es `STOP LOSS (SL)`; sin disparador conocido,
+  `CLOSE (PROFIT)` / `CLOSE (LOSS)` en vez de TP/SL.
+- **N5:** los cierres sin protección liquidados por el ledger entran en el historial de
+  operaciones; `entry_position_recovery RECOVERY_STATE_OCCUPIED` para la misma operación ya
+  proyectada pasa a `RECOVERY_ALREADY_PROJECTED` en debug.
+
 ## Unreleased — ejecución real de trend-ensemble (solo testnet)
 
 - **Modo `live` de trend-ensemble, solo en testnet.** `strategies.trend_ensemble.mode: live`

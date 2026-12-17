@@ -396,3 +396,39 @@ Evidencia en el worktree (no versionada): `logs/testnet-live/`, `data/testnet-li
    `45700.2`) y repetir las sesiones 3 y 4 (variante de 2000 ms con un corto).
 2. Comprobar en mainnet (solo lectura del log) si `RESULT` trae `avgPrice`; en testnet no.
 3. Valorar N3–N5.
+
+## Correcciones (segunda ejecución)
+
+Rama `fix/testnet-rerun-findings` sobre `268cc50`. Cada punto se reprodujo primero con un
+test que fallaba: unitario del componente y, donde aplica, e2e con el simulador
+(`src/testing/sim/TestnetFindings.e2e.test.ts`). El simulador ahora contesta como testnet:
+una consulta exacta de una orden (normal o *algo*) que no existe devuelve **HTTP 400
+`-2013 Order does not exist.`** (antes `null`); con ese cambio, el e2e de F8 falla sobre el
+código anterior, igual que falló en testnet.
+
+| # | Commit | Corrección | Test |
+| - | ------ | ---------- | ---- |
+| N1 | `485305f` | El adaptador traduce `-2013` a "no existe" (`null`) en las consultas de stops (`readStopCloseState`, `readTriggeredStop` —orden *algo* y orden ejecutada—, `readCancelTarget`); los errores transitorios siguen lanzando. El coordinador de stops trata también un `-2013` recibido como "no existe", guarda el código del rechazo definitivo en la entrada `UNKNOWN` del journal y retira ese stop sin esperar la gracia de visibilidad (no se colocó nada). Los fallos de consulta al retirar ya no se tragan: `stop_retirement_lookup_failed` (warn) en cada uno, reintento con espera exponencial (2 s → 60 s) y escalado único con `stop_retirement_lookup_escalated` (error → Telegram) tras 5 seguidos; `stop_retirement_lookup_recovered` al volver. | `BinanceAdapter.brackets.test.ts` (respuesta real 400/-2013), `DurableStopCoordinator.test.ts` (N1 ×3), e2e N1 y F8 |
+| N1 (simulador) | `adb4b10` | `FakeBinanceExchange` lanza 400/-2013 para órdenes desconocidas o aún no visibles. Esto destapó un segundo camino: el ejecutor live de trend-ensemble trataba `-2013` en sus consultas de orden y de stop de emergencia como fallo de consulta en vez de "no existe"; ahora usa `nullIfUnknownOrder`. | e2e `TrendLive` ("order still unknown after the grace period") |
+| N2 | `a6fc4c2` | `shared/stepMath`: el número de ticks se redondea al entero si está a una tolerancia **relativa** (1e-12 del número de ticks, mínimo 1e-9) y solo después se hace `floor`/`ceil`; el resultado se formatea con los decimales del tick. Lo usan todos los ayudantes de redondeo (ver auditoría). | `stepMath.test.ts` y propiedades en cada ayudante (12 ticks × 4 000 valores en la rejilla, de 1 a 5·10⁹ ticks), e2e N2 (corto con stop 45700.2, tick 0.1) |
+| Simulador | `6fe77e2`, `013acad`, `99b70ca` | Fixtures del user-data stream con la forma real (`NEW`/`TRIGGERING`/`EXPIRED` sin `ap`/`aq`/`act`, `q` "0" hasta `TRIGGERED`, `ia`, sin `rm`; `FINISHED` literal) y la orden `MARKET` del disparo (`c=bot_sl_…`, `o`/`ot=MARKET`) antes del `ALGO_UPDATE`. `AccountState` marca esa orden como condicional por su identidad (`bot_sl_`/`se_sl_`), no solo por `cp`. El simulador registra el ciclo `NEW → TRIGGERING → TRIGGERED → FINISHED`, pone `EXPIRED` (no `CANCELED`) al stop `closePosition` cuando la posición se cierra por otra vía, da a la orden del disparo el id del stop y puede devolver recibos sin `avgPrice` (`resultWithoutAvgPrice`). El contrato REST usa el juego exacto de claves de `RESULT` de la segunda ejecución. | `AccountState.test.ts` (ciclo real), e2e ×3 (recibo sin `avgPrice`, ciclo del disparo, cierre manual con `EXPIRED`), `BinanceAdapter.rest-contract.test.ts` |
+| N3 | `9d50eed` | Causa: tras `--hold-ms` la herramienta probaba `tryAcquire` cada segundo; la supervisión de esa posición tenía el lock del símbolo casi todo el tiempo (ciclos de 5–14 s) y lo volvía a tomar en su siguiente tick, así que cada intento lo encontraba ocupado y la política cerró antes. Ahora la herramienta espera en la cola del lock (`KeyedMutex.acquire`): el que espera recibe el lock en cuanto se libera, antes del siguiente tick; la espera sigue limitada por el timeout de cierre. | `TestnetForceEntry.test.ts` (supervisión que retiene el lock) |
+| N4 | `6754f24` | `describeExit` recibe el disparador del cierre según la evidencia de la liquidación: `STOP` si una orden de cierre liquidada es la orden ejecutada del stop del bot (`microBurstStopCloseOrderIds`), `EXTERNAL` si se atribuyó a un cierre fuera del bot. Gana a las palabras del motivo, a la cercanía a los brackets y al signo del PnL. Sin disparador conocido, el mensaje ya no dice TP/SL: `CLOSE (PROFIT)` / `CLOSE (LOSS)`. | `ExitMessageFormatter.test.ts` (stop en ganancia), `CloseAccounting.test.ts`, e2e (fila del historial `STOP_LOSS`) |
+| N5 | `368086e` | `RECOVERY_STATE_OCCUPIED` era benigno: la pasada de recuperación del journal de entradas corría mientras el camino live ya había proyectado **esa misma** operación (mismo trade, orden de entrada y lado) y la entrega seguía pendiente; no hay nada que reconstruir y la entrega cierra el journal. Ahora es `NOT_APPLICABLE`/`RECOVERY_ALREADY_PROJECTED` en nivel debug; un estado ocupado por otra operación sigue siendo `CONFLICT`. Los cierres sin protección (-2021, timeout) liquidados por el ledger se registran en el historial de operaciones (antes `excluded_position_close_not_recorded ... ENTRY_RECOVERY_PENDING`). | e2e N5 ×2 |
+
+**Auditoría de redondeo (N2).** Mismo tipo de fallo (épsilon absoluto o `Math.floor` sobre
+un producto/cociente en coma flotante) en: `PositionProtectionService.roundStopPriceForSide`
+y `roundQuantity` (0,57 → 0,56), el objetivo de stop de `DurableStopCoordinator` (stops de
+reemplazo), el stop estructural en la rejilla de `OrderExecutionService`,
+`exchange/format.formatQuantity` (épsilon 1e-9: 16835.795 con paso 0.001 salía 16835.794;
+también afecta a lo que se envía a Binance) y `formatPrice`, `PositionSizing.floorToStep` y
+`SizingEngine.roundQuantityDown` (0,57 con precisión 2 → 0,56). Todos usan ya
+`shared/stepMath`. **Sin cambiar:** `TrendRebalancePlanner` (dominio congelado de
+trend-ensemble) usa `EPS = 1e-9` absoluto en sus límites de unidades; hereda el arreglo a
+través de `formatQuantity` y la paridad bot/research sigue pasando, pero sus `floor`/`ceil`
+propios no se tocan (sería una hipótesis nueva). `roundEconomicAmount` (importes, no
+ticks) tampoco.
+
+**Pendiente:** repetir en testnet, sin parches, las sesiones 3 y 4 (incluida la variante de
+2000 ms con un corto) y una entrada forzada con `--hold-ms` para confirmar N1–N3; seguir
+comprobando en mainnet (solo lectura del log) si `RESULT` trae `avgPrice`.
