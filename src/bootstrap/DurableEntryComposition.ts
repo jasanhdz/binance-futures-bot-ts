@@ -49,6 +49,10 @@ export function composeDurableEntryCoordinator(
         quantity: request.quantity,
         notBeforeMs: request.intent.requestedAt,
       }),
+    confirmNoPosition: async (request) => {
+      const read = exchange.readFreshActivePosition ?? exchange.readActivePosition;
+      return (await read.call(exchange, request.intent.symbol, request.intent.side)) === null;
+    },
     confirmHandoff: async (request, order) => {
       const state = stateStore.forSymbol?.(request.intent.symbol) ?? stateStore;
       const matches = () => {

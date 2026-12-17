@@ -212,6 +212,29 @@ export class OrderExecutionService implements StrategyExecutionPort {
             code: result.code,
             transportAttempted: result.transportAttempted === true,
           });
+        if (result.status === 'NOT_FILLED') {
+          // Terminal RESULT with zero fill, cross-checked flat by the coordinator: no
+          // position exists, so this is a deterministic non-entry, not an ambiguity.
+          this.ambiguousSymbols.delete(intent.symbol);
+          this.config.clearMarketOpenAmbiguity?.(intent.symbol);
+          this.logger.info('entry_not_filled', {
+            symbol: intent.symbol,
+            side: intent.side,
+            tradeId: intent.tradeId,
+            orderId: result.order.orderId,
+            status: result.order.status,
+          });
+          return failed(intent, 'EXCHANGE_REJECTED', {
+            ...baseMetadata,
+            clientOrderId,
+            orderId: result.order.orderId,
+            marketOpenAttempts: 1,
+            marketOpenTransportAttempted: true,
+            fill: { orderStatus: result.order.status, executedQty: 0 },
+            reasonDetail: `MARKET_ORDER_${result.order.status}_UNFILLED`,
+            positionStillOpen: false,
+          });
+        }
         if (result.status === 'BLOCKED' && result.reason === 'ENTRY_IDENTITY_NOT_CURRENT')
           return denied(intent, 'SHARED_SAFETY_DENIED', {
             ...baseMetadata,
