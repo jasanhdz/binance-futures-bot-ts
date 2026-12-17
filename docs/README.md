@@ -14,6 +14,8 @@ describe el código de la rama actual (tras el refactor `refactor/micro-core`).
 | [RUNBOOK.md](RUNBOOK.md) | pm2/Docker, pre-flight, validación en testnet, parada de emergencia, actualización, rollback, troubleshooting. |
 | [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md) | Kit de validación del camino de ejecución en testnet: config live de testnet, inyección de fallos, entrada forzada, informe y ocho sesiones con su lista. |
 | [RESEARCH.md](RESEARCH.md) | Flujo record → replay → analyze → audit, criterios para pasar a real, ideas sin validar. |
+| [research/PROTOCOL.md](research/PROTOCOL.md) | Protocolo obligatorio de una idea a real: etapas, reglas, dónde encaja el ML, plantilla de informe. |
+| [research/HYPOTHESES.md](research/HYPOTHESES.md) | Backlog de hipótesis de estrategia y su estado. |
 | [decisions/](decisions/README.md) | ADR: por qué el código es como es. |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Normas, cómo añadir una clave o una estrategia, checklist de PR. |
 | [../CHANGELOG.md](../CHANGELOG.md) | Cambios del refactor e incompatibilidades. |

@@ -1,0 +1,103 @@
+# Backlog de hipótesis
+
+Ideas de estrategia y su estado. Cada una sigue el [protocolo](PROTOCOL.md). **Ninguna está
+validada mientras no tenga un informe que pase la etapa 4** (fuera de muestra). Ordenadas
+por prioridad.
+
+Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA ETAPA n` ·
+`EN SHADOW` · `PILOTO` · `ACTIVA`.
+
+## Resumen
+
+| ID | Hipótesis | Estado | Informe |
+|----|-----------|--------|---------|
+| H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
+| H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `EN CURSO` | trend-following v1 (pendiente) |
+| H2 | Momentum entre activos (cross-sectional) | `PENDIENTE` | — |
+| H3 | Carry de funding | `PENDIENTE` | — |
+| H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `PENDIENTE` | — |
+| H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
+
+## Fichas
+
+### H0 — Micro-burst (`DESCARTADA`)
+
+- **Idea:** reacción de corto plazo (segundos a minutos) en niveles de soporte o resistencia,
+  confirmada por momentum, flujo taker y libro.
+- **Resultado:** sin ventaja bruta. Ganancia bruta +0,22 bps [−1,90; 2,31] en 274 episodios
+  reales y −0,32 bps [−1,33; 0,62] en 1.049 aproximados. Neto con taker ≈ −12 bps. No le gana
+  a los controles al azar. Las entradas maker y los horizontes más largos tampoco ayudan.
+- **Lección:** en horizontes cortos las comisiones de un minorista (~10 bps ida y vuelta)
+  superan el movimiento típico. Cualquier idea de alta frecuencia tiene que demostrar
+  primero una ventaja bruta muy superior a los costes.
+
+### H1 — Tendencia por activo (`EN CURSO`)
+
+- **Lógica económica:** los participantes reaccionan tarde a la información y los
+  movimientos se retroalimentan (coberturas, liquidaciones, flujos de entrada). Está
+  documentado en muchos mercados y periodos; en cripto los movimientos son grandes en
+  relación a los costes.
+- **Quién pierde:** quien opera contra la tendencia o llega tarde; quien vende o compra
+  forzado.
+- **Reglas candidatas:** signo del retorno pasado de 20/60/120 días, ruptura Donchian
+  20/55, cruce de medias exponenciales 20/100. Barras diarias o de 4h, tamaño por
+  volatilidad y apalancamiento máximo de 2x.
+- **Riesgos:** rachas perdedoras largas en mercados laterales, giros bruscos, sesgo de
+  supervivencia del universo y funding en contra cuando la tendencia es popular.
+- **Ritmo:** días o semanas por operación. Para shadow hacen falta meses.
+
+### H2 — Momentum entre activos
+
+- **Lógica:** persistencia relativa. Los activos que lo hicieron mejor que el resto tienden
+  a seguir haciéndolo durante semanas, por flujos de atención y de capital.
+- **Reglas candidatas:** ranking semanal del universo líquido por retorno de 1, 2 o 4
+  semanas (ajustado por volatilidad); comprado en el tercio superior y vendido en el
+  inferior, aproximadamente neutral al mercado; rebalanceo semanal.
+- **Controles:** rankings al azar, ranking invertido y la cartera equiponderada.
+- **Riesgos:** reversiones bruscas (crash de momentum), concentración en activos poco
+  líquidos, costes de rotación y funding de los cortos.
+- **Datos:** velas y funding públicos. Sirve el mismo backtester que H1.
+
+### H3 — Carry de funding
+
+- **Lógica:** los especuladores apalancados pagan una prima (funding) por mantener su
+  posición. Cobrarla, o al menos no pagarla, es una ventaja estructural mientras exista esa
+  demanda.
+- **Variantes:**
+  - **A, direccional:** sesgar o filtrar posiciones según el funding. Por ejemplo, evitar
+    estar comprado cuando el funding es muy alto o ponerse corto en los activos con el
+    funding más alto del universo. Solo necesita futuros.
+  - **B, neutral (cash and carry):** comprado en spot y vendido en perpetuo cuando el
+    funding es positivo. Requiere una pata en spot, que el bot hoy no soporta.
+- **Controles:** el mismo esquema sin la señal de funding, y momentos al azar.
+- **Riesgos:** el funding cambia de signo, picos de volatilidad, liquidación de la pata
+  apalancada (variante B) y riesgo de contraparte.
+- **Datos:** histórico de funding público (ya descargado para el universo líquido).
+
+### H4 — Reversión tras extremos
+
+- **Lógica:** las ventas o compras forzadas (cascadas de liquidación, funding extremo,
+  subidas bruscas del open interest) empujan el precio más allá de su valor y luego revierte
+  parcialmente.
+- **Reglas candidatas:** entrar en contra tras un movimiento de N desviaciones típicas en
+  pocas horas, acompañado de una caída brusca del open interest o de un funding extremo;
+  mantener de horas a un día.
+- **Riesgos:** atrapar un cuchillo que cae (el movimiento continúa), muestras pequeñas y
+  dependencia de datos de liquidaciones u open interest con historial limitado.
+- **Datos:** la parte pública de Binance incluye métricas de open interest y long/short; hay
+  que verificar la cobertura histórica antes de pre-registrar.
+
+### H5 — Meta-labeling con ML
+
+- **Requisito:** una estrategia base que haya pasado la etapa 4.
+- **Idea:** un modelo simple estima, con features disponibles al decidir, la probabilidad de
+  que cada operación propuesta por la base sea rentable después de costes. Con eso se
+  decide si tomarla o con qué tamaño.
+- **Validación:** avanzando en el tiempo, con purga y embargo. Comparar contra la base sin
+  modelo y contra un modelo entrenado con etiquetas barajadas.
+
+## Cómo añadir una hipótesis
+
+Agrega una fila al resumen y una ficha con: idea, lógica económica (quién pierde del otro
+lado), reglas candidatas, controles, riesgos, datos necesarios y ritmo. Después crea el
+informe con su pre-registro según el [protocolo](PROTOCOL.md).
