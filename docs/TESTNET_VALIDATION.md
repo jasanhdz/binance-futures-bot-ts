@@ -135,7 +135,8 @@ npm run ops:testnet:report -- --config $CFG --since $START
 
 `--stop-bps` debe estar en el rango que acepta el guardián de entrada de micro-burst
 (25–65 bps con la config por defecto; `--help` lo muestra). `--target-bps` es opcional y
-se sube al mínimo que exige el guardián (85 bps para un stop de 30); solo lo usa la
+se sube al mínimo que exige el guardián tras costes, con margen para 5 bps de movimiento
+en contra (93 bps para un stop de 30); solo lo usa la
 política de salida, no se envía ninguna orden TP.
 
 **Qué observar (en orden):** `testnet_force_entry_submitted` →

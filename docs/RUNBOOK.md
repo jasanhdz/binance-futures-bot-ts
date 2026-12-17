@@ -284,7 +284,14 @@ el -1021 real y el ledger tras un cierre completo).
    si su proceso ya no existe (ver "Locks de journal tras un crash").
 4. **Antes de volver a arrancar:** pásalo a `mode: shadow` o `off` si no tienes claro el
    motivo. Al arrancar, el bot reconcilia journals y posiciones con Binance; una posición
-   que cerraste a mano se detecta como cerrada y su liquidación pasa por el ledger.
+   que cerraste a mano se detecta como cerrada y su liquidación pasa por el ledger: tras
+   ~30 s, `SettlementReconciler` atribuye el cierre a partir de tus fills de Binance
+   (`micro_burst_external_close_attributed`), verifica el PnL neto exacto (comisiones y
+   funding incluidos) y lo registra como `MICRO_EXTERNAL_CLOSE_VERIFIED`. Mientras tanto las
+   entradas siguen bloqueadas (`MICRO_SAFETY_RECONCILIATION_PENDING`). Si en ese intervalo
+   también abriste/cerraste otra posición del mismo símbolo, el cierre no es atribuible: a
+   los 30 min llega la alerta `MICRO EXTERNAL CLOSE NOT RECONCILED` y el bloqueo se mantiene
+   (pide revisión; no edites el estado a mano).
 
 ## Actualizar
 
@@ -315,6 +322,9 @@ el -1021 real y el ledger tras un cierre completo).
 | Entradas denegadas `CONSECUTIVE_NET_LOSSES_LATCHED` (antes `MICRO_THREE_NET_LOSSES_LATCHED`) | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
 | `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
 | `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
+| Entradas denegadas `MICRO_SAFETY_RECONCILIATION_PENDING` tras cerrar a mano | Cierre externo pendiente de atribuir (≥ 30 s) | Espera `micro_burst_external_close_attributed` / `_net_settlement_verified`; si llega `micro_burst_external_close_unattributed` (alerta), el cierre no se pudo atribuir: pide revisión. |
+| Error `micro_close_identity_mismatch` / alerta `MICRO CLOSE REFUSED` | El bot quiso cerrar pero la posición de Binance ya no coincide (cantidad u otra operación) | La posición **sigue abierta**: comprueba en Binance que tiene stop; ciérrala a mano si hace falta. La supervisión reintenta. |
+| Aviso `micro_entry_risk_evidence_missing` | La evidencia de riesgo de la entrada falta (`reason`: apalancamiento/margen, posición abierta, saldo, metadatos) | Informativo si es puntual; si se repite con `LEVERAGE_OR_MARGIN_MISMATCH`, revisa el apalancamiento del símbolo en Binance. |
 | Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso vivo usa el mismo `data_dir`, o el `.lock` no se puede verificar (otro host, formato desconocido, `.lock.takeover` huérfano) | Ver "Locks de journal tras un crash". |
 | Log `journal_stale_lock_taken_over` al arrancar | La ejecución anterior murió sin cerrar (crash, SIGKILL, OOM) | Informativo: el lock se recuperó. Revisa por qué murió el proceso anterior. |
 | `JOURNAL_TRUNCATED` / `JOURNAL_CORRUPT_*` | Journal dañado (disco, corte de luz) | No borrar: copia `data/`, investiga la última línea; pide revisión antes de editar. |

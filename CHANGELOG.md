@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased — correcciones de la validación en testnet (2026-12)
+
+Ver [docs/testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-rama-integrateclient-and-testnet).
+
+- **Reloj (F3):** la evidencia de riesgo sellada con la hora del servidor se envejece con el
+  reloj del exchange (`exchangeNow()`), no con `Date.now()`: con el servidor adelantado se
+  bloqueaban todas las entradas live.
+- **User-data stream (F4, F11):** los mensajes `Buffer` de `ws` se decodifican (antes se
+  descartaban todos); `ALGO_UPDATE` de los stops algo se procesa y despierta la supervisión.
+- **Apalancamiento (F5):** el valor confirmado por REST se aplica a la vista del stream; la
+  falta de evidencia de riesgo registra el motivo (`micro_entry_risk_evidence_missing`).
+- **Precio de entrada sin `avgPrice` (F6):** se deriva de `cumQuote`, la orden exacta o sus
+  trades; la entrada ya no pasa siempre por el camino ambiguo.
+- **Identidad de posición (F7):** precio de entrada comparado con tolerancia (stream 8
+  decimales vs REST 9); un cierre rechazado por identidad distinta registra error y alerta
+  en vez de abortar en silencio.
+- **Bloqueo tras fallo de protección (F8):** se limpian la ambigüedad de la entrada y el
+  stop rechazado/no confirmado; tras `risk:reset` se vuelve a operar.
+- **Cierre manual (F9):** se atribuye con los fills de la cuenta y se liquida en el ledger
+  (`MICRO_EXTERNAL_CLOSE_VERIFIED`); si no es atribuible, alerta a los 30 min.
+- **`ops:testnet:force-entry` (F1, F2, F10):** ya no se cuelga, usa un `episodeId` válido y
+  el objetivo mínimo tolera 5 bps de movimiento en contra (93 bps para stop 30).
+- **`ops:testnet:report`:** S5 ya no cuenta los cierres de mercado propios como stop; S1 usa
+  la sincronización de la sesión con skew.
+- Simulador: reloj del servidor adelantado, redondeo distinto stream/REST, cierre manual.
+
 ## Unreleased — memoria acotada y CPU del market data
 
 - **Libro de órdenes acotado**: nueva clave `market_data.book_max_levels_per_side` (1000,

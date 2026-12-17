@@ -184,3 +184,44 @@ dependerá del `ORDER_TRADE_UPDATE` de la orden de mercado resultante o del
 3. Revisar si F6 (sin `avgPrice` en `RESULT`) también ocurre en mainnet.
 4. Los directorios `data/testnet-live.quarantine-*` y `logs/testnet-live/` del worktree
    guardan la evidencia (journals y logs JSON); no afectan al bot principal.
+
+## Correcciones (rama `integrate/client-and-testnet`)
+
+Cada fallo se reprodujo primero con un test que fallaba sobre el código actual (no sobre
+`ceb5d5a`): e2e con el simulador (`src/testing/sim/FakeBinanceExchange.ts`, ahora con reloj
+del servidor adelantado, redondeo distinto stream/REST del precio de entrada y cierre
+manual) o tests del adaptador sobre el cliente propio con `fetch` simulado. Los e2e están
+en `src/testing/sim/TestnetFindings.e2e.test.ts`.
+
+| # | Commit | Corrección | Test |
+| - | ------ | ---------- | ---- |
+| F1 | `b4abe23` | `startRuntimeWithLoop`: inicializa con `start(false)` y lanza el bucle sin `await`; se espera al bucle tras `runtime.stop()`. | `TestnetForceEntry.test.ts` (F1) |
+| F2 | `b4abe23` | `episodeId` canónico (`createMicroBurstEpisodeId`, `MB-EP-<24 hex>`). | `TestnetForceEntry.test.ts` |
+| F3 | `6c1bdfd` | `exchangeNow()` en el puerto (reloj local + offset del `ServerClock`); `MicroBurstLiveSizing` y la comprobación previa al envío de `OrderExecutionService` envejecen la evidencia con él. | e2e F3 (servidor +200 ms) |
+| F4 | `ce3b10c` | `WsWebSocketFactory` entrega texto UTF-8 (Buffer, Buffer[], ArrayBuffer) a todos los consumidores (user-data y market data); `parseUserDataEvent` acepta también bytes. | `UserDataStream.test.ts`, `WsWebSocketFactory.test.ts` |
+| F5 | `84f5d82` | El apalancamiento/margen confirmado por REST se aplica al `AccountState` al instante; cada `null` de `readMicroBurstEntryRisk` registra `micro_entry_risk_evidence_missing` con el motivo. | `BinanceAdapter.account-state.test.ts` (F5) |
+| F6 | `4cacf4f` | Sin `avgPrice` en `RESULT`: `cumQuote/executedQty`, si no la orden exacta por `orderId`, si no sus trades; 0 solo si nada es concluyente. Se conservan `status`/`executedQty`. | `BinanceAdapter.rest-contract.test.ts` (forma exacta de la respuesta de testnet) |
+| F7 | `b40a065` | `sameEntryPrice` (tolerancia relativa 1e-7, muy por debajo de un tick) en cierre, protección, stops y recuperación; las peticiones llevan el precio persistido. Un cierre rechazado por identidad distinta ya no es silencioso: error `micro_close_identity_mismatch` + alerta `MICRO CLOSE REFUSED` (limitada por operación) y la supervisión reintenta. | e2e F7 ×2, `DurableCloseCoordinator.test.ts` |
+| F8 | `8aefaa0` (+ `ed88f35`, `72006b6`) | Se limpia `marketOpenAmbiguous` al completar el cierre durable de la entrada identificada (o al verificar su liquidación); el stop rechazado/no confirmado se retira como `ABSENT_NEVER_ACKNOWLEDGED` con lado plano y sin stop BOT listado. La parte del journal de entradas (`OPEN_CONFIRMED` sin cerrar) ya la había corregido `ed88f35`. | e2e F8 (-2021 → cierre → bloqueo → `risk:reset` → nueva entrada) |
+| F9 | `72006b6` | Tras 30 s, el cierre externo se atribuye con los fills de la cuenta (entrada completa + fills opuestos por la misma cantidad, nada más) y pasa por la liquidación exacta del ledger; queda como `MICRO_EXTERNAL_CLOSE_VERIFIED`. Si no es atribuible: error + alerta única a los 30 min y el bloqueo se mantiene. | e2e F9 ×2 |
+| F10 | `b4abe23` | El objetivo mínimo (que ya incluía costes) tolera 5 bps de movimiento en contra en *room* y en riesgo: 93 bps para un stop de 30 (antes 85). | `TestnetForceEntry.test.ts` (libro movido 5 bps) |
+| F11 | `ce3b10c` | `ALGO_UPDATE` se procesa: `TRIGGERED`/`FINISHED` de un stop marca el símbolo sucio y despierta la supervisión una vez (`PROTECTIVE_FILL`, `source=ALGO_UPDATE`). | `AccountState.test.ts` |
+| Informe | `09277a5` | S5 solo cuenta fills condicionales (algo o `STOP_MARKET`) o cierres no causados por el bot; S1 compara el skew con la sincronización de su propia sesión. | `TestnetSessionReport.test.ts` |
+
+Simulador: `39c14e3`. Codificación de POST firmados del cliente propio: cuerpo
+`application/x-www-form-urlencoded`, firma al final, nada en la query (fijado en
+`RestClient.test.ts` y en `BinanceAdapter.rest-contract.test.ts`). **Ojo:** esta validación
+se hizo con `ceb5d5a`, que aún usaba `binance-api-node` (parámetros en la query); el cliente
+propio **no se ha probado todavía contra testnet**.
+
+**Sin cambio:** `MICRO_BTC_STALE` en el borde del minuto, la latencia de ~5 s del cierre
+"inmediato" y la caché de apalancamiento alto de la cuenta testnet (menores).
+
+**Pendiente de la próxima ejecución en testnet (sin parches):** sesiones 1–8 completas con
+el cliente propio; en particular 2 (fila 5: `entry_filled` con `status`/`executedQty` y
+`entry_fill_price_derived`, y fila 7: eventos del stream sin W4), 3 y 4 (cierre con stream
+activo, luego `risk:reset` y una entrada nueva admitida), 5 (esperar el stop real: confirmar
+los nombres de campo de `ALGO_UPDATE` — `caid`, `aid`, `X`, `ai` — en
+`user_data_event_received type=ALGO_UPDATE` y la fila S5 en PASS) y 7 con un cierre manual
+(`MICRO_EXTERNAL_CLOSE_VERIFIED`). Comprobar también en mainnet (solo lectura del log) si la
+respuesta `RESULT` trae `avgPrice`.
