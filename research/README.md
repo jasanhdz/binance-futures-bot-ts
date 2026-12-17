@@ -62,13 +62,15 @@ npm run research:data:download -- --kind fundingRate --symbols $S --from 2020-01
 npm run research:backtest -- --rules tsmom:60 --symbols BTCUSDT,ETHUSDT --from 2020-01-01 --to 2026-11-30 \
   --periods IS:2020-01-01:2023-12-31,OOS:2024-01-01:2026-11-30 --controls 50
 npm run research:backtest:trend-study            # pre-registered trend-following v1
+npm run research:backtest:xsmom-study            # pre-registered cross-sectional momentum v1
+npm run research:backtest:funding-study          # pre-registered funding carry v1
 ```
 
 The backtester (`backtest/engine.ts`) takes OHLCV panels (1h klines resampled to 4h/1d),
 funding events and a strategy `(history up to bar t) → targets`; targets are executed at
 the next bar open, and the strategy API cannot reach later bars (tested). Any future
 candle strategy can reuse it through `Strategy` / `perSymbol` in `backtest/strategies.ts`.
-Study: [trend-following v1](../docs/research/reports/2026-12-trend-following-v1.md).
+Studies: [trend-following v1](../docs/research/reports/2026-12-trend-following-v1.md), [cross-sectional momentum v1](../docs/research/reports/2026-12-xsmom-v1.md), [funding carry v1](../docs/research/reports/2026-12-funding-carry-v1.md).
 
 Signals are JSONL of `{id, source, symbol, ts, side, entryRef?, stopPrice?, targetPrice?,
 stopBps?, targetBps?, levelPrice?}`; any future strategy that writes this shape can reuse

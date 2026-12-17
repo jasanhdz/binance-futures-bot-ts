@@ -74,6 +74,8 @@ ventaja bruta frente a controles.
 | ----- | ------- | ---------- |
 | 2026-12 | [Micro-burst: ¿hay ventaja neta? (v1)](research/reports/2026-12-micro-burst-edge-v1.md) | Sin ventaja bruta (274 episodios registrados: +0,22 bps [−1,90, +2,31]; neto taker −12,15 [−14,31, −10,16]); maker y horizontes de 15–60 min tampoco. Recomendación: descartar micro-burst. |
 | 2026-12 | [Seguimiento de tendencia lento en perpetuos USD-M (v1)](research/reports/2026-12-trend-following-v1.md) | Ventaja neta en el punto pero no significativa OOS: el conjunto de 6 reglas 1d largo/corto gana +75,5 % en 2024-01 → 2026-11 (Sharpe 0,97 [−0,21, 2,16], DD 23,9 %, costes 20 % del bruto) y supera al 99,5 % de los controles RANDOM, pero 0 de 26 configuraciones tienen el IC del rendimiento > 0 y el walk-forward da Sharpe 0,03. Recomendación: no implementar; candidata congelada para una v2 sobre datos nuevos; siguiente hipótesis: carry de funding. |
+| 2026-12 | [Momentum entre activos (v1)](research/reports/2026-12-xsmom-v1.md) | Descartada. Celda principal −7,4% OOS, Sharpe 0,01 [−0,85; 0,98], costes 158% del bruto; 0/24 celdas superan el p95 de los controles al azar. |
+| 2026-12 | [Carry de funding (v1)](research/reports/2026-12-funding-carry-v1.md) | No pasa por poco: la transversal `xs-7d-r1d` gana +73,5% OOS, Sharpe 1,14 [0,25; 2,01], pero los costes son el 31,8% del bruto (límite 30%) y la ganancia viene sobre todo del precio. Congelada para v2; filtro y cash and carry descartados. |
 
 ## Backlog de ideas (hipótesis sin validar)
 

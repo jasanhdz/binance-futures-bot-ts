@@ -13,6 +13,8 @@
   tendencia v1 (26 configuraciones). Resultado: no significativo fuera de muestra; no se
   implementa (ver
   [informe](docs/research/reports/2026-12-trend-following-v1.md)).
+- **`npm run research:backtest:xsmom-study`**: momentum entre activos v1 (universo de 30 perpetuos con elegibilidad en cada fecha, rebalanceo semanal, 24 celdas). Descartada ([informe](docs/research/reports/2026-12-xsmom-v1.md)). Añade calendario de rebalanceo semanal y utilidades transversales al backtester.
+- **`npm run research:backtest:funding-study`**: carry de funding v1 (16 celdas: transversal, filtro sobre la tendencia y cash and carry). No pasa; la transversal queda congelada para v2 ([informe](docs/research/reports/2026-12-funding-carry-v1.md)). El backtester lee el funding solo cuando ya está publicado, con comisiones por símbolo; `research:data:download --market spot`.
 - **`research:data:download --monthly`**: velas en ficheros mensuales (historias largas).
 - `research/lib/stats.ts`: Sharpe probabilístico y deflactado, cuantil normal.
 

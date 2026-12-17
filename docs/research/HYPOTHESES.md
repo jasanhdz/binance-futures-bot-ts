@@ -13,8 +13,8 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 |----|-----------|--------|---------|
 | H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
 | H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `NO PASA ETAPA 4` (candidata congelada para v2) | [trend-following v1](reports/2026-12-trend-following-v1.md) |
-| H2 | Momentum entre activos (cross-sectional) | `EN CURSO` | — |
-| H3 | Carry de funding | `EN CURSO` (variante A, direccional) | — |
+| H2 | Momentum entre activos (cross-sectional) | `DESCARTADA` | [xsmom v1](reports/2026-12-xsmom-v1.md) |
+| H3 | Carry de funding | `NO PASA ETAPA 4` (variante A transversal congelada para v2; filtro y cash-and-carry descartados) | [funding carry v1](reports/2026-12-funding-carry-v1.md) |
 | H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `PENDIENTE` | — |
 | H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
 
@@ -49,7 +49,11 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
   supervivencia del universo y funding en contra cuando la tendencia es popular.
 - **Ritmo:** días o semanas por operación. Para shadow hacen falta meses.
 
-### H2 — Momentum entre activos
+### H2 — Momentum entre activos (`DESCARTADA`)
+
+- **Resultado v1:** universo de 30 perpetuos con elegibilidad en cada fecha (incluye LUNA, MATIC, EOS). La celda principal (`L14-va-T3-LS`) dio −7,4% fuera de muestra, Sharpe 0,01 [−0,85; 0,98], y los costes fueron el 158% de la ganancia bruta. Ninguna de las 24 celdas supera el percentil 95 de los controles al azar. Funcionó muy bien en 2020–2023 (+191%) y se dio vuelta después: con 28 días, la señal invertida gana fuera de muestra.
+- **Decisión:** descartada. Su baja correlación con la tendencia (0,11) no aporta sin ventaja propia.
+
 
 - **Lógica:** persistencia relativa. Los activos que lo hicieron mejor que el resto tienden
   a seguir haciéndolo durante semanas, por flujos de atención y de capital.
@@ -61,7 +65,15 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
   líquidos, costes de rotación y funding de los cortos.
 - **Datos:** velas y funding públicos. Sirve el mismo backtester que H1.
 
-### H3 — Carry de funding
+### H3 — Carry de funding (`NO PASA ETAPA 4`, variante A transversal congelada para v2)
+
+- **Resultado v1:**
+  - **Transversal `xs-7d-r1d`** (corto en las de funding más alto, largo en las más bajas): +73,5% fuera de muestra, Sharpe 1,14 [0,25; 2,01], drawdown 14%, supera al 99,5% de los controles. Falla el criterio de costes: 31,8% de la ganancia antes de costes, con límite de 30%. Gana sobre todo por precio (reversión de posiciones abarrotadas), no por el funding cobrado, y gran parte viene de 2024.
+  - **Filtro de funding sobre `ens-1d-LS`:** no aporta.
+  - **Cash and carry:** estable pero pequeño (1,7% anual), sin operaciones en 2025–26 por funding bajo, y su timing no supera al azar.
+  - Correlación de `xs` con la tendencia: −0,06.
+- **Decisión:** no se implementa. `xs-7d-r1d` queda congelada sin reajustes junto a `ens-1d-LS` para un estudio v2 con datos nuevos. Filtro y cash and carry descartados.
+
 
 - **Lógica:** los especuladores apalancados pagan una prima (funding) por mantener su
   posición. Cobrarla, o al menos no pagarla, es una ventaja estructural mientras exista esa
