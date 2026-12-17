@@ -69,6 +69,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | `npm run risk:reset -- --reason "<motivo>"` | Libera el halt por pérdidas consecutivas y los bloqueos de símbolo tras fallo de stop (`--status` solo consulta). Ver [docs/RISK_POLICY.md](docs/RISK_POLICY.md). |
 | `npm run ops:testnet:force-entry -- --config config/bot.testnet-live.yaml --symbol BTCUSDT --side LONG --stop-bps 30` | Solo testnet + live: una entrada sintética por el camino real, cerrada tras `--hold-ms`. Ver [docs/TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md). |
 | `npm run ops:testnet:report -- --config config/bot.testnet-live.yaml [--since ISO]` | Informe PASS/FAIL/NOT-SEEN de la validación en testnet a partir de los logs (solo lectura). |
+| `npm run ops:unlock-journals -- --config <yaml> [--apply] [--confirm-owner-stopped]` | Revisa los `.lock` de los journals y, con `--apply`, borra solo los que es seguro borrar (bot parado). Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#locks-de-journal-tras-un-crash). |
 | `npm run check` | Typecheck + lint + formato + tests (lo mismo que CI, salvo build y validaciones). |
 | `npm test` / `npm run test:watch` | Tests (vitest, offline). |
 | `npm run typecheck`, `npm run lint`, `npm run lint:fix`, `npm run format`, `npm run format:check` | Calidad de código por separado. |

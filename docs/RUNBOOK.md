@@ -271,9 +271,35 @@ arrancar, si el `.lock` ya existe:
   siempre. Hay otro bot usando el mismo `data_dir`: páralo.
 - **No verificable** (hostname distinto, fichero vacío o con formato desconocido, o un
   `<journal>.lock.takeover` que quedó de una recuperación interrumpida): falla con
-  `JOURNAL_WRITER_LOCKED`. Comprueba a mano que no hay otro bot (`pm2 list`, `ps`, otros
-  hosts/contenedores con el mismo volumen) y solo entonces borra el `.lock` (y el
-  `.lock.takeover` si existe).
+  `JOURNAL_WRITER_LOCKED`. Usa `ops:unlock-journals` (abajo); no borres los ficheros a mano.
 
 Con Docker, recrear el contenedor cambia el hostname: un `.lock` de un contenedor anterior
-se considera de otro host y hay que revisarlo a mano.
+se considera de otro host y el bot no lo toma solo.
+
+### `npm run ops:unlock-journals`
+
+Con el bot **parado**, como el usuario del bot y en el host/contenedor que monta el volumen
+de datos:
+
+```bash
+npm run ops:unlock-journals -- --config config/bot.mainnet.yaml            # dry run: qué haría
+npm run ops:unlock-journals -- --config config/bot.mainnet.yaml --apply    # borra los seguros
+# Docker (imagen sin ts-node): mismo volumen, contenedor de un solo uso
+docker run --rm -v bot-data:/app/data --entrypoint node <imagen> \
+  dist/ops/UnlockJournalsCli.js --config config/bot.mainnet.yaml --apply --confirm-owner-stopped
+```
+
+Para cada `*.jsonl.lock` / `*.jsonl.lock.takeover` de `data_dir/runtime` indica un veredicto:
+
+| Veredicto | Significado | Se borra |
+| --------- | ----------- | -------- |
+| `STALE` | El pid dueño no existe en este host (o es un `.takeover` huérfano). | Con `--apply`. |
+| `UNVERIFIABLE` | Escrito en otro hostname (otro contenedor) o formato desconocido. | Con `--apply --confirm-owner-stopped`, tras comprobar que ningún otro bot, host o contenedor usa ese `data_dir`. |
+| `OWNER_ALIVE` | El pid dueño está vivo en este host. | Nunca: para ese bot primero. |
+| `HELD_OPEN` | Algún proceso de este host tiene abierto el `.lock` o el journal (`/proc/<pid>/fd`; un bot vivo los mantiene abiertos). | Nunca. |
+| `CANNOT_CHECK_HANDLES` | Sin `/proc` (no Linux) no se pueden listar ficheros abiertos. | Nunca: revisa a mano. |
+
+Antes de borrar vuelve a leer el `.lock` y no lo toca si cambió; un `.takeover` solo se
+borra si su `.lock` también se borra (o ya no existe). Nunca modifica los journals. Con
+`--apply` sale con código 1 si queda algún lock. Ejecutado como otro usuario no ve los
+ficheros abiertos de los procesos del bot: hazlo como el usuario del bot (o root).

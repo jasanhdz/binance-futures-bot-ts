@@ -2,6 +2,12 @@
 
 ## Unreleased — salud, alertas y logging
 
+- **`npm run ops:unlock-journals`**: revisa los `.lock` de los journals de
+  `data_dir/runtime` y, con `--apply`, borra solo los seguros: ningún proceso del host tiene
+  abierto el lock ni el journal (`/proc/<pid>/fd`), el pid dueño no está vivo y el contenido
+  no cambió. Los locks de otro hostname (contenedor Docker recreado) o de formato
+  desconocido necesitan además `--confirm-owner-stopped`. Sustituye al borrado manual
+  documentado antes en el RUNBOOK.
 - **`GET /health` y `GET /ready`** en el servidor de diagnóstico (`diagnostics.*`).
   `/health` es liveness (`200`; `503` solo si el arranque falló). `/ready` devuelve `200` o
   `503` con la lista de checks: runtime arrancado, bucle de supervisión con ticks recientes,
