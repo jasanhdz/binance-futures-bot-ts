@@ -4,7 +4,7 @@ const mockClient = vi.hoisted(() => ({
   futuresPing: vi.fn(() => Promise.resolve({})),
   futuresTime: vi.fn(() => Promise.resolve({ serverTime: Date.now() + 10_000 })),
 }));
-vi.mock('binance-api-node', () => ({ default: vi.fn(() => mockClient) }));
+vi.mock('./binance/UsdmClient', () => ({ createUsdmClient: vi.fn(() => mockClient) }));
 
 import { BinanceExchange } from './BinanceAdapter';
 import { testBinanceConnection } from '../testing/testConfig';

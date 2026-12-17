@@ -1,13 +1,13 @@
 /**
- * Applies the signed-request policy to the binance-api-node client:
+ * Applies the signed-request policy to the USDT-M client (binance/UsdmClient.ts):
  *  - `recvWindow` from `execution.recv_window_ms` on every signed futures call;
- *  - timestamps come from the client's `getTime` option (wired to ServerClock);
+ *  - timestamps come from the client's `now` option (wired to ServerClock);
  *  - -1021 re-syncs the clock and retries once, except for order placement,
  *    which is never resent blindly (the caller reconciles by clientOrderId).
  */
 import { withTimestampRecovery, type ServerClock } from './ServerClock';
 
-/** Signed USDT-M endpoints exposed by binance-api-node (listenKey calls are key-only, not signed). */
+/** Signed USDT-M endpoints of BinanceUsdmClient (listenKey calls are key-only, not signed). */
 export const SIGNED_FUTURES_METHODS = new Set([
   'futuresOrder',
   'futuresBatchOrders',

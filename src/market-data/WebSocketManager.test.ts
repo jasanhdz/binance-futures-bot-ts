@@ -17,7 +17,7 @@ class FakeWebSocket implements RawWebSocket {
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
 describe('WebSocketManager market subscriptions', () => {
-  it('maps market agg-trades and public depth-diffs without using binance-api-node market methods', () => {
+  it('maps market agg-trades and public depth-diffs through the in-house market-data hub', () => {
     const sockets: FakeWebSocket[] = [];
     const urls: string[] = [];
     const hub = new MarketDataHub(logger, {
@@ -28,8 +28,7 @@ describe('WebSocketManager market subscriptions', () => {
         return socket;
       },
     });
-    const client = { ws: { futuresUser: vi.fn() } } as any;
-    const manager = new WebSocketManager(client, logger, { marketDataHub: hub });
+    const manager = new WebSocketManager(logger, { marketDataHub: hub });
     const trade = vi.fn();
     const depth = vi.fn();
 
@@ -74,7 +73,7 @@ describe('WebSocketManager market subscriptions', () => {
         return socket;
       },
     });
-    const manager = new WebSocketManager({ ws: { futuresUser: vi.fn() } } as any, logger, {
+    const manager = new WebSocketManager(logger, {
       marketDataHub: hub,
     });
     const depth = vi.fn();

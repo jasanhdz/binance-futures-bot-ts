@@ -95,14 +95,17 @@ describe('Binance exact settlement reads', () => {
         vi.fn(async () => ({
           ok: fault !== 'http',
           status: 500,
-          text: async () => 'unavailable',
           headers: { get: () => null },
-          json: async () =>
-            fault === 'algo'
-              ? [{ algoType: 'CONDITIONAL', clientAlgoId: 'foreign' }]
-              : fault === 'malformed-algo'
-                ? {}
-                : [],
+          text: async () =>
+            fault === 'http'
+              ? 'unavailable'
+              : JSON.stringify(
+                  fault === 'algo'
+                    ? [{ algoType: 'CONDITIONAL', clientAlgoId: 'foreign' }]
+                    : fault === 'malformed-algo'
+                      ? {}
+                      : [],
+                ),
         })),
       );
       if (fault === 'new-position')
@@ -123,7 +126,7 @@ describe('Binance exact settlement reads', () => {
     const f = fixture();
     const open = vi.fn(async () => []);
     Object.assign(f.client, { futuresOpenOrders: open });
-    const fetcher = vi.fn(async () => ({ ok: true, json: async () => [] }));
+    const fetcher = vi.fn(async () => ({ ok: true, text: async () => '[]' }));
     vi.stubGlobal('fetch', fetcher);
     expect(await f.exchange.readMicroFlatAndOpenOrders('ETHUSDT')).toMatchObject({
       regularOpenOrders: 0,

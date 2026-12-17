@@ -1,4 +1,3 @@
-import { type Binance, type Candle } from 'binance-api-node';
 import { type Logger } from '../observability/Logger';
 import { type BinanceDepthDiffEvent } from './MarketData';
 import { parseAggTrade, parseDepth } from './NormalizedMarketEvents';
@@ -21,13 +20,25 @@ export interface WebSocketConfig {
   webSocketFactory?: (url: string) => RawWebSocket;
 }
 
+/** Kline update from the `<symbol>@kline_<interval>` stream (Binance field names mapped). */
+export interface WsKlineCandle {
+  startTime: number;
+  closeTime: number;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: string;
+  /** Taker buy base asset volume (`k.V`). */
+  baseAssetVolume: string;
+  /** Same as `baseAssetVolume` (kept for older readers). */
+  buyVolume: string;
+}
+
 export class WebSocketManager {
   private readonly marketDataHub: MarketDataHub | CombinedMarketDataHub;
-  private userCleanup?: () => void;
-  private userCallback?: (data: any) => void;
 
   constructor(
-    private readonly client: Binance,
     private readonly logger: Logger,
     config: WebSocketConfig = {},
   ) {
@@ -49,7 +60,7 @@ export class WebSocketManager {
   public connectCandles(
     symbol: string,
     interval: string,
-    callback: (candle: Candle) => void,
+    callback: (candle: WsKlineCandle) => void,
   ): () => void {
     return this.marketDataHub.subscribe(
       `${symbol.toLowerCase()}@kline_${interval}`,
@@ -67,7 +78,7 @@ export class WebSocketManager {
           volume: candle.v,
           baseAssetVolume: candle.V,
           buyVolume: candle.V,
-        } as unknown as Candle);
+        });
       },
     );
   }
@@ -159,20 +170,8 @@ export class WebSocketManager {
     );
   }
 
-  /** Private user data remains on binance-api-node and is intentionally not part of M3.2. */
-  public connectUserData(callback: (data: any) => void): void {
-    this.userCallback = callback;
-    void this.subscribeUserData();
-  }
-
   public disconnectAll(): void {
     this.marketDataHub.close();
-    try {
-      this.userCleanup?.();
-    } catch {
-      // Cleanup is best-effort.
-    }
-    this.userCleanup = undefined;
   }
 
   public getMarketDataHealth() {
@@ -182,13 +181,5 @@ export class WebSocketManager {
   public simulateChaos(durationMs: number): void {
     this.logger.warn('market_data_ws_chaos', { durationMs });
     this.marketDataHub.reconnectAll();
-  }
-
-  private async subscribeUserData(): Promise<void> {
-    try {
-      this.userCleanup = await this.client.ws.futuresUser((data) => this.userCallback?.(data));
-    } catch (error) {
-      this.logger.error('WS User Connection Failed', { error: String(error) });
-    }
   }
 }

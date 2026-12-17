@@ -1,4 +1,6 @@
-import Binance, { type QueryFuturesOrderResult } from 'binance-api-node';
+import { createUsdmClient } from './binance/UsdmClient';
+import { BinanceRestClient } from './binance/RestClient';
+import type { FuturesOrderResult } from './binance/types';
 import { getCandleProvenance, setCandleProvenance } from '../market-data/CandleProvenance';
 import {
   type Exchange,
@@ -28,7 +30,7 @@ import { invalidationFor } from './MetadataCache';
 import { AccountState, type AccountStateEvent } from './AccountState';
 import { UserDataStream } from './UserDataStream';
 import { createWsWebSocket } from '../market-data/WsWebSocketFactory';
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { ServerClock, withTimestampRecovery } from './ServerClock';
 import { withSignedRequestPolicy } from './SignedClient';
 import {
@@ -174,24 +176,6 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-function rawHttpError(prefix: string, status: number, body: string, retryAfter?: string | null) {
-  // Binance error bodies are {"code":-2021,"msg":"..."}: expose the code like the client does.
-  let code: number | undefined;
-  try {
-    const parsed = JSON.parse(body) as { code?: unknown };
-    if (typeof parsed?.code === 'number') code = parsed.code;
-  } catch {
-    /* not JSON (proxy/HTML error) */
-  }
-  const error = Object.assign(new Error(`${prefix}: ${status} ${body}`), {
-    status,
-    response: { status, data: { msg: body, ...(code !== undefined ? { code } : {}) } },
-    retryAfter: retryAfter ?? undefined,
-    ...(code !== undefined ? { code } : {}),
-  });
-  return error;
-}
-
 function isTrueish(v: unknown): boolean {
   return v === true || v === 'true' || v === 'TRUE' || v === 1 || v === '1';
 }
@@ -265,12 +249,11 @@ export class BinanceExchange implements Exchange {
     localNow: this.options.localClock,
   });
   private cli = withSignedRequestPolicy(
-    Binance({
+    createUsdmClient({
+      baseUrl: this.connection.restBaseUrl,
       apiKey: this.connection.apiKey,
       apiSecret: this.connection.apiSecret,
-      httpFutures: this.connection.restBaseUrl,
-      wsFutures: this.connection.wsBaseUrl,
-      getTime: () => this.nowMs(),
+      now: () => this.nowMs(),
     }),
     { recvWindowMs: this.connection.recvWindowMs, clock: () => this.clock },
   );
@@ -337,7 +320,7 @@ export class BinanceExchange implements Exchange {
     private readonly options: BinanceExchangeOptions = {},
   ) {
     const isTestnet = connection.environment === 'testnet';
-    this.wsManager = new WebSocketManager(this.cli, log, {
+    this.wsManager = new WebSocketManager(log, {
       isTestnet,
       reconnect: options.reconnect,
       webSocketFactory: options.marketDataSocketFactory,
@@ -508,10 +491,26 @@ export class BinanceExchange implements Exchange {
   }
 
   /**
-   * One signed raw REST call (endpoints binance-api-node lacks: algo orders,
-   * commission rate). Signed at dispatch with the server clock and the configured
-   * recvWindow; -1021 re-syncs the clock and retries once only when `retry` is set
-   * (never for order placement).
+   * Transport for the endpoints outside the typed client (algo orders, commission
+   * rate, open algo orders, server time with an abort signal). Built lazily from
+   * `connection` so test doubles created with Object.create get one too.
+   */
+  private restClient?: BinanceRestClient;
+  private get rest(): BinanceRestClient {
+    this.restClient ??= new BinanceRestClient({
+      baseUrl: this.connection.restBaseUrl,
+      apiKey: this.connection.apiKey,
+      apiSecret: this.connection.apiSecret,
+      now: () => this.nowMs(),
+    });
+    return this.restClient;
+  }
+
+  /**
+   * One signed REST call outside the typed client (algo orders, commission rate).
+   * Signed at dispatch with the server clock and the configured recvWindow; -1021
+   * re-syncs the clock and retries once only when `retry` is set (never for order
+   * placement).
    */
   private signedRaw(
     method: 'GET' | 'POST' | 'DELETE',
@@ -519,35 +518,13 @@ export class BinanceExchange implements Exchange {
     params: Record<string, string | number | boolean>,
     options: { retry: boolean; label: string; timeoutMs?: number },
   ): Promise<any> {
-    const send = async () => {
-      const signed: Record<string, string> = {};
-      for (const [key, value] of Object.entries(params)) signed[key] = String(value);
-      signed.timestamp = String(this.nowMs());
-      signed.recvWindow = String(this.connection.recvWindowMs);
-      const query = new URLSearchParams(signed).toString();
-      const signature = createHmac('sha256', this.connection.apiSecret).update(query).digest('hex');
-      const url = `${this.connection.restBaseUrl}${endpoint}`;
-      const response = await fetch(
-        method === 'POST' ? url : `${url}?${query}&signature=${signature}`,
-        {
-          method,
-          headers: {
-            'X-MBX-APIKEY': this.connection.apiKey,
-            ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-          },
-          body: method === 'POST' ? `${query}&signature=${signature}` : undefined,
-          ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
-        },
+    const send = () =>
+      this.rest.signed<any>(
+        method,
+        endpoint,
+        { ...params, recvWindow: this.connection.recvWindowMs },
+        { label: options.label, timeoutMs: options.timeoutMs },
       );
-      if (!response.ok)
-        throw rawHttpError(
-          options.label,
-          response.status,
-          await response.text(),
-          response.headers.get('retry-after'),
-        );
-      return response.json();
-    };
     return withTimestampRecovery(this.clock, send, options.retry);
   }
 
@@ -912,18 +889,13 @@ export class BinanceExchange implements Exchange {
   async getServerTimeWithSignal(signal: AbortSignal): Promise<number> {
     return this.runIndependentRead(
       async () => {
-        const response = await fetch(`${this.connection.restBaseUrl}/fapi/v1/time`, { signal });
-        if (!response.ok) {
-          const error = new Error(`BINANCE_SERVER_TIME_HTTP_${response.status}`) as Error & {
-            status?: number;
-            retryAfter?: string;
-          };
-          error.status = response.status;
-          error.retryAfter = response.headers.get('retry-after') ?? undefined;
-          throw error;
-        }
-        const payload = (await response.json()) as { serverTime?: unknown };
-        return Number(payload.serverTime);
+        const payload = await this.rest.public<{ serverTime?: unknown }>(
+          'GET',
+          '/fapi/v1/time',
+          {},
+          { signal, label: 'BINANCE_SERVER_TIME' },
+        );
+        return Number(payload?.serverTime);
       },
       1,
       'server_time',
@@ -1745,7 +1717,7 @@ export class BinanceExchange implements Exchange {
     symbol: string,
     clientOrderId: string,
     expected?: EntryRecoveryExpectation,
-  ): Promise<QueryFuturesOrderResult> {
+  ): Promise<FuturesOrderResult> {
     try {
       const order = await this.enqueue(() =>
         this.cli.futuresGetOrder({ symbol, origClientOrderId: clientOrderId }),
