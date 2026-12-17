@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, buildPanel } from './bars';
-import { type Strategy, type StrategyContext, runBacktest } from './engine';
+import { type Strategy, type StrategyContext, runBacktest, weeklySchedule } from './engine';
 import { barsFromPrices, panelFromCloses } from './testing';
 
 const T0 = Date.UTC(2024, 0, 1);
@@ -307,5 +307,41 @@ describe('sizing', () => {
     });
     expect(banded.barTradedNotional.filter((x) => x > 0)).toHaveLength(1);
     expect(unbanded.barTradedNotional.filter((x) => x > 0).length).toBe(4);
+  });
+});
+
+describe('calendar rebalance schedule', () => {
+  it('fires only at the configured weekday close', () => {
+    const schedule = weeklySchedule(1, 0);
+    expect(schedule(Date.UTC(2024, 0, 8))).toBe(true); // Monday 00:00 UTC
+    expect(schedule(Date.UTC(2024, 0, 7))).toBe(false); // Sunday
+    expect(schedule(Date.UTC(2024, 0, 8, 4))).toBe(false); // Monday 04:00
+    expect(() => weeklySchedule(7)).toThrow();
+  });
+
+  it('evaluates the strategy weekly and lets positions drift in between', () => {
+    // 2024-01-01 is a Monday; daily bars close at 00:00 of the next day.
+    const closes = Array.from({ length: 21 }, (_, i) => 100 + i);
+    const panel = panelFromCloses({ A: closes }, DAY_MS);
+    const calls: number[] = [];
+    const strategy: Strategy = {
+      name: 'weekly',
+      create: () => (context) => {
+        calls.push(context.index);
+        return { A: 1 };
+      },
+    };
+    const result = runBacktest({
+      panel,
+      strategy,
+      costs: { takerFeeBps: 10, slippageBps: 0 },
+      sizing: { mode: 'fixed', rebalanceBand: 0 },
+      rebalanceAt: weeklySchedule(1, 0),
+    });
+    // Bar 6 closes on Monday 2024-01-08 00:00, bar 13 on 2024-01-15.
+    expect(calls).toEqual([6, 13]);
+    expect(result.barTradedNotional.filter((x) => x > 0)).toHaveLength(2);
+    expect(Array.from(result.weights.A.slice(0, 7)).every((w) => w === 0)).toBe(true);
+    expect(result.weights.A[7]).toBe(1);
   });
 });

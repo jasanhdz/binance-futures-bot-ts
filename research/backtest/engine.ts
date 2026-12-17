@@ -115,8 +115,34 @@ export interface BacktestConfig {
   readonly costs?: Partial<CostConfig>;
   readonly sizing?: Partial<SizingConfig>;
   readonly initialEquity?: number;
-  /** Evaluate the strategy every N bars (default 1). */
+  /** Evaluate the strategy every N bars (default 1). Ignored when `rebalanceAt` is set. */
   readonly rebalanceEveryBars?: number;
+  /**
+   * Calendar schedule: the strategy is evaluated at the close of bar t only when this
+   * returns true for that bar's close time (e.g. `weeklySchedule`). Between evaluations no
+   * orders are sent, so positions drift with prices.
+   */
+  readonly rebalanceAt?: (closeTimeMs: number) => boolean;
+}
+
+/**
+ * Schedule that fires once a week at the bar closing exactly at `hourUtc` of `weekday`
+ * (0 = Sunday … 6 = Saturday, UTC). With daily bars and `weekday = 1, hourUtc = 0` the
+ * decision is taken at the Sunday close (Monday 00:00 UTC) and filled at Monday's open.
+ */
+export function weeklySchedule(weekday: number, hourUtc = 0): (closeTimeMs: number) => boolean {
+  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    throw new Error(`weekday must be an integer in [0, 6], got ${weekday}`);
+  }
+  return (closeTimeMs) => {
+    const date = new Date(closeTimeMs);
+    return (
+      date.getUTCDay() === weekday &&
+      date.getUTCHours() === hourUtc &&
+      date.getUTCMinutes() === 0 &&
+      date.getUTCSeconds() === 0
+    );
+  };
 }
 
 export interface TradeRecord {
@@ -537,7 +563,8 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
     netExposure[t] = equity > 0 ? net / equity : Number.NaN;
 
     // 4. Strategy at the close of bar t → targets for the open of bar t+1.
-    if (t < n - 1 && t % rebalanceEvery === 0) {
+    const due = config.rebalanceAt ? config.rebalanceAt(closeTimeMs[t]) : t % rebalanceEvery === 0;
+    if (t < n - 1 && due) {
       const raw = step(makeContext(t));
       for (const symbol of symbols) {
         const value = raw[symbol];
