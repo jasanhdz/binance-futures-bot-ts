@@ -44,6 +44,11 @@ export class MicroBurstTradeHistoryStore {
     return Object.freeze(history.slice(start, end === -1 ? undefined : end));
   }
 
+  /** Number of indexed trade identities for a symbol (diagnostics and tests). */
+  identityCount(symbol: string): number {
+    return this.identities.get(symbol)?.size ?? 0;
+  }
+
   prune(nowMs: number): void {
     const cutoff = nowMs - this.retentionMs;
     for (const [symbol, history] of this.histories) {
@@ -52,8 +57,11 @@ export class MicroBurstTradeHistoryStore {
         this.histories.delete(symbol);
         this.identities.delete(symbol);
       } else if (firstRetained > 0) {
-        history.splice(0, firstRetained);
-        this.identities.set(symbol, new Set(history.map(tradeIdentity)));
+        // Identities are unique per history, so removing the expired ones keeps the index exact
+        // without rebuilding it from the whole window on every aggTrade.
+        const identities = this.identities.get(symbol);
+        for (const trade of history.splice(0, firstRetained))
+          identities?.delete(tradeIdentity(trade));
       }
     }
   }

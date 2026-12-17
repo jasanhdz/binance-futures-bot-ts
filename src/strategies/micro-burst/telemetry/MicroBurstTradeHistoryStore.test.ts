@@ -44,4 +44,20 @@ describe('MicroBurstTradeHistoryStore', () => {
 
     expect(store.query('BTCUSDT', 0, 20).map((item) => item.price)).toEqual([101, 102]);
   });
+
+  it('keeps the identity index bounded by the retained window across prunes', () => {
+    const store = new MicroBurstTradeHistoryStore();
+    const minute = 60_000;
+    for (let index = 0; index < 60; index++) {
+      const at = index * minute;
+      store.append('BTCUSDT', { ...trade(at, 100), aggregateTradeId: index });
+      store.prune(at);
+      expect(store.identityCount('BTCUSDT')).toBeLessThanOrEqual(11);
+    }
+    // Ten minutes retained (cutoff is exclusive) at one trade per minute.
+    expect(store.identityCount('BTCUSDT')).toBe(10);
+    // A retained duplicate is still rejected after incremental pruning.
+    store.append('BTCUSDT', { ...trade(59 * minute, 100), aggregateTradeId: 59 });
+    expect(store.query('BTCUSDT', 0, 60 * minute)).toHaveLength(10);
+  });
 });
