@@ -102,7 +102,6 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
   const runtime = composeStrategyRuntime(infrastructure, {
     previousBootAgoMs: () => previousBootAgoMs,
   });
-  const commands = createCommandListener(infrastructure, runtime);
   const health = composeHealth({
     config: ctx.config,
     paths: ctx.paths,
@@ -112,6 +111,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     telegram: infrastructure.telegram,
   });
   previousBootAgoMs = health.recordBoot();
+  const commands = createCommandListener(infrastructure, runtime, health);
   const diagnostics = new MarketDataDiagnosticsServer({
     getDiagnostics: () => runtime.runtime.getMarketDataDiagnostics(),
     getLiveness: health.liveness,

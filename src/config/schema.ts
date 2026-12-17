@@ -550,8 +550,18 @@ export const TelegramSchema = z
       .strict()
       .prefault({}),
     system_error_dedupe_ms: z.number().int().min(60_000).default(900_000),
-    /** Inbound /commands (alerts bot). Only TELEGRAM_CHAT_ID may use them; /reset_risk also needs an allowed user id. */
+    /**
+     * Inbound /commands on the alerts bot (read-only queries). Only senders listed in
+     * TELEGRAM_ALLOWED_USER_IDS are answered, in a private chat or in TELEGRAM_CHAT_ID.
+     */
     commands_enabled: z.boolean().default(false),
+    /** State-changing commands (/reset_risk). Needs commands_enabled too. */
+    action_commands_enabled: z.boolean().default(false),
+    /**
+     * State file of the server monitor (`ops:server-monitor`), read by /health and /alerts.
+     * `~` expands to the home directory; empty = not read.
+     */
+    server_monitor_state_file: z.string().default('~/.local/state/berzerker-monitor/state.json'),
   })
   .strict();
 

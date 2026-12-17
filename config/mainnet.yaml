@@ -24,6 +24,10 @@ strategies:
   combo_trend_funding:
     mode: shadow # H6: derived from the two paper books, forward from 2026-12-18
 
+telegram:
+  commands_enabled: true # read-only queries from TELEGRAM_ALLOWED_USER_IDS (RUNBOOK, "Comandos")
+  action_commands_enabled: false # /reset_risk stays off on mainnet
+
 # Applied only to positions NOT owned by micro-burst (manual/external or legacy).
 # Values carried over from the former mainnet live config.
 protection:

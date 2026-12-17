@@ -20,6 +20,11 @@ export function globalStatePath(dataDir: string): string {
   return path.join(stateDir(dataDir), 'global.json');
 }
 
+/** Telegram command listener: last acknowledged getUpdates offset. */
+export function telegramCommandsStatePath(dataDir: string): string {
+  return path.join(stateDir(dataDir), 'telegram-commands.json');
+}
+
 /** `<data_dir>/state/symbols`. */
 export function symbolStateDir(dataDir: string): string {
   return path.join(stateDir(dataDir), 'symbols');

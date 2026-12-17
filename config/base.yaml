@@ -199,7 +199,9 @@ telegram:
     funding_daily_summary: reports # funding-xs paper summary after each daily close
     combo_daily_summary: reports # combo-trend-funding summary after each daily close
   system_error_dedupe_ms: 900000
-  commands_enabled: false # /status, /risk, ... ; /reset_risk also needs TELEGRAM_ALLOWED_USER_IDS
+  commands_enabled: false # read-only /status, /portfolio, /pnl, /health, /alerts, /help (only TELEGRAM_ALLOWED_USER_IDS)
+  action_commands_enabled: false # /reset_risk (state-changing); also needs commands_enabled
+  server_monitor_state_file: ~/.local/state/berzerker-monitor/state.json # read by /health and /alerts; '' = off
 
 observability:
   decision_blackbox:

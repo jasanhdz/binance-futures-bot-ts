@@ -1,4 +1,5 @@
 import type { Logger } from '../observability/Logger';
+import { htmlToPlainText } from './TelegramHtml';
 
 export interface TelegramClientOptions {
   /** TELEGRAM_BOT_TOKEN from .env. Empty disables sending. */
@@ -155,27 +156,44 @@ export class TelegramService {
     throw lastError;
   }
 
-  async sendPlainTextToChat(chatId: string, message: string, token = this.ALERT_BOT_TOKEN) {
+  /**
+   * Command reply to one chat, already in Telegram HTML. A reply Telegram cannot parse, or
+   * one over the length limit, is sent once more as plain text (tags dropped, truncated).
+   * Never throws: failures are logged (`telegram_command_reply_failed`).
+   */
+  async sendHtmlToChat(chatId: string, html: string, token = this.ALERT_BOT_TOKEN): Promise<void> {
     if (!token || !chatId) {
-      this.logger.warn('telegram_plain_text_skipped_not_configured', this.logContext);
+      this.logger.warn('telegram_command_reply_skipped_not_configured', this.logContext);
       return;
     }
-    try {
+    const plain = (): string => htmlToPlainText(html).slice(0, TelegramService.MAX_MESSAGE_LENGTH);
+    const post = async (body: Record<string, unknown>): Promise<Response> => {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: message.slice(0, TelegramService.MAX_MESSAGE_LENGTH),
-          parse_mode: 'HTML',
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+      const timeoutId = setTimeout(() => controller.abort(), TelegramService.REQUEST_TIMEOUT_MS);
+      try {
+        return await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, ...body }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+    try {
+      if (html.length <= TelegramService.MAX_MESSAGE_LENGTH) {
+        const response = await post({ text: html, parse_mode: 'HTML' });
+        if (response.ok) return;
+        const error = await response.text();
+        if (!error.includes("can't parse entities"))
+          throw new Error(`Telegram HTTP ${response.status}: ${this.redact(error)}`);
+        this.logger.warn('telegram_command_reply_retry_plain_text', this.logContext);
+      }
+      const fallback = await post({ text: plain() });
+      if (!fallback.ok) throw new Error(`Telegram HTTP ${fallback.status}`);
     } catch (error) {
-      this.logger.warn('telegram_plain_text_send_failed', {
+      this.logger.warn('telegram_command_reply_failed', {
         ...this.logContext,
         error: this.redact(String(error)),
       });

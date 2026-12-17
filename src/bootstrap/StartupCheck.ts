@@ -67,6 +67,18 @@ export function layoutSummary(ctx: Pick<AppContext, 'paths'>): string {
   );
 }
 
+/** One line on the inbound Telegram commands (`telegram.commands_enabled`). */
+export function telegramCommandsSummary(ctx: Pick<AppContext, 'config' | 'secrets'>): string {
+  const telegram = ctx.config.telegram;
+  if (!telegram.commands_enabled) return 'Telegram commands: off';
+  const users = ctx.secrets.telegram.allowedUserIds.length;
+  return (
+    `Telegram commands: queries on (${users} allowed user id(s)` +
+    `${users === 0 ? ' - WARNING: none, every command is ignored' : ''}), ` +
+    `actions (/reset_risk) ${telegram.action_commands_enabled ? 'ON' : 'off'}`
+  );
+}
+
 export function runStartupCheck(ctx: AppContext): string {
   const { config } = ctx;
   const exchange = offlineExchange();
@@ -125,6 +137,7 @@ export function runStartupCheck(ctx: AppContext): string {
       `(fees ${limits.feeReserveBps} bps + stop stress ${limits.stopStressBps} bps), ` +
       `leverage <= ${limits.maxLeverage}x`,
     layoutSummary(ctx),
+    telegramCommandsSummary(ctx),
     ...(ctx.loaded.warnings ?? []).map(
       (warning) => `WARNING: ${warning} - the bot will refuse to start until it is set`,
     ),
