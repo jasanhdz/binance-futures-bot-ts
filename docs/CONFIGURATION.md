@@ -247,6 +247,19 @@ brackets, break-even y trailing. Las posiciones de micro-burst usan su propia po
 | `execution.unprotected_check_interval_ms` | entero ≥ 100 | `500` | Sondeo del vigilante de stop sin confirmar. | |
 | `execution.max_unprotected_ms` | entero ≥ 500 | `3000` | Tras este tiempo sin stop confirmado se cierra la posición. | |
 | `execution.account_state_max_age_ms` | entero ≥ 1000 | `30000` | Antigüedad máxima del estado del user-data stream para usarlo en vez de REST. | |
+| `execution.shadow_paper_equity_usdt` | número > 0 | `1000` | Equity (USDT) de la cuenta de papel en `shadow`/`off` **sin claves API** para el entorno: el exchange solo público la devuelve como balance/equity en vez de leer la cuenta (ver "Shadow sin credenciales"). El paper trading de shadow no la usa para dimensionar: simula por precio (fracción de posición y apalancamiento de la decisión). Con claves no se usa. | |
+
+**Shadow sin credenciales.** Con `bot.mode` `shadow` u `off` y sin
+`BINANCE_API_KEY`/`SECRET` (o las de testnet) para `bot.environment`, el exchange se
+construye en modo solo público: los datos de mercado (velas, libro, aggTrades, mark price,
+funding, hora del servidor) llegan igual, pero no se llama a ningún endpoint firmado. Las
+lecturas de cuenta responden localmente como una cuenta de papel plana (sin posiciones,
+órdenes ni fills; balance = `shadow_paper_equity_usdt`), las consultas cuyo contrato es
+"desconocido" devuelven `null` y las mutaciones o metadatos firmados se rechazan con
+`ACCOUNT_READS_DISABLED_NO_CREDENTIALS`. No hay pre-warm de apalancamiento/margen ni
+user-data stream. Al arrancar se registra una sola línea
+`account_reads_disabled_no_credentials`. Con claves, shadow mantiene sus lecturas de solo
+lectura (nunca envía órdenes).
 
 ### `market_data`
 
@@ -295,6 +308,23 @@ brackets, break-even y trailing. Las posiciones de micro-burst usan su propia po
 | `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados). | |
 | `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
 | `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
+
+### `observability`
+
+`observability.decision_blackbox` controla qué decisiones de la estrategia guarda la black
+box (`data/strategy-blackbox/`) y cuánto disco pueden ocupar sus ficheros, las instantáneas
+de mercado y la telemetría (`data/strategy-telemetry/`). Detalle en
+[ARCHITECTURE.md](ARCHITECTURE.md#black-box-de-decisiones).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `mode` | `off` \| `actionable` \| `sampled` \| `full` | `actionable` | `off`: no guarda decisiones (solo la línea de resumen). `actionable`: solo las decisiones accionables (todas menos `EARLY_FILTER`). `sampled`: las accionables más una fracción `hold_sample_rate` de `EARLY_FILTER` en formato compacto. `full`: todas, con replay completo e instantánea (investigación; ~11 GB/día comprimidos con 11 símbolos). | `actionable` |
+| `hold_sample_rate` | número 0–1 | `0` | Fracción de decisiones `EARLY_FILTER` guardadas (compactas, sin instantánea) con `mode: sampled`. | |
+| `full_replay_for` | lista de clases | `[ENTRY_INTENT, FINAL_VALIDATION, REJECTED_AT_EXECUTION]` | Clases guardadas con `FULL_REPLAY` (entrada exacta) e instantánea de mercado; las demás clases guardadas son `COMPACT`. Valores: `ENTRY_INTENT`, `REJECTED_AT_EXECUTION`, `FINAL_VALIDATION`, `LATE_STAGE_REJECT`, `EVALUATION_ERROR`, `EARLY_FILTER`. Se ignora con `full`. | |
+| `retention_days` | entero > 0 | `14` | Se borran los ficheros rotados de esos sinks con más antigüedad. | |
+| `max_total_mb` | entero > 0 | `5000` | Presupuesto total (MB, ficheros activos incluidos); por encima se borran los rotados más antiguos. | |
+| `retention_check_interval_ms` | entero ≥ 60000 | `600000` | Periodo del barrido de retención (también corre al arrancar). | |
+| `summary_interval_ms` | entero ≥ 0 | `300000` | Línea `decision_blackbox_summary` con contadores por símbolo (evaluadas, guardadas, por clase y por motivo) en cada intervalo; `0` la desactiva. | |
 
 ### `diagnostics`
 

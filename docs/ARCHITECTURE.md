@@ -54,7 +54,9 @@ Lectura del diagrama:
    1m/3m/5m llegan por WS con calentamiento y recuperación por REST.
 2. **Evaluación.** `MicroBurstRuntime` construye el contexto (niveles S/R, momentum, presión
    del libro, contexto BTC, flujo) y llama al dominio puro `MicroBurstStrategy.evaluate`
-   cada 5 s por símbolo. Cada decisión se registra (black box + telemetría).
+   cada 5 s por símbolo. Cada decisión se clasifica y, según
+   `observability.decision_blackbox`, se guarda en la black box (+ telemetría) o solo se
+   cuenta en el resumen periódico (ver [Black box de decisiones](#black-box-de-decisiones)).
 3. **Shadow.** Las intenciones se convierten en operaciones simuladas con costes modelados
    (`src/execution/shadow/`). Nada llega a Binance.
 4. **Live.** `MicroEntryExecutor` toma el lock del símbolo, pide admisión y tamaño al
@@ -158,7 +160,9 @@ servidor, -1021), `RequestQueue.ts` (carril prioritario para órdenes),
 `rate-limit.ts` + `shared-binance-rate-limit.js` (presupuesto de peso compartido entre
 procesos), `MetadataCache.ts`, `format.ts` (cantidades/precios como decimales exactos),
 `UserDataStream.ts`, `AccountState.ts`, `ReadOnlyAuditedExchange.ts` (vista de solo
-lectura para la estrategia), `TestnetFaultInjection.ts` (decoradores de `testnet_faults`:
+lectura para la estrategia), `PublicOnlyExchange.ts` (shadow/off sin claves: solo datos
+públicos, cuenta de papel local y ninguna llamada firmada; lo conecta
+`ApplicationInfrastructure`), `TestnetFaultInjection.ts` (decoradores de `testnet_faults`:
 puerto `Exchange`, fábricas de WebSocket y reloj local; solo los conecta
 `ApplicationInfrastructure` en testnet, ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
 
@@ -182,7 +186,8 @@ Telegram: `TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
 
 ### `observability/`
 `FsLogger.ts` (consola + `history-YYYY-MM-DD.log`), black box de decisiones
-(`StrategyDecisionBlackBox.ts`, `Jsonl*Sink.ts`, `RotatingJsonlWriter.ts`), telemetría
+(`StrategyDecisionBlackBox.ts`, `DecisionBlackBoxPolicy.ts`, `Jsonl*Sink.ts`,
+`RotatingJsonlWriter.ts`, `JsonlRetentionSweeper.ts`), telemetría
 (`StrategyTelemetryBus.ts`), `EntryGateDiagnostics.ts`, servidor de diagnóstico HTTP
 (`MarketDataDiagnosticsServer.ts`: `GET /diagnostics/market-data`).
 
@@ -291,8 +296,8 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `data/runtime/stop-mutations-…jsonl`, `close-mutations-…jsonl` | Journals de stops y cierres. |
 | `data/runtime/micro-net-loss/micro-net-loss-binance-key-<sha256>-<testnet\|production>.sqlite` | Ledger de pérdidas netas, halt y bloqueos de símbolo tras fallo de stop (WAL). Directorio con permisos 0700. La clave API solo aparece como hash. |
 | `data/runtime/strategy-loss/micro_burst.json` | Racha de pérdidas por estrategia (contador auxiliar). |
-| `data/strategy-telemetry/events-v2.jsonl` | Telemetría de estrategia. |
-| `data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl`, `…/market-snapshots/snapshots-v2.jsonl` | Black box: cada decisión y la instantánea de mercado que la produjo. |
+| `data/strategy-telemetry/events-v2.jsonl` | Telemetría de estrategia (mismo presupuesto de disco que la black box). |
+| `data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl` (+ `.timing.jsonl`), `…/market-snapshots/snapshots-v2.jsonl` | Black box: las decisiones que elige `observability.decision_blackbox` y, para las de replay completo, la instantánea de mercado. Rotación a 256 MB con gzip; retención y presupuesto de disco de la misma sección. |
 | `logs/history-YYYY-MM-DD.log` | Log JSON (si `logging.to_file`), retención `logging.retain_days`. |
 | `logs/aegis/turbo_signals_*.jsonl`, `turbo_trades_*.jsonl`, `turbo_trade_events_*.jsonl` | Historial de operaciones (aperturas, cierres, eventos). Se relee al arrancar para cooldown y pérdida diaria. |
 | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/trades/`, `…/trade-events/` | Señales y operaciones simuladas de shadow. |
@@ -306,6 +311,49 @@ eliminada. Se mantienen a propósito: renombrarlos haría que un bot actualizado
 encontrara el estado de posiciones abiertas ni el historial con el que calcula cooldown y
 pérdida diaria. Igualmente se aceptan al leer los ids retirados `AEGIS_TURBO` y
 `MOMENTUM_RIDE` y el propietario `AEGIS` (se tratan como posiciones externas protegidas).
+
+## Black box de decisiones
+
+Es observacional: nunca cambia una decisión ni da autoridad de ejecución. En cada
+evaluación de micro-burst, `StrategyRouter` captura la entrada exacta, evalúa y pasa la
+decisión al hook de observación (`MicroBurstBlackBoxObservation.ts`). Allí
+`DecisionBlackBoxPolicy` decide **antes** de construir nada pesado: una decisión que no se
+guarda no se copia, no se enriquece, no se hashea ni se serializa.
+
+**Clases** (`classifyDecision`, a partir del sobre de la decisión):
+
+| Clase | Criterio |
+| ----- | -------- |
+| `ENTRY_INTENT` | `decision === 'ENTRY_INTENT'`. |
+| `REJECTED_AT_EXECUTION` | Intención rechazada entre la estrategia y la ejecución: `postAuditAdmissionRejected`, `evaluatedDecision: 'ENTRY_INTENT'` o `REQUIRED_DECISION_AUDIT_FAILED`. |
+| `EVALUATION_ERROR` | `diagnostics.evaluationError` presente. |
+| `FINAL_VALIDATION` | Algún lado pasó todos los filtros de mercado y falló solo en la economía final (`stagesVisited` incluye `NET_ROOM_AND_REWARD_RISK`). |
+| `LATE_STAGE_REJECT` | Algún lado pasó nivel, proximidad, dirección/trigger y defensa (`stagesVisited` incluye `BTC_CONFLICT`) y falló después. |
+| `EARLY_FILTER` | El resto: contexto inválido, sin nivel, lejos del nivel, sin trigger… (casi todas). |
+
+"Accionable" significa cualquier clase salvo `EARLY_FILTER`.
+
+**Niveles de evidencia.** `FULL_REPLAY` guarda la entrada exacta (velas, libro, flujo;
+reproducible con `replayMicroBurstExact`) y la instantánea de mercado deduplicada.
+`COMPACT` guarda la decisión, los motivos, el resultado por lado y los tiempos, sin replay,
+sin lista de candidatos y sin instantánea (`marketSnapshotStored: false`,
+`marketSnapshotContentHash: NOT_PERSISTED`, `strategyInputReplayOmitted`). Cada registro
+lleva `diagnostics.blackBoxClass`.
+
+**Modos.** `actionable` (por defecto) guarda las accionables; `full_replay_for` elige
+cuáles llevan `FULL_REPLAY`. `sampled` añade una fracción de `EARLY_FILTER` compactas.
+`full` guarda todo con `FULL_REPLAY` (el comportamiento anterior). `off` no guarda nada y
+además omite la copia congelada de la entrada. En todos los modos,
+`decision_blackbox_summary` resume cada `summary_interval_ms` lo evaluado por símbolo (por
+clase y por motivo).
+
+**Disco.** `RotatingJsonlWriter` rota cada fichero a 256 MB y comprime el rotado.
+`JsonlRetentionSweeper` (al arrancar y cada `retention_check_interval_ms`) borra los
+rotados de decisiones, tiempos, instantáneas y telemetría con más de `retention_days` días
+y, después, los más antiguos mientras el total supere `max_total_mb`. Nunca borra el
+fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
+`blackbox_retention_deleted` con cada fichero y avisa con
+`blackbox_retention_budget_exceeded` si no puede bajar del presupuesto.
 
 ## Manejo de fallos
 

@@ -81,6 +81,33 @@ docker stop -t 30 micro-burst-bot
 
 Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
 
+### Uso de disco de la black box
+
+Con `observability.decision_blackbox.mode: actionable` (por defecto) solo se guardan las
+decisiones accionables (intenciones, rechazos tardíos, casi-aciertos). Los `EARLY_FILTER`,
+que son la inmensa mayoría de las ~140 decisiones/min con 11 símbolos, solo se cuentan en
+la línea `decision_blackbox_summary` cada 5 min. Con la tasa histórica de micro
+(prácticamente cero intenciones) lo esperable es del orden de decenas de MB al día; el
+techo lo fija `max_total_mb` (5 GB) y la antigüedad, `retention_days` (14 días). Para
+vigilarlo: `du -sh data/strategy-blackbox data/strategy-telemetry` y las líneas
+`blackbox_retention_deleted` / `blackbox_retention_budget_exceeded` del log.
+
+**Pasar a `full` para investigación.** Pon `mode: full` en el YAML y reinicia (no hay
+recarga en caliente). Cada decisión se guarda con replay completo e instantánea: con 11
+símbolos son **~11 GB/día comprimidos** (~48 MB cada 6 min), además de más CPU
+(serialización y gzip). Sube `max_total_mb` en consecuencia o la retención borrará los
+rotados más antiguos en pocas horas, y vuelve a `actionable` al terminar. Una alternativa
+barata es `mode: sampled` con `hold_sample_rate: 0.01` (1 % de los `EARLY_FILTER`,
+compactos).
+
+### Shadow sin claves
+
+Sin claves API para el entorno, shadow/off arranca con el exchange solo público: verás una
+única línea `account_reads_disabled_no_credentials` y ya no aparecen
+`position_external_position_ownership_read_failed`, `startup_wallet_balance_unavailable` ni
+`entry_account_snapshot_unavailable`. El balance que se muestra es el de papel
+(`execution.shadow_paper_equity_usdt`).
+
 ## Validación en testnet
 
 La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: config

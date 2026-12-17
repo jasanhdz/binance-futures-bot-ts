@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — observabilidad de shadow
+
+- **Black box acotada** (`observability.decision_blackbox`): `mode`
+  `off | actionable | sampled | full` (por defecto `actionable` en todos los YAML). Las
+  decisiones se clasifican (`ENTRY_INTENT`, `REJECTED_AT_EXECUTION`, `FINAL_VALIDATION`,
+  `LATE_STAGE_REJECT`, `EVALUATION_ERROR`, `EARLY_FILTER`); los `EARLY_FILTER` ya no se
+  guardan salvo en `sampled`/`full`, y solo las clases de `full_replay_for` llevan replay
+  completo e instantánea de mercado. La política decide antes de copiar o serializar nada.
+  Antes, shadow en mainnet escribía ~11 GB/día comprimidos.
+- Línea `decision_blackbox_summary` con contadores por símbolo cada `summary_interval_ms`.
+- Retención de disco de la black box, las instantáneas y la telemetría: `retention_days`,
+  `max_total_mb`, con barrido al arrancar y cada `retention_check_interval_ms`; nunca borra
+  el fichero activo y registra lo borrado (`blackbox_retention_deleted`).
+- **Shadow sin claves**: con `shadow`/`off` y sin credenciales del entorno, el exchange es
+  solo público (`PublicOnlyExchange`): sin lecturas firmadas al arrancar ni en los escaneos
+  de adopción, sin user-data stream y sin pre-warm; una sola línea
+  `account_reads_disabled_no_credentials`. Nueva clave
+  `execution.shadow_paper_equity_usdt` (1000), equity de la cuenta de papel. El user-data
+  stream solo se abre en `live`.
+- `MicroBurstTradeHistoryStore.prune()` ya no reconstruye el índice de identidades en cada
+  aggTrade (menos CPU y menos basura en el tracker de outcomes).
+
 ## Unreleased — investigación: backtester de velas y tendencia v1
 
 - **`npm run research:backtest`**: backtester genérico de velas multi-símbolo
