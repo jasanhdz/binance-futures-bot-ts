@@ -143,7 +143,10 @@ describe('BinanceExchange over the in-house REST client', () => {
   });
 
   describe('market entry RESULT without avgPrice (testnet 2026-12, F6)', () => {
-    /** Keys the testnet RESULT carried (15:23:27): no avgPrice, no cumQuote. */
+    /**
+     * Keys the testnet RESULT carried (15:23:27; same set on the 2026-12-17 re-run, which
+     * also showed priceMatch/selfTradePreventionMode/goodTillDate): no avgPrice, no cumQuote.
+     */
     const TESTNET_RESULT = {
       orderId: 4_051_210_993,
       symbol: 'ETHUSDT',
@@ -163,6 +166,9 @@ describe('BinanceExchange over the in-house REST client', () => {
       workingType: 'CONTRACT_PRICE',
       priceProtect: false,
       origType: 'MARKET',
+      priceMatch: 'NONE',
+      selfTradePreventionMode: 'EXPIRE_MAKER',
+      goodTillDate: 0,
       updateTime: 1_797_520_000_000,
     };
     const routes = (extra: Record<string, unknown>) => ({
