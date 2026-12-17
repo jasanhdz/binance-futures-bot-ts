@@ -38,7 +38,8 @@
     "research:backtest:trend-study": "ts-node -P research/tsconfig.json research/backtest/TrendStudyCli.ts",
     "research:backtest:funding-study": "ts-node -P research/tsconfig.json research/backtest/FundingStudyCli.ts",
     "research:backtest:xsmom-study": "ts-node -P research/tsconfig.json research/backtest/XsMomentumStudyCli.ts",
-    "research:monitor:candidates": "ts-node -P research/tsconfig.json research/monitor/CandidateMonitorCli.ts"
+    "research:monitor:candidates": "ts-node -P research/tsconfig.json research/monitor/CandidateMonitorCli.ts",
+    "research:backtest:trend-spot-history": "ts-node -P research/tsconfig.json research/backtest/TrendSpotHistoryCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",

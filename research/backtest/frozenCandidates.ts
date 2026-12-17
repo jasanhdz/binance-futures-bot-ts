@@ -7,9 +7,9 @@
  * here, are imported by the study CLIs themselves, and are pinned by a hash in
  * `frozenCandidates.test.ts`: changing anything below makes that test fail on purpose.
  */
-import { DAY_MS } from './bars';
 import type { CostConfig, SizingConfig } from './engine';
 import type { TrendRule } from './strategies';
+import { ENS_1D_LS as TREND_ENS_1D_LS, TREND_V1_RULES, trendV1Sizing } from './trendCandidate';
 
 /** Universe U12 of both studies (chosen in 2026; survivorship bias documented). */
 export const U12: readonly string[] = Object.freeze([
@@ -33,29 +33,12 @@ export const DATA_FROM = '2020-01-01';
 export const IS_PERIOD: readonly [string, string] = Object.freeze(['2020-01-01', '2023-12-31']);
 export const OOS_FROM = '2024-01-01';
 
-/** Trend rules of the trend study, with lengths in days converted to bars (`bpd` bars/day). */
-export const TREND_RULES: readonly { id: string; build: (bpd: number) => TrendRule }[] = [
-  { id: 'tsmom20', build: (b) => ({ kind: 'tsmom', lookback: 20 * b }) },
-  { id: 'tsmom60', build: (b) => ({ kind: 'tsmom', lookback: 60 * b }) },
-  { id: 'tsmom120', build: (b) => ({ kind: 'tsmom', lookback: 120 * b }) },
-  { id: 'don20-10', build: (b) => ({ kind: 'donchian', entry: 20 * b, exit: 10 * b }) },
-  { id: 'don55-20', build: (b) => ({ kind: 'donchian', entry: 55 * b, exit: 20 * b }) },
-  { id: 'ema20-100', build: (b) => ({ kind: 'ema', fast: 20 * b, slow: 100 * b }) },
-];
-
-/** Vol-target sizing of the trend study for a bar interval. */
-export function trendSizing(intervalMs: number): Partial<SizingConfig> {
-  const bpd = DAY_MS / intervalMs;
-  return {
-    mode: 'volTarget',
-    targetVol: 0.2,
-    volLookbackBars: 60 * bpd,
-    covarianceEveryBars: bpd,
-    portfolioScaling: true,
-    maxGrossLeverage: 2,
-    rebalanceBand: 0.25,
-  };
-}
+/**
+ * Trend rules and sizing of the trend study. Single source of truth: `trendCandidate.ts`
+ * (re-exported here under the names the monitor and the funding study use).
+ */
+export const TREND_RULES = TREND_V1_RULES;
+export const trendSizing: (intervalMs: number) => Partial<SizingConfig> = trendV1Sizing;
 
 /** Fixed-weight sizing of the funding study (`xs` and benchmarks). */
 export const FIXED_SIZING: Partial<SizingConfig> = Object.freeze({
@@ -85,16 +68,21 @@ export interface FrozenTrendCandidate {
   readonly costs: CostConfig;
 }
 
+/**
+ * Same rules, sizing and costs objects as `ENS_1D_LS` in `trendCandidate.ts` (the trend
+ * study, the spot-history study and the monitor all run that definition), plus the study
+ * link and universes the monitor needs.
+ */
 export const ENS_1D_LS: FrozenTrendCandidate = Object.freeze({
   id: 'ens-1d-LS',
   study: 'docs/research/reports/2026-12-trend-following-v1.md',
-  intervalMs: DAY_MS,
-  longOnly: false,
+  intervalMs: TREND_ENS_1D_LS.intervalMs,
+  longOnly: TREND_ENS_1D_LS.longOnly,
   universe: U12,
   subsetUniverse: U2,
-  rules: Object.freeze(TREND_RULES.map((rule) => rule.build(1))),
-  sizing: Object.freeze(trendSizing(DAY_MS)),
-  costs: PERP_BASE_COSTS,
+  rules: TREND_ENS_1D_LS.rules,
+  sizing: TREND_ENS_1D_LS.sizing,
+  costs: TREND_ENS_1D_LS.costs,
 });
 
 /** Frozen cross-sectional funding carry candidate (funding carry study v1, HA). */

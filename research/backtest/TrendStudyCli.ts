@@ -43,7 +43,8 @@ import {
   writeOutput,
 } from './report';
 import { type TrendRule, buyAndHold, trendStrategy } from './strategies';
-import { TREND_RULES, U12, U2, trendSizing } from './frozenCandidates';
+import { U12, U2 } from './frozenCandidates';
+import { TREND_V1_RULES, trendV1Sizing } from './trendCandidate';
 import { walkForwardSelect, walkForwardSplits } from './walkforward';
 
 const HELP = `
@@ -80,7 +81,8 @@ const BOOTSTRAP = { iterations: 2000, seed: 1 };
 type IntervalId = '1d' | '4h';
 const INTERVALS: Record<IntervalId, number> = { '1d': DAY_MS, '4h': 4 * HOUR_MS };
 
-const RULES = TREND_RULES;
+/** Rules with lengths in days; converted to bars of the cell's interval. */
+const RULES = TREND_V1_RULES;
 
 interface Cell {
   readonly id: string;
@@ -115,7 +117,9 @@ function studyCells(only1d: boolean): Cell[] {
   return cells;
 }
 
-const sizingFor = trendSizing;
+function sizingFor(intervalMs: number): Partial<SizingConfig> {
+  return trendV1Sizing(intervalMs);
+}
 
 const COST_SCENARIOS: readonly { id: string; costs: Partial<CostConfig> }[] = [
   { id: 'base', costs: {} },

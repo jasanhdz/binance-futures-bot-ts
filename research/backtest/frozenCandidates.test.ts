@@ -10,6 +10,7 @@ import {
   canonicalJson,
 } from './frozenCandidates';
 import { DEFAULT_COSTS } from './engine';
+import { ENS_1D_LS as TREND_ENS_1D_LS } from './trendCandidate';
 
 const sha256 = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
@@ -40,6 +41,13 @@ describe('frozen candidates', () => {
     expect(PERP_BASE_COSTS).toEqual(DEFAULT_COSTS);
     expect(IS_PERIOD).toEqual(['2020-01-01', '2023-12-31']);
     expect(OOS_FROM).toBe('2024-01-01');
+  });
+
+  it('shares the trend definition with trendCandidate.ts (single source of truth)', () => {
+    expect(ENS_1D_LS.id).toBe(TREND_ENS_1D_LS.id);
+    expect(ENS_1D_LS.rules).toBe(TREND_ENS_1D_LS.rules);
+    expect(ENS_1D_LS.sizing).toBe(TREND_ENS_1D_LS.sizing);
+    expect(ENS_1D_LS.costs).toBe(TREND_ENS_1D_LS.costs);
   });
 
   it('serializes canonically regardless of key order', () => {
