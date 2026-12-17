@@ -1,40 +1,96 @@
 import { request } from 'node:http';
-import { describe, expect, it } from 'vitest';
-import { MarketDataDiagnosticsServer } from './MarketDataDiagnosticsServer';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  MarketDataDiagnosticsServer,
+  type MarketDataDiagnosticsServerOptions,
+} from './MarketDataDiagnosticsServer';
+
+const logger = { info: () => {}, warn: () => {}, error: () => {} };
+const servers: MarketDataDiagnosticsServer[] = [];
+
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.stop();
+});
+
+async function serve(
+  options: Partial<MarketDataDiagnosticsServerOptions> = {},
+): Promise<(path: string, method?: string) => Promise<{ status: number; body: any }>> {
+  const server = new MarketDataDiagnosticsServer({
+    port: 0,
+    getDiagnostics: () => ({ version: 'MARKET_DATA_DIAGNOSTICS_V1', symbols: [] }),
+    logger,
+    ...options,
+  });
+  servers.push(server);
+  server.start();
+  while (server.getPort() === undefined) await new Promise((resolve) => setTimeout(resolve, 1));
+  const port = server.getPort();
+  return (path, method = 'GET') =>
+    new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path, method }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(body) }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+}
 
 describe('MarketDataDiagnosticsServer', () => {
   it('serves only the local read-only diagnostic route', async () => {
     let reads = 0;
-    const server = new MarketDataDiagnosticsServer({
-      port: 0,
+    const get = await serve({
       getDiagnostics: () => {
         reads++;
         return { version: 'MARKET_DATA_DIAGNOSTICS_V1', symbols: [] };
       },
-      logger: { info: () => {}, error: () => {} },
     });
-    server.start();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const port = server.getPort();
-    expect(port).toBeTypeOf('number');
 
-    const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = request(
-        { host: '127.0.0.1', port, path: '/diagnostics/market-data', method: 'GET' },
-        (res) => {
-          let body = '';
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => (body += chunk));
-          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-        },
-      );
-      req.on('error', reject);
-      req.end();
-    });
-    await server.stop();
+    const response = await get('/diagnostics/market-data');
 
     expect(response.status).toBe(200);
-    expect(JSON.parse(response.body).version).toBe('MARKET_DATA_DIAGNOSTICS_V1');
+    expect(response.body.version).toBe('MARKET_DATA_DIAGNOSTICS_V1');
     expect(reads).toBe(1);
+    expect((await get('/diagnostics/market-data', 'POST')).status).toBe(404);
+    // Health routes exist only when handlers are configured.
+    expect((await get('/health')).status).toBe(404);
+    expect((await get('/ready')).status).toBe(404);
+  });
+
+  it('serves liveness and readiness with their HTTP status codes', async () => {
+    let ready = false;
+    let failed = false;
+    const get = await serve({
+      getLiveness: () => ({
+        httpStatus: failed ? 503 : 200,
+        body: { status: failed ? 'failed' : 'ok' },
+      }),
+      getReadiness: async () => ({
+        httpStatus: ready ? 200 : 503,
+        body: { ready, checks: [{ name: 'runtime', ok: ready }] },
+      }),
+    });
+
+    expect(await get('/health')).toEqual({ status: 200, body: { status: 'ok' } });
+    expect(await get('/ready?verbose=1')).toEqual({
+      status: 503,
+      body: { ready: false, checks: [{ name: 'runtime', ok: false }] },
+    });
+    ready = true;
+    expect((await get('/ready')).status).toBe(200);
+    failed = true;
+    expect(await get('/health')).toEqual({ status: 503, body: { status: 'failed' } });
+  });
+
+  it('answers 503 when the readiness evaluation itself fails', async () => {
+    const get = await serve({
+      getReadiness: async () => Promise.reject(new Error('probe broke')),
+    });
+    expect(await get('/ready')).toEqual({
+      status: 503,
+      body: { ready: false, error: 'READINESS_UNAVAILABLE' },
+    });
   });
 });

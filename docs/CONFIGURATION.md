@@ -330,9 +330,36 @@ de mercado y la telemetría (`data/strategy-telemetry/`). Detalle en
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `diagnostics.enabled` | booleano | `true` | Servidor HTTP `GET /diagnostics/market-data`. | |
+| `diagnostics.enabled` | booleano | `true` | Servidor HTTP: `GET /diagnostics/market-data`, `GET /health` (liveness) y `GET /ready` (readiness). | |
 | `diagnostics.host` | string | `127.0.0.1` | Interfaz de escucha. | |
 | `diagnostics.port` | entero 1–65535 | `8010` | Puerto. | |
+
+### `alerts`
+
+Condiciones de salud compartidas por `GET /ready` y el `AlertMonitor`, que las evalúa
+periódicamente, las registra (`health_alert_raised`, `warn`) y manda avisos deduplicados a
+Telegram. Detalle operativo en [RUNBOOK.md](RUNBOOK.md#salud-readiness-y-alertas).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `alerts.enabled` | booleano | `true` | Evaluación periódica y avisos. `/health` y `/ready` funcionan igual con `false`. | |
+| `alerts.telegram` | booleano | `true` | Enviar los avisos a Telegram (además hace falta `telegram.enabled` y credenciales). Siempre se registran en el log. | |
+| `alerts.check_interval_ms` | entero ≥ 5000 | `60000` | Periodo de evaluación. | |
+| `alerts.repeat_after_ms` | entero ≥ 60000 | `3600000` | Un aviso todavía activo se reenvía tras este tiempo (deduplicación). | |
+| `alerts.notify_recovery` | booleano | `true` | Mensaje "RESOLVED" cuando una condición desaparece. | |
+| `alerts.market_data_stale_ms` | entero ≥ 10000 | `300000` | Aviso: un símbolo suscrito sin datos de mercado (book, trades o mensajes del stream) durante este tiempo. | |
+| `alerts.ready_market_data_max_age_ms` | entero ≥ 1000 | `30000` | `/ready`: edad máxima de los datos de mercado de cada símbolo suscrito. | |
+| `alerts.ws_disconnected_ms` | entero ≥ 10000 | `300000` | Aviso: un WebSocket de mercado no abierto durante este tiempo. (`/ready` exige todos abiertos ya.) | |
+| `alerts.loop_stalled_ms` | entero ≥ 5000 | `60000` | Aviso y `/ready`: bucle de supervisión sin tick durante este tiempo. | |
+| `alerts.clock_max_offset_ms` | entero > 0 | `1000` | Aviso y `/ready`: desfase absoluto entre el reloj local y Binance. | |
+| `alerts.clock_sync_max_age_ms` | entero ≥ 60000 | `600000` | Aviso y `/ready`: antigüedad máxima de la última sincronización correcta con `/fapi/v1/time` (también es la gracia de la primera). | |
+| `alerts.disk_min_free_mb` | entero > 0 | `1024` | Aviso y `/ready`: espacio libre mínimo del sistema de ficheros de `data_dir/runtime` y de `logging.dir`. | |
+| `alerts.disk_max_used_pct` | número 0–1 | `0.9` | Aviso: fracción usada de ese sistema de ficheros. | |
+| `alerts.data_dir_max_mb` | entero > 0 | `20000` | Aviso: tamaño total de `runtime.data_dir`. | |
+| `alerts.logs_dir_max_mb` | entero > 0 | `10000` | Aviso: tamaño total de `logging.dir`. | |
+| `alerts.dir_size_check_interval_ms` | entero ≥ 60000 | `600000` | Los tamaños de directorio se recorren como mucho con esta frecuencia. | |
+| `alerts.restart_max_boots` | entero > 0 | `5` | Aviso de bucle de reinicios: más arranques que este número ... | |
+| `alerts.restart_window_ms` | entero ≥ 60000 | `1800000` | ... dentro de esta ventana (contador persistido en `data_dir/boot-history.json`). | |
 
 ### `testnet_faults`
 

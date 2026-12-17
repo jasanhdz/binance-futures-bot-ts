@@ -50,7 +50,7 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/exchange/` | Exchange ports (`Exchange.ts`) and the Binance adapter, clock, request queue, user-data stream. |
 | `src/persistence/` | State store, net-loss ledger (SQLite), trade history. |
 | `src/notifications/` | Telegram. |
-| `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
+| `src/observability/` | Logger, decision black box, telemetry, diagnostics server (`/health`, `/ready`), health alerts. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
 | `src/ops/` | Operator CLIs for the testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`). |
 | `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |

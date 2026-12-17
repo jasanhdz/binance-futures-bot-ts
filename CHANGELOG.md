@@ -2,6 +2,18 @@
 
 ## Unreleased — salud, alertas y logging
 
+- **`GET /health` y `GET /ready`** en el servidor de diagnóstico (`diagnostics.*`).
+  `/health` es liveness (`200`; `503` solo si el arranque falló). `/ready` devuelve `200` o
+  `503` con la lista de checks: runtime arrancado, bucle de supervisión con ticks recientes,
+  datos de mercado frescos por símbolo suscrito, WebSockets abiertos, reloj sincronizado con
+  Binance, journals y logs escribibles con espacio libre suficiente.
+- **`AlertMonitor`** y nueva sección **`alerts`** (todos los YAML): evalúa periódicamente las
+  mismas condiciones y avisa por log y Telegram, deduplicado (reenvío cada
+  `repeat_after_ms`, mensaje de resolución): datos de mercado parados, WebSocket caído,
+  bucle de supervisión parado, desfase o sincronización del reloj, disco lleno o poco
+  espacio libre, `data_dir`/`logging.dir` demasiado grandes, almacenamiento no escribible y
+  bucle de reinicios. El contador de arranques se guarda en `data_dir/boot-history.json`
+  (fichero nuevo, últimas 24 h).
 - **Node 24 LTS**: `.nvmrc`, `engines` (`>=24`), imágenes del `Dockerfile` (`node:24-slim`)
   y CI (lee `.nvmrc`). `@types/node` ya era 24.
 - Override de `minimatch` (`^11.0.13`) para `nodemon`: corrige los avisos

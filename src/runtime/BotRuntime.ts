@@ -262,6 +262,11 @@ export class BotRuntime {
     };
   }
 
+  /** Lifecycle progress (cheap; `GET /health` liveness). */
+  getRuntimeProgress(): TradingRuntimeProgress {
+    return this.progress;
+  }
+
   getMicroBurstReadiness(): MicroBurstRuntimeReadiness | null {
     return this.deps.strategyRuntime.getMicroBurstReadiness();
   }

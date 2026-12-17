@@ -375,6 +375,52 @@ export const DiagnosticsSchema = z
   })
   .strict();
 
+// ─── alerts ─────────────────────────────────────────────────────────────────
+/**
+ * Health conditions shared by `GET /ready` (diagnostics server) and the periodic
+ * AlertMonitor (src/observability/AlertMonitor.ts), which logs them and sends
+ * deduplicated Telegram alerts.
+ */
+export const AlertsSchema = z
+  .object({
+    /** Periodic evaluation + alerts. `/health` and `/ready` work either way. */
+    enabled: z.boolean().default(true),
+    /** Send alerts to Telegram (also needs telegram.enabled and credentials). Always logged. */
+    telegram: z.boolean().default(true),
+    /** How often the conditions are evaluated. */
+    check_interval_ms: z.number().int().min(5_000).default(60_000),
+    /** An alert still active is re-sent after this long (deduplication window). */
+    repeat_after_ms: z.number().int().min(60_000).default(3_600_000),
+    /** Send a "resolved" message when an alert clears. */
+    notify_recovery: z.boolean().default(true),
+    /** Alert: no market data for a subscribed symbol for this long. */
+    market_data_stale_ms: z.number().int().min(10_000).default(300_000),
+    /** `/ready`: market data of every subscribed symbol must be younger than this. */
+    ready_market_data_max_age_ms: z.number().int().min(1_000).default(30_000),
+    /** Alert: a market-data WebSocket not open for this long. */
+    ws_disconnected_ms: z.number().int().min(10_000).default(300_000),
+    /** Alert and `/ready`: supervision loop without a tick for this long. */
+    loop_stalled_ms: z.number().int().min(5_000).default(60_000),
+    /** Alert and `/ready`: absolute local-vs-Binance clock offset above this. */
+    clock_max_offset_ms: positiveInt().default(1_000),
+    /** Alert and `/ready`: last successful server-time sync older than this. */
+    clock_sync_max_age_ms: z.number().int().min(60_000).default(600_000),
+    /** Alert and `/ready`: free space of the data_dir / logging.dir filesystem below this (MB). */
+    disk_min_free_mb: positiveInt().default(1_024),
+    /** Alert: filesystem of data_dir / logging.dir fuller than this fraction. */
+    disk_max_used_pct: pct('alerts.disk_max_used_pct').default(0.9),
+    /** Alert: total size of runtime.data_dir above this (MB). */
+    data_dir_max_mb: positiveInt().default(20_000),
+    /** Alert: total size of logging.dir above this (MB). */
+    logs_dir_max_mb: positiveInt().default(10_000),
+    /** Directory sizes are walked at most this often (the walk is not free). */
+    dir_size_check_interval_ms: z.number().int().min(60_000).default(600_000),
+    /** Alert: more than this many boots within `restart_window_ms` (boot counter in data_dir). */
+    restart_max_boots: positiveInt().default(5),
+    restart_window_ms: z.number().int().min(60_000).default(1_800_000),
+  })
+  .strict();
+
 // ─── testnet_faults ─────────────────────────────────────────────────────────
 /**
  * Fault injection for validating the live execution path on Binance TESTNET only
@@ -420,6 +466,7 @@ export const BotConfigSchema = z
     telegram: TelegramSchema.prefault({}),
     observability: ObservabilitySchema.prefault({}),
     diagnostics: DiagnosticsSchema.prefault({}),
+    alerts: AlertsSchema.prefault({}),
     testnet_faults: TestnetFaultsSchema.prefault({}),
   })
   .strict()

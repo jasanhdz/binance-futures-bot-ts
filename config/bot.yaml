@@ -136,3 +136,25 @@ diagnostics:
   enabled: true
   host: 127.0.0.1
   port: 8010
+
+# Health alerts (also the thresholds of GET /ready on the diagnostics server).
+# Logged always; sent to Telegram when alerts.telegram and telegram.enabled.
+alerts:
+  enabled: true
+  telegram: true
+  check_interval_ms: 60000 # evaluation period
+  repeat_after_ms: 3600000 # re-send a still-active alert after 1 h
+  notify_recovery: true # "resolved" message when it clears
+  market_data_stale_ms: 300000 # no market data for a subscribed symbol for 5 min
+  ready_market_data_max_age_ms: 30000 # /ready: market data younger than 30 s
+  ws_disconnected_ms: 300000 # market-data WebSocket not open for 5 min
+  loop_stalled_ms: 60000 # supervision loop without a tick
+  clock_max_offset_ms: 1000 # |local - Binance| clock offset
+  clock_sync_max_age_ms: 600000 # last successful server-time sync
+  disk_min_free_mb: 1024 # free space on the data/logs filesystem
+  disk_max_used_pct: 0.9 # filesystem usage fraction
+  data_dir_max_mb: 20000 # size of runtime.data_dir
+  logs_dir_max_mb: 10000 # size of logging.dir
+  dir_size_check_interval_ms: 600000 # directory sizes are walked at most this often
+  restart_max_boots: 5 # more boots than this ...
+  restart_window_ms: 1800000 # ... within 30 min = restart loop
