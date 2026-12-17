@@ -62,51 +62,106 @@ const yieldToIo = () => new Promise<void>((resolve) => realSetImmediate(resolve)
 const pauseForIo = () => new Promise<void>((resolve) => realSetTimeout(resolve, 1));
 
 /**
- * Resolves `work` while advancing the fake clock `stepMs` at a time (yielding to real
- * I/O between steps). Fails if it does not settle within `maxMs` of simulated time.
+ * Real asynchronous work still in flight: libuv file-system requests (fs callbacks,
+ * fs.promises, FileHandle closes).
+ */
+const IO_RESOURCE = /^(FSReq|CloseReq|FileHandle.*Req)/;
+function pendingIo(): number {
+  return process.getActiveResourcesInfo().filter((name) => IO_RESOURCE.test(name)).length;
+}
+
+/** Wall-clock cap on waiting for real I/O, so a stuck request fails loudly instead of hanging. */
+const IO_QUIESCENCE_LIMIT_MS = 20_000;
+
+/**
+ * Waits (in real time) until no real I/O is in flight. Simulated time must only move
+ * while the system is blocked on timers: if it also moved while a state file or journal
+ * write was pending, how much simulated time an operation "takes" would depend on host
+ * disk/CPU speed, and timing-sensitive paths (unprotected-position deadline, exit
+ * observations that must advance, cooldowns) would diverge under load.
+ */
+async function waitForIoQuiescence(): Promise<void> {
+  const startedAt = process.hrtime.bigint();
+  for (;;) {
+    for (let i = 0; i < 10; i += 1) await yieldToIo();
+    if (pendingIo() === 0) return;
+    if (Number(process.hrtime.bigint() - startedAt) / 1e6 > IO_QUIESCENCE_LIMIT_MS)
+      throw new Error(
+        `SIM_IO_NOT_QUIESCENT after ${IO_QUIESCENCE_LIMIT_MS} ms real time: ${process.getActiveResourcesInfo().join(',')}`,
+      );
+    await pauseForIo();
+  }
+}
+
+/**
+ * Exactly one helper drives the fake clock at a time. `settle(bot.reconcile())` would
+ * otherwise run two drivers at once (the outer settle's 25 ms steps interleaved with the
+ * inner elapse/settle), and how far time moved would depend on real scheduling.
+ */
+let clockDriven = false;
+
+/**
+ * Resolves `work` while advancing the fake clock `stepMs` at a time. Time only moves once
+ * pending real I/O has completed, so the simulated duration of an operation is independent
+ * of host load. Fails if it does not settle within `maxMs` of simulated time. When `work`
+ * already drives the clock itself (e.g. `bot.reconcile()`), settle just awaits it.
  */
 export async function settle<T>(
   work: Promise<T> | (() => Promise<T>),
   options: { stepMs?: number; maxMs?: number } = {},
 ): Promise<T> {
   const promise = typeof work === 'function' ? work() : work;
-  let done = false;
-  let value: T | undefined;
-  let failure: unknown;
-  let failed = false;
-  promise.then(
-    (result) => {
-      done = true;
-      value = result;
-    },
-    (error: unknown) => {
-      done = true;
-      failed = true;
-      failure = error;
-    },
-  );
-  const step = options.stepMs ?? 25;
-  const maxMs = options.maxMs ?? 60_000;
-  let elapsed = 0;
-  while (!done) {
-    for (let i = 0; i < 10 && !done; i += 1) await yieldToIo();
-    if (!done) await pauseForIo();
-    if (done) break;
-    if (elapsed >= maxMs) throw new Error(`SIM_SETTLE_TIMEOUT after ${maxMs} ms simulated`);
-    await vi.advanceTimersByTimeAsync(step);
-    elapsed += step;
+  if (clockDriven) return promise;
+  clockDriven = true;
+  try {
+    let done = false;
+    let value: T | undefined;
+    let failure: unknown;
+    let failed = false;
+    promise.then(
+      (result) => {
+        done = true;
+        value = result;
+      },
+      (error: unknown) => {
+        done = true;
+        failed = true;
+        failure = error;
+      },
+    );
+    const step = options.stepMs ?? 25;
+    const maxMs = options.maxMs ?? 60_000;
+    let elapsed = 0;
+    while (!done) {
+      await waitForIoQuiescence();
+      if (done) break;
+      if (elapsed >= maxMs) throw new Error(`SIM_SETTLE_TIMEOUT after ${maxMs} ms simulated`);
+      await vi.advanceTimersByTimeAsync(step);
+      elapsed += step;
+    }
+    if (failed) throw failure;
+    return value as T;
+  } finally {
+    clockDriven = false;
   }
-  if (failed) throw failure;
-  return value as T;
 }
 
 /** Advances simulated time while letting pending I/O complete. */
-export async function elapse(ms: number, stepMs = 250): Promise<void> {
-  for (let done = 0; done < ms; done += stepMs) {
-    await yieldToIo();
-    await vi.advanceTimersByTimeAsync(Math.min(stepMs, ms - done));
-  }
-  await yieldToIo();
+export function elapse(ms: number, stepMs = 250): Promise<void> {
+  if (clockDriven)
+    return Promise.reject(
+      new Error('SIM_CLOCK_ALREADY_DRIVEN: elapse() inside a running settle()'),
+    );
+  clockDriven = true;
+  return (async () => {
+    for (let done = 0; done < ms; done += stepMs) {
+      await waitForIoQuiescence();
+      await vi.advanceTimersByTimeAsync(Math.min(stepMs, ms - done));
+    }
+    await waitForIoQuiescence();
+  })().finally(() => {
+    clockDriven = false;
+  });
 }
 
 export interface SimulatedBotOptions {
@@ -255,12 +310,10 @@ export async function startSimulatedBot(options: SimulatedBotOptions) {
     /** One supervision pass for the symbol (same lock as the supervision loop). */
     supervise: async (symbol = SIM_SYMBOL) => {
       // Waits for any supervision the user-data stream already launched on this symbol.
-      let release = trading.locks.tryAcquire(symbol);
-      while (!release) {
-        await yieldToIo();
-        await vi.advanceTimersByTimeAsync(10);
-        release = trading.locks.tryAcquire(symbol);
-      }
+      // Woken by the holder's release (not by polling), so the simulated time at which
+      // this pass runs does not depend on real scheduling; the enclosing settle() drives
+      // the clock meanwhile.
+      const release = await trading.locks.acquire(symbol);
       try {
         await trading.supervisor.supervise(symbol);
         return true;
