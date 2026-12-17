@@ -155,8 +155,9 @@ trailing para posiciones **no** micro), `PositionOwnership.ts`.
 
 ### `exchange/`
 `Exchange.ts` (puertos: lo que el resto del código puede pedir al exchange),
-`BinanceAdapter.ts` (implementación), `SignedClient.ts`, `ServerClock.ts` (offset con el
-servidor, -1021), `RequestQueue.ts` (carril prioritario para órdenes),
+`BinanceAdapter.ts` (implementación), `binance/` (cliente REST USD-M propio, ver abajo),
+`SignedClient.ts` (`recvWindow` y recuperación de -1021 sobre el cliente),
+`ServerClock.ts` (offset con el servidor, -1021), `RequestQueue.ts` (carril prioritario para órdenes),
 `rate-limit.ts` + `shared-binance-rate-limit.js` (presupuesto de peso compartido entre
 procesos), `MetadataCache.ts`, `format.ts` (cantidades/precios como decimales exactos),
 `UserDataStream.ts`, `AccountState.ts`, `ReadOnlyAuditedExchange.ts` (vista de solo
@@ -165,6 +166,29 @@ públicos, cuenta de papel local y ninguna llamada firmada; lo conecta
 `ApplicationInfrastructure`), `TestnetFaultInjection.ts` (decoradores de `testnet_faults`:
 puerto `Exchange`, fábricas de WebSocket y reloj local; solo los conecta
 `ApplicationInfrastructure` en testnet, ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
+
+**Cliente Binance propio (`exchange/binance/`)**, sin dependencias externas
+([ADR 0007](decisions/0007-own-binance-client.md)):
+
+- `RestClient.ts`: peticiones públicas, con API key (listenKey) y firmadas sobre el
+  `fetch` global. La firma es HMAC-SHA256 de la cadena de parámetros exacta que se envía
+  (`timestamp` al final, tomado de `ServerClock` en cada envío); en POST los parámetros van
+  en el cuerpo `x-www-form-urlencoded`. No encola ni reintenta: la prioridad (carril de
+  órdenes), el presupuesto de peso compartido, el enfriamiento por 418/429, `recvWindow` y
+  el reintento tras -1021 los ponen `BinanceExchange.enqueue`, `SignedClient` y
+  `ServerClock`, como antes.
+- `errors.ts`: `BinanceApiError` con estado HTTP, código Binance, `msg` y `Retry-After`
+  (nunca la query firmada), con la forma que leen los clasificadores existentes
+  (`code`, `response.data.code`, `status`) y una clase (`rate_limited`, `ip_banned`,
+  `timestamp`, `auth`, `server`, `rejected`).
+- `UsdmClient.ts`: los 26 endpoints que usa el adaptador (`USDM_ENDPOINTS`), con los
+  nombres y formas de resultado de la antigua `binance-api-node`, más tipos en `types.ts`.
+  Los endpoints sin método (órdenes algo, comisión, órdenes algo abiertas) van por
+  `RestClient` desde `BinanceAdapter.signedRaw`.
+- Los streams de mercado (profundidad diferencial, aggTrade, kline) los sirve
+  `market-data/CombinedMarketDataHub` (reconexión con backoff y jitter, rotación antes de
+  24 h; el `ping` del servidor lo contesta `ws` automáticamente) y la cuenta,
+  `UserDataStream`; ninguno dependía de la librería.
 
 ### `ops/`
 CLIs de operador del kit de validación en testnet: `TestnetForceEntry*.ts`

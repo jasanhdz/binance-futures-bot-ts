@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — cliente Binance propio
+
+- **Fuera `binance-api-node`** (0.12.9, sin mantenimiento; arrastraba `isomorphic-fetch`,
+  `node-fetch` v2, `json-bigint` y una segunda copia de `ws`). Nuevo cliente REST USD-M en
+  `src/exchange/binance/` sobre el `fetch` global: firma HMAC-SHA256, errores tipados con
+  el código Binance (`BinanceApiError`) y los 26 endpoints que usa el bot, con los mismos
+  nombres y formas de respuesta. Cola con prioridad, limitador de peso compartido,
+  418/429, `recvWindow` y -1021 siguen igual ([ADR 0007](docs/decisions/0007-own-binance-client.md)).
+- Diferencias de comportamiento: un 429 en cualquier endpoint (no solo en las llamadas
+  "raw") activa ya el enfriamiento de rate limit usando `Retry-After`; los parámetros
+  `undefined` se omiten en lugar de enviarse como `"undefined"`; los POST firmados llevan
+  los parámetros en el cuerpo; ids enteros por encima de 2^53 llegan como cadena exacta.
+- `WebSocketManager` ya no recibe el cliente (su único uso era un camino de user data
+  muerto; la cuenta va por `UserDataStream`).
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`
