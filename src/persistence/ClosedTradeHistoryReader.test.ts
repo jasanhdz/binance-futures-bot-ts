@@ -78,7 +78,7 @@ describe('readStrategyClosedTradeOutcomes', () => {
       },
     ];
     await fs.writeFile(
-      path.join(tempDir, 'turbo_trades_2026-07-27.jsonl'),
+      path.join(tempDir, 'trades-2026-07-27.jsonl'),
       `${records.map((record) => JSON.stringify(record)).join('\n')}\nmalformed\n`,
     );
 
@@ -106,7 +106,7 @@ describe('readStrategyClosedTradeOutcomes', () => {
       pnl_usdt: -1,
     };
     await fs.writeFile(
-      path.join(tempDir, 'turbo_trades_2026-07-27.jsonl'),
+      path.join(tempDir, 'trades-2026-07-27.jsonl'),
       [
         { ...ownership, trade_id: 'AEGIS-TURBO-1', strategy: 'AEGIS_TURBO' },
         { ...ownership, trade_id: 'MOMENTUM-RIDE-1', strategy: 'MOMENTUM_RIDE' },
@@ -124,7 +124,7 @@ describe('readStrategyClosedTradeOutcomes', () => {
         .join('\n'),
     );
 
-    const file = path.join(tempDir, 'turbo_trades_2026-07-27.jsonl');
+    const file = path.join(tempDir, 'trades-2026-07-27.jsonl');
     const original = await fs.readFile(file, 'utf8');
     const outcomes = await readStrategyClosedTradeOutcomes(tempDir, MODE);
     // Retired-strategy records are ignored; micro records with legacy or BOT owner count.
@@ -142,7 +142,7 @@ describe('readStrategyClosedTradeOutcomes', () => {
   });
 
   it('reuses unchanged files and rereads only a journal file that changed', async () => {
-    const file = path.join(tempDir, 'turbo_trades_2026-07-27.jsonl');
+    const file = path.join(tempDir, 'trades-2026-07-27.jsonl');
     const record = {
       trade_id: 'MICRO-BURST-1',
       closed_at: '2026-07-27T01:30:00.000Z',
@@ -163,8 +163,8 @@ describe('readStrategyClosedTradeOutcomes', () => {
   });
 
   it('handles rotation, truncation, replacement, and an incomplete tail without stale results', async () => {
-    const first = path.join(tempDir, 'turbo_trades_2026-07-27.jsonl');
-    const second = path.join(tempDir, 'turbo_trades_2026-07-28.jsonl');
+    const first = path.join(tempDir, 'trades-2026-07-27.jsonl');
+    const second = path.join(tempDir, 'trades-2026-07-28.jsonl');
     const record = (tradeId: string) => ({
       trade_id: tradeId,
       closed_at: '2026-07-27T01:30:00.000Z',
@@ -217,7 +217,7 @@ describe('readStrategyClosedTradeOutcomes', () => {
     );
     for (const day of files) {
       await fs.writeFile(
-        path.join(tempDir, `turbo_trades_${day}.jsonl`),
+        path.join(tempDir, `trades-${day}.jsonl`),
         `${records
           .filter((record) => record.closed_at.startsWith(day))
           .map((record) => JSON.stringify(record))

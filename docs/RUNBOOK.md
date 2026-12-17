@@ -71,9 +71,10 @@ docker stop -t 30 micro-burst-bot
 | --- | ----- |
 | Salida de consola | `pm2 logs micro-burst-bot` (`~/.pm2/logs/`) o `docker logs` |
 | Log JSON diario | `logs/history-YYYY-MM-DD.log` (`logging.dir`, retención `logging.retain_days`) |
-| Historial de operaciones | `logs/aegis/turbo_trades_*.jsonl`, `turbo_trade_events_*.jsonl`, `turbo_signals_*.jsonl` |
+| Historial de operaciones | `logs/trade-history/trades-*.jsonl`, `trade-events-*.jsonl`, `signals-*.jsonl`, `account-snapshots-*.jsonl` |
 | Shadow | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/` |
-| Estado por símbolo | `data/state_PROD_AEGIS_STATE_JSON_<SYMBOL>.json` |
+| Estado | `data/state/global.json` (riesgo del día), `data/state/symbols/<SYMBOL>.json` (por símbolo) |
+| Layout persistido | `data/.layout-version`, `data/migrations.log`, `data/legacy-backup/<id>/` (ver "Actualizar") |
 | Journals | `data/runtime/{entry,stop,close}-mutations-*.jsonl` (+ `.lock` mientras corre) |
 | Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
 | Black box | `data/strategy-blackbox/` |
@@ -300,7 +301,43 @@ el -1021 real y el ledger tras un cierre completo).
    posición abierta con código anterior puede no reconocerse como gestionable.
 2. `git pull` (o checkout del tag/commit), `npm ci`, `npm run check`, `npm run build`.
 3. `npm run config:check -- --config <yaml>` (claves renombradas o nuevas fallan aquí).
-4. `pm2 restart micro-burst-bot` y revisa el banner (commit y hash de config).
+4. Revisa la migración de layout (ver abajo) y haz copia de `data/` y `logs/`.
+5. `pm2 restart micro-burst-bot` y revisa el banner (commit y hash de config).
+
+### Migración del layout persistido (nombres de estado e historial)
+
+Desde el layout v2 el estado vive en `data/state/` y el historial en
+`logs/trade-history/` (tabla antiguo → nuevo en
+[ARCHITECTURE.md](ARCHITECTURE.md#migración-de-layout-v1--v2)). **La migración se aplica
+sola al arrancar**, antes de abrir estado, journals o ledger, y queda registrada en
+`data/migrations.log` (y en el log como `state_layout_migration` /
+`state_layout_migrated`). No borra nada: lo retirado va a `data/legacy-backup/<id>/`.
+
+Antes de desplegar:
+
+1. Para el bot y copia `data/` y `logs/` (p. ej. `tar czf ~/backup-$(date +%F).tgz data logs`).
+2. Dry-run (solo lee, no cambia nada):
+
+   ```bash
+   npm run ops:migrate-state -- --data-dir data --logs-dir logs
+   ```
+
+   Sin `--data-dir`/`--logs-dir` usa `runtime.data_dir`/`logging.dir` de `--config`.
+   `node dist/main.js --check --env-file /dev/null` también muestra una línea
+   `State layout: …`.
+3. Revisa el plan: `move` (renombrado), `archive` (a `legacy-backup/`), `keep` (fichero no
+   reconocido, se queda donde está). Con `Conflicts: none` puedes arrancar (o aplicar
+   antes con `--apply`).
+4. **Conflicto** (sale con código 2; el bot no arranca con `LAYOUT_MIGRATION_CONFLICT`):
+   existen el nombre antiguo y el nuevo con contenido distinto. No se ha tocado nada.
+   Decide cuál es el vigente (normalmente el más reciente por `mtime`), mueve el otro
+   fuera de `data/`/`logs/` y repite el dry-run.
+
+Si el arranque se interrumpe a mitad de la migración, el siguiente la completa (mismo
+`<id>`). `LAYOUT_MIGRATION_LOCKED`: otro proceso migra el mismo `data_dir`; si estás
+seguro de que no hay ninguno, borra `data/.layout-migration.lock`.
+`LAYOUT_VERSION_UNSUPPORTED`: el `data/` lo escribió un build más nuevo; vuelve a ese
+build o restaura la copia.
 
 ## Rollback
 
@@ -310,6 +347,9 @@ el -1021 real y el ledger tras un cierre completo).
 - A un commit anterior del refactor: checkout + `npm ci && npm run build` + reinicio,
   también plano.
 - Antes de cualquier rollback: copia `data/` y `logs/`.
+- A un build anterior al layout v2: ese código busca los nombres antiguos y no vería el
+  estado migrado. Restaura la copia de `data/` y `logs/` hecha antes de actualizar (o
+  deshaz a mano los movimientos de `data/migrations.log`) y borra `data/.layout-version`.
 
 ## Troubleshooting
 

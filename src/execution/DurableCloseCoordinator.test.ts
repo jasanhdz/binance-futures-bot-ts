@@ -24,7 +24,7 @@ function fixture() {
   cleanup.push(async () => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'closes.jsonl');
   const scope = { account: 'fixture', environment: 'offline' };
-  const store = new FsStateStore('default', 'fixture', dir).forSymbol('ETHUSDT');
+  const store = FsStateStore.forDataDir(dir).forSymbol('ETHUSDT');
   cleanup.push(() => store.flush!());
   store.set({
     mode: 'LONG_RIDE',

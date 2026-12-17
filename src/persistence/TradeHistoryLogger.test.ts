@@ -36,7 +36,7 @@ describe('TradeHistoryLogger', () => {
     expect(stat.isDirectory()).toBe(true);
   });
 
-  it('defaults to the historical logs/aegis location for persisted-history continuity', async () => {
+  it('defaults to <logs>/trade-history with neutral file names', async () => {
     vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
     const logger = new TradeHistoryLogger();
     await logger.logSignal({
@@ -46,7 +46,7 @@ describe('TradeHistoryLogger', () => {
       mode: 'MICRO_SHADOW',
     });
     await expect(
-      fs.stat(path.join(tempDir, 'logs', 'aegis', 'turbo_signals_2026-05-06.jsonl')),
+      fs.stat(path.join(tempDir, 'logs', 'trade-history', 'signals-2026-05-06.jsonl')),
     ).resolves.toBeTruthy();
   });
 
@@ -58,11 +58,11 @@ describe('TradeHistoryLogger', () => {
       symbol: 'ETHUSDT',
       strategy: 'MICRO_BURST',
       mode: 'MICRO_LIVE',
-      turbo_score: 0.72,
+      price: 0.72,
     });
 
-    const content = await fs.readFile(path.join(tempDir, 'turbo_signals_2026-05-06.jsonl'), 'utf8');
-    expect(JSON.parse(content.trim())).toMatchObject({ symbol: 'ETHUSDT', turbo_score: 0.72 });
+    const content = await fs.readFile(path.join(tempDir, 'signals-2026-05-06.jsonl'), 'utf8');
+    expect(JSON.parse(content.trim())).toMatchObject({ symbol: 'ETHUSDT', price: 0.72 });
   });
 
   it('includes symbol', async () => {
@@ -76,10 +76,7 @@ describe('TradeHistoryLogger', () => {
       event: 'GATE_DENIED',
     });
 
-    const content = await fs.readFile(
-      path.join(tempDir, 'turbo_trade_events_2026-05-06.jsonl'),
-      'utf8',
-    );
+    const content = await fs.readFile(path.join(tempDir, 'trade-events-2026-05-06.jsonl'), 'utf8');
     expect(JSON.parse(content.trim()).symbol).toBe('BTCUSDT');
   });
 
@@ -94,7 +91,7 @@ describe('TradeHistoryLogger', () => {
     });
 
     const files = await fs.readdir(tempDir);
-    expect(files).toContain('turbo_signals_2026-05-06.jsonl');
+    expect(files).toContain('signals-2026-05-06.jsonl');
     expect(files.some((file) => file.includes('SOLUSDT'))).toBe(false);
   });
 
@@ -123,13 +120,13 @@ describe('TradeHistoryLogger', () => {
       symbol: 'ETHUSDT',
       strategy: 'MICRO_BURST',
       mode: 'MICRO_SHADOW',
-      turbo_score: Number.NaN,
+      price: Number.NaN,
       metadata: { value: Number.POSITIVE_INFINITY },
     });
 
-    const content = await fs.readFile(path.join(tempDir, 'turbo_signals_2026-05-06.jsonl'), 'utf8');
+    const content = await fs.readFile(path.join(tempDir, 'signals-2026-05-06.jsonl'), 'utf8');
     const row = JSON.parse(content.trim());
-    expect(row.turbo_score).toBeNull();
+    expect(row.price).toBeNull();
     expect(row.metadata.value).toBeNull();
   });
 
@@ -165,11 +162,8 @@ describe('TradeHistoryLogger', () => {
       event: 'TRADE_CLOSED',
     });
 
-    const trades = await fs.readFile(path.join(tempDir, 'turbo_trades_2026-08-26.jsonl'), 'utf8');
-    const events = await fs.readFile(
-      path.join(tempDir, 'turbo_trade_events_2026-08-26.jsonl'),
-      'utf8',
-    );
+    const trades = await fs.readFile(path.join(tempDir, 'trades-2026-08-26.jsonl'), 'utf8');
+    const events = await fs.readFile(path.join(tempDir, 'trade-events-2026-08-26.jsonl'), 'utf8');
     expect(JSON.parse(trades.trim()).strategy).toBe('MOMENTUM_RIDE');
     expect(JSON.parse(events.trim()).strategy).toBe('MOMENTUM_RIDE');
   });

@@ -185,7 +185,7 @@ async function fixture() {
   const originalStop = fs.readFileSync(path.join(dir, 'stop.jsonl'), 'utf8');
   await stops.close();
   now = Date.UTC(2026, 8, 10, 21);
-  const root = new FsStateStore('default', 'fixture', dir);
+  const root = FsStateStore.forDataDir(dir);
   const store = root.forSymbol('ADAUSDT');
   store.set({
     mode: 'IDLE',
@@ -283,7 +283,7 @@ it('settles an OPEN_CONFIRMED legacy entry and UNKNOWN stop, preserves original 
   await f.entry.start();
   expect(f.entry.blockedReason()).toBeUndefined();
   expect(f.stops.blockedReason()).toBeUndefined();
-  const state = new FsStateStore('default', 'fixture', f.dir).forSymbol('ADAUSDT').get();
+  const state = FsStateStore.forDataDir(f.dir).forSymbol('ADAUSDT').get();
   expect(state).toMatchObject({
     mode: 'IDLE',
     marketOpenAmbiguous: false,

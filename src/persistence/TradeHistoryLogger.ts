@@ -12,8 +12,8 @@ import {
 } from '../observability/StrategyHistoryLogger';
 import { type LegacyStrategyId, type StrategyId } from '../strategies/StrategyIdentity';
 import { type Logger } from '../observability/Logger';
-import path from 'path';
 import { defaultRuntimePaths } from '../config/paths';
+import { tradeHistoryDirIn } from './StateLayout';
 
 export type HistoryVotes = StrategyVotes;
 export type HistoryStrategy = StrategyId | LegacyStrategyId;
@@ -25,15 +25,11 @@ export type TradeCloseInput = StrategyTradeCloseInput;
 export type TradeEventInput = StrategyTradeEventInput;
 export type AccountSnapshotInput = StrategyAccountSnapshotInput;
 
-/**
- * Historical on-disk location and file prefixes of the trade history journal.
- * Kept unchanged so restarts keep reading the existing persisted history.
- */
-export const TRADE_HISTORY_SUBDIR = 'aegis';
+export { TRADE_HISTORY_SUBDIR } from './StateLayout';
 
-/** `<logging.dir>/aegis`. */
+/** `<logging.dir>/trade-history` (files `signals-`, `trades-`, `trade-events-`, `account-snapshots-<date>.jsonl`). */
 export function tradeHistoryDir(logsDir: string = defaultRuntimePaths().logsDir): string {
-  return path.join(logsDir, TRADE_HISTORY_SUBDIR);
+  return tradeHistoryDirIn(logsDir);
 }
 
 export function generateSignalId(symbol: string, timestamp: Date = new Date()): string {
@@ -60,12 +56,6 @@ export class TradeHistoryLogger extends StrategyHistoryLogger {
     super({
       ...options,
       baseDir: options.baseDir ?? tradeHistoryDir(),
-      filePrefixes: {
-        signals: 'turbo_signals',
-        trades: 'turbo_trades',
-        trade_events: 'turbo_trade_events',
-        account_snapshots: 'account_snapshots',
-      },
       writeFailureMessage: 'trade_history_write_failed',
     });
   }
