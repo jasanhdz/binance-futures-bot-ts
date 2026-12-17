@@ -789,9 +789,18 @@ export class DurableStopCoordinator {
           )
             return false;
         } else {
-          const orders = await this.deps.exchange
-            .listCloseOrdersForSide(snapshot.symbol, snapshot.side)
-            .catch(() => null);
+          const canSend =
+            allowFresh &&
+            !!this.deps.exchange.sendStopCloseOnce &&
+            !!this.deps.exchange.readStopCloseByClientOrderId;
+          // Observation-only callers (restart/recovery, no durable record) accept an
+          // equivalent BOT stop that is already working. A fresh owner skips the listing:
+          // its deterministic clientOrderId is looked up only when the submit is ambiguous.
+          const orders = canSend
+            ? []
+            : await this.deps.exchange
+                .listCloseOrdersForSide(snapshot.symbol, snapshot.side)
+                .catch(() => null);
           if (!orders) return false;
           if (
             orders.some(
@@ -812,12 +821,7 @@ export class DurableStopCoordinator {
             this.pending.delete(operationId);
             return true;
           }
-          if (
-            !allowFresh ||
-            !this.deps.exchange.sendStopCloseOnce ||
-            !this.deps.exchange.readStopCloseByClientOrderId
-          )
-            return false;
+          if (!canSend) return false;
           request = {
             ...snapshot,
             scope: this.scope,
@@ -846,7 +850,7 @@ export class DurableStopCoordinator {
           )
             return false;
           try {
-            const receipt = await this.deps.exchange.sendStopCloseOnce({
+            const receipt = await this.deps.exchange.sendStopCloseOnce!({
               ...request,
               scope: { ...request.scope },
             } as StopMutationRequest);
@@ -856,13 +860,18 @@ export class DurableStopCoordinator {
           } catch (error) {
             if (this.failure) return false;
             const code = definiteStopRejectionCode(error);
-            if (code !== undefined)
-              this.rejections.set(request.parentTradeId, { code, atMs: Date.now() });
             latest = await this.append(request, 'UNKNOWN');
+            if (code !== undefined) {
+              // A definitive refusal placed nothing: no lookup can confirm protection.
+              this.rejections.set(request.parentTradeId, { code, atMs: Date.now() });
+              return false;
+            }
           }
         }
         if (!samePosition()) return false;
         // A historical CLOSED confirms a mutation outcome, never current protection or flatness.
+        // The placement ACK alone is not proof of a working stop: one exact lookup by the
+        // deterministic clientOrderId (never a listing) confirms it.
         const observed = await this.deps.exchange
           .readStopCloseByClientOrderId?.({
             ...request,
