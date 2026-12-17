@@ -281,13 +281,13 @@ async function main(argv: readonly string[]): Promise<number> {
         cellRows.push({
           cell: candidate.id,
           universe,
-          funding: treatment,
+          funding_treatment: treatment,
           period: 'W',
           ...metricsRow(w),
         });
         for (const year of yearlyBreakdown(result)) {
           if (year.year < '2017') continue;
-          yearlyRows.push({ cell: candidate.id, universe, funding: treatment, ...year });
+          yearlyRows.push({ cell: candidate.id, universe, funding_treatment: treatment, ...year });
         }
         log(
           `${candidate.id} ${universe} (${treatment}): Sharpe ${w.sharpe.toFixed(2)}, total ${(w.totalReturn * 100).toFixed(1)} %`,
@@ -308,7 +308,7 @@ async function main(argv: readonly string[]): Promise<number> {
         yearlyRows.push({
           cell: candidate.id,
           universe,
-          funding: treatment,
+          funding_treatment: treatment,
           year: '2017W',
           ret: m.totalReturn,
           vol: m.annualVol,
@@ -353,7 +353,7 @@ async function main(argv: readonly string[]): Promise<number> {
           controlRows.push({
             cell: candidate.id,
             universe,
-            funding: treatment,
+            funding_treatment: treatment,
             seed,
             sharpe,
             total_return: ret.endEquity / ret.startEquity - 1,
@@ -408,9 +408,14 @@ async function main(argv: readonly string[]): Promise<number> {
         );
         const m = periodMetrics(result, W[0], W[1], BOOTSTRAP);
         benchmarks.set(`${def.id}|${universe}|${treatment}`, m);
-        benchmarkRows.push({ benchmark: def.id, universe, funding: treatment, ...metricsRow(m) });
+        benchmarkRows.push({
+          benchmark: def.id,
+          universe,
+          funding_treatment: treatment,
+          ...metricsRow(m),
+        });
         for (const year of yearlyBreakdown(result)) {
-          yearlyRows.push({ cell: def.id, universe, funding: treatment, ...year });
+          yearlyRows.push({ cell: def.id, universe, funding_treatment: treatment, ...year });
         }
       }
     }
@@ -490,7 +495,7 @@ async function main(argv: readonly string[]): Promise<number> {
       criteria.set(k, { ...record, all });
       criteriaRows.push({
         universe,
-        funding: treatment,
+        funding_treatment: treatment,
         decisive: universe === 'U2-spot' && treatment === 'ii',
         ...record,
         all,
@@ -559,7 +564,7 @@ async function main(argv: readonly string[]): Promise<number> {
       test: def.id,
       spot_universe: def.spot,
       perp_universe: def.perp,
-      funding: def.treatment,
+      funding_treatment: def.treatment,
       decisive: def.decisive,
       post_hoc: def.from !== W[0],
       spot_from: def.from,
@@ -705,7 +710,10 @@ async function main(argv: readonly string[]): Promise<number> {
     yearIds.map((y) => {
       const row = yearlyRows.find(
         (r) =>
-          r.cell === cell && r.universe === universe && r.funding === treatment && r.year === y,
+          r.cell === cell &&
+          r.universe === universe &&
+          r.funding_treatment === treatment &&
+          r.year === y,
       );
       return row
         ? `${pct(row.ret as number)} / ${num(row.sharpe as number)} / ${pct(row.maxDrawdown as number)}`
