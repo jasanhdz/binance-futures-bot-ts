@@ -197,6 +197,72 @@ describe('healthFromDiagnostics', () => {
         initialized: false,
         symbols: [{ symbol: 'BTCUSDT', subscribed: false, streamsOpen: false }],
       },
+      portfolios: [],
     });
+  });
+});
+
+describe('micro-burst off and daily portfolio strategies', () => {
+  it('does not require market data when micro-burst is off', () => {
+    const inputs = healthy({
+      microBurstActive: false,
+      marketData: { initialized: false, symbols: [] },
+    });
+    expect(failing(inputs)).toEqual([]);
+    expect(failing({ ...inputs, microBurstActive: true })).toEqual([
+      'market_data:MARKET_DATA_NOT_INITIALIZED',
+    ]);
+  });
+
+  it('reports portfolio strategies as informational checks parsed from diagnostics', () => {
+    const { portfolios } = healthFromDiagnostics(
+      {
+        status: 'READY',
+        symbols: [],
+        portfolioStrategies: {
+          'trend-ensemble': {
+            disabledReason: null,
+            lastRun: { atMs: NOW - 3_600_000, status: 'PROCESSED' },
+            lastProcessedDay: '2023-11-13',
+          },
+          broken: { disabledReason: 'STATE_UNREADABLE', lastRun: null, lastProcessedDay: null },
+        },
+      },
+      [],
+    );
+    expect(portfolios).toEqual([
+      {
+        name: 'trend-ensemble',
+        lastRunAtMs: NOW - 3_600_000,
+        lastRunStatus: 'PROCESSED',
+        lastProcessedDayMs: Date.UTC(2023, 10, 13),
+      },
+      { name: 'broken', disabledReason: 'STATE_UNREADABLE' },
+    ]);
+    const report = evaluateReadiness(healthy({ portfolios }), thresholds);
+    expect(report.ready).toBe(true);
+    expect(report.checks.filter((check) => check.name.startsWith('strategy:'))).toEqual([
+      {
+        name: 'strategy:trend-ensemble',
+        ok: true,
+        detail: {
+          disabledReason: null,
+          lastRunStatus: 'PROCESSED',
+          lastRunAgeMs: 3_600_000,
+          lastProcessedDay: '2023-11-13',
+        },
+      },
+      {
+        name: 'strategy:broken',
+        ok: true,
+        reason: 'DISABLED',
+        detail: {
+          disabledReason: 'STATE_UNREADABLE',
+          lastRunStatus: null,
+          lastRunAgeMs: null,
+          lastProcessedDay: null,
+        },
+      },
+    ]);
   });
 });

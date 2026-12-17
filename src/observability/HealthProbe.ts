@@ -37,6 +37,8 @@ export interface HealthProbeDeps {
   readonly symbols: readonly string[];
   /** BotRuntime.getMarketDataDiagnostics(). */
   readonly diagnostics: () => Record<string, unknown>;
+  /** Effective micro-burst mode is not `off` (default true). */
+  readonly microBurstActive?: boolean;
   /** Server-clock health; undefined when the exchange has no clock. */
   readonly clock?: () => ClockHealthInput | undefined;
   readonly storage: readonly { readonly label: string; readonly path: string }[];
@@ -55,7 +57,7 @@ export class HealthProbe {
 
   async collect(): Promise<HealthInputs> {
     const nowMs = this.now();
-    let fromDiagnostics: Pick<HealthInputs, 'runtime' | 'marketData'>;
+    let fromDiagnostics: Pick<HealthInputs, 'runtime' | 'marketData' | 'portfolios'>;
     try {
       fromDiagnostics = healthFromDiagnostics(this.deps.diagnostics(), this.deps.symbols);
     } catch (error) {
@@ -71,7 +73,13 @@ export class HealthProbe {
       clock = undefined;
     }
     const storage = await Promise.all(this.deps.storage.map((entry) => this.probeStorage(entry)));
-    return { nowMs, ...fromDiagnostics, ...(clock ? { clock } : {}), storage };
+    return {
+      nowMs,
+      ...fromDiagnostics,
+      microBurstActive: this.deps.microBurstActive ?? true,
+      ...(clock ? { clock } : {}),
+      storage,
+    };
   }
 
   private async probeStorage(entry: { label: string; path: string }): Promise<StorageHealth> {

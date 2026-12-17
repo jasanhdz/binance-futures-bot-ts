@@ -99,10 +99,11 @@ Checks de `/ready` (umbrales en la sección [`alerts`](CONFIGURATION.md#alerts))
 | ----- | --------- | ----------- |
 | `runtime` | `RUNTIME_STARTING`, `RUNTIME_FAILED`, ... | El arranque no ha terminado (journals, reconciliación, producers). Normal durante el primer minuto. |
 | `loop` | `LOOP_NOT_STARTED`, `LOOP_STALLED` | Bucle de supervisión sin tick en `loop_stalled_ms`. |
-| `market_data` / `market_data:<SYMBOL>` | `MARKET_DATA_NOT_INITIALIZED`, `NO_MARKET_DATA`, `MARKET_DATA_STALE` | Datos del símbolo más viejos que `ready_market_data_max_age_ms`. Solo los símbolos con stream suscrito. |
+| `market_data` / `market_data:<SYMBOL>` | `MARKET_DATA_NOT_INITIALIZED`, `NO_MARKET_DATA`, `MARKET_DATA_STALE` | Datos del símbolo más viejos que `ready_market_data_max_age_ms`. Solo los símbolos con stream suscrito. Con micro-burst en `off` (efectivo) el market data no es requisito: `NOT_REQUIRED_MICRO_BURST_OFF` (ok). |
 | `websocket` | `WEBSOCKET_NOT_OPEN` | Algún stream de mercado suscrito no está abierto (`detail.disconnected`). |
 | `clock` | `CLOCK_NOT_SYNCED`, `CLOCK_SYNC_STALE`, `CLOCK_OFFSET_TOO_LARGE` | Sincronización con la hora de Binance. `NOT_AVAILABLE` (ok) si el exchange no tiene reloj. |
 | `storage:journals` / `storage:logs` | `NOT_WRITABLE`, `LOW_DISK_SPACE` | `data_dir/runtime` (journals) o `logging.dir` no escribibles, o con menos de `disk_min_free_mb` libres. |
+| `strategy:<nombre>` (p. ej. `strategy:trend-ensemble`) | nunca (informativo) | Cartera diaria en shadow: `detail` con `lastRunStatus`, `lastRunAgeMs`, `lastProcessedDay` y `disabledReason` (`reason: DISABLED` si se desactivó). No bloquea `/ready`. |
 
 `/ready` en `503` no para el bot: es una señal para el operador o el orquestador. Úsalo para
 saber si un arranque terminó bien (`curl -fsS .../ready && echo listo`); no lo uses como
@@ -120,6 +121,8 @@ liveness (con mercado parado un rato fallaría sin que reiniciar ayude).
 | `DIRECTORY_SIZE_HIGH:<data_dir\|logs_dir>` | `data_dir` > 20000 MB o `logging.dir` > 10000 MB. |
 | `STORAGE_NOT_WRITABLE:<journals\|logs>` | El proceso no puede escribir ahí. |
 | `RESTART_LOOP` | Más de 5 arranques en 30 min (`restart_max_boots` / `restart_window_ms`). |
+| `PORTFOLIO_DISABLED:<nombre>` | La cartera diaria (trend-ensemble) se desactivó sola (estado ilegible, definición incompatible...). |
+| `PORTFOLIO_STALE:<nombre>` | El último día procesado por la cartera diaria tiene > 3 días (se perdió al menos un rebalanceo), con el runtime en marcha. |
 
 Cada aviso se envía una vez (`🚨 ALERT <clave>`), se reenvía cada `repeat_after_ms` (1 h)
 mientras siga activo (`STILL ACTIVE`) y se cierra con `✅ RESOLVED`. Todos los avisos de una

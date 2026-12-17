@@ -48,6 +48,13 @@ export interface AlertEvaluationContext {
 }
 
 const MB = 1_048_576;
+const DAY_MS = 86_400_000;
+/**
+ * A daily portfolio processes bar D after D+1 00:00 UTC + its delay (<= 6 h) and retries
+ * until the next close, so its last processed bar is normally 1-2 days old. Older than 3
+ * days means at least one daily rebalance was missed.
+ */
+export const PORTFOLIO_STALE_AFTER_MS = 3 * DAY_MS;
 
 /** Pure: the alert conditions active in `inputs`. */
 export function evaluateAlertConditions(
@@ -78,6 +85,26 @@ export function evaluateAlertConditions(
           detail: { dataAgeMs: symbol.dataAgeMs ?? null },
         });
     }
+  }
+  for (const portfolio of inputs.portfolios ?? []) {
+    if (portfolio.disabledReason) {
+      alerts.push({
+        key: `PORTFOLIO_DISABLED:${portfolio.name}`,
+        message: `${portfolio.name}: disabled (${portfolio.disabledReason})`,
+        detail: { reason: portfolio.disabledReason },
+      });
+      continue;
+    }
+    const dayAt = portfolio.lastProcessedDayMs;
+    if (running && dayAt !== undefined && nowMs - dayAt > PORTFOLIO_STALE_AFTER_MS)
+      alerts.push({
+        key: `PORTFOLIO_STALE:${portfolio.name}`,
+        message: `${portfolio.name}: last processed day ${new Date(dayAt).toISOString().slice(0, 10)} (${seconds(nowMs - dayAt)} ago, last run ${portfolio.lastRunStatus ?? 'none'})`,
+        detail: {
+          lastProcessedDayAgeMs: nowMs - dayAt,
+          lastRunStatus: portfolio.lastRunStatus ?? null,
+        },
+      });
   }
   for (const [symbol, since] of context.disconnectedSinceMs) {
     if (nowMs - since > thresholds.wsDisconnectedMs)

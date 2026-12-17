@@ -13,12 +13,20 @@ afterEach(() => {
 
 const NOW = 1_700_000_000_000;
 
-function harness(options: { telegram?: boolean; alertsTelegram?: boolean } = {}) {
+function harness(
+  options: {
+    telegram?: boolean;
+    alertsTelegram?: boolean;
+    microMode?: 'off' | 'shadow';
+    marketDataStatus?: string;
+  } = {},
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'health-composition-'));
   dirs.push(root);
   const config = parseBotConfig({
     universe: { symbols: ['BTCUSDT'] },
     alerts: { telegram: options.alertsTelegram ?? true, restart_max_boots: 1 },
+    ...(options.microMode ? { strategies: { micro_burst: { mode: options.microMode } } } : {}),
   });
   let progress: TradingRuntimeProgress = {
     pid: 42,
@@ -29,7 +37,7 @@ function harness(options: { telegram?: boolean; alertsTelegram?: boolean } = {})
     loopTicks: 0,
   };
   const diagnostics = vi.fn(() => ({
-    status: 'READY',
+    status: options.marketDataStatus ?? 'READY',
     runtimeProgress: progress,
     supervision: { lastTickAtMs: progress.lastLoopTickAtMs },
     symbols: [
@@ -103,6 +111,18 @@ describe('composeHealth', () => {
       'storage:journals',
       'storage:logs',
     ]);
+  });
+
+  it('does not require market data when micro-burst is off', async () => {
+    for (const [microMode, ready] of [
+      ['off', true],
+      ['shadow', false],
+    ] as const) {
+      const { health, setProgress } = harness({ microMode, marketDataStatus: 'NOT_READY' });
+      setProgress({ status: 'RUNNING', loopStartedAtMs: NOW - 5_000, lastLoopTickAtMs: NOW - 500 });
+      const report = await health.readiness();
+      expect(report.body).toMatchObject({ ready });
+    }
   });
 
   it('records boots in data_dir and alerts a restart loop through Telegram', async () => {

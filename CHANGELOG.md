@@ -46,6 +46,11 @@
 
 ## Unreleased — salud, alertas y logging
 
+- **Salud con trend-ensemble** (integración): `/ready` no exige market data si micro-burst
+  está en `off` efectivo (`NOT_REQUIRED_MICRO_BURST_OFF`) y añade un check informativo
+  `strategy:<nombre>` por cartera diaria (último run, antigüedad, último día procesado). El
+  `AlertMonitor` avisa `PORTFOLIO_DISABLED:<nombre>` y `PORTFOLIO_STALE:<nombre>` (último día
+  procesado con > 3 días).
 - **`npm run ops:unlock-journals`**: revisa los `.lock` de los journals de
   `data_dir/runtime` y, con `--apply`, borra solo los seguros: ningún proceso del host tiene
   abierto el lock ni el journal (`/proc/<pid>/fd`), el pid dueño no está vivo y el contenido

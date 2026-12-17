@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { BotConfig } from '../config/schema';
+import { cappedStrategyMode } from '../config/views';
 import type { RuntimePaths } from '../config/paths';
 import type { Logger } from '../observability/Logger';
 import { AlertMonitor, type AlertThresholds } from '../observability/AlertMonitor';
@@ -16,7 +17,7 @@ import type { TradingRuntimeProgress } from '../runtime/BotRuntime';
 const MB = 1_048_576;
 
 export interface HealthCompositionInput {
-  readonly config: Pick<BotConfig, 'alerts' | 'universe' | 'bot'>;
+  readonly config: Pick<BotConfig, 'alerts' | 'universe' | 'bot' | 'strategies'>;
   readonly paths: RuntimePaths;
   readonly logger: Logger;
   /** Exchange adapter; its `clock.health()` (ServerClock) is read when present. */
@@ -72,6 +73,8 @@ export function composeHealth(input: HealthCompositionInput) {
   const probe = new HealthProbe({
     symbols: config.universe.symbols,
     diagnostics: () => runtime.getMarketDataDiagnostics(),
+    microBurstActive:
+      cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode) !== 'off',
     clock: () => exchangeClock(input.exchange),
     // Journals live in <data_dir>/runtime; created by the journals at startup.
     storage: [

@@ -288,4 +288,27 @@ describe('evaluateAlertConditions', () => {
       ),
     ).toEqual(['STORAGE_NOT_WRITABLE:logs']);
   });
+
+  it('alerts a disabled or stale daily portfolio strategy, not a fresh one', () => {
+    const DAY = 86_400_000;
+    const now = Date.UTC(2026, 11, 17, 12);
+    const base: HealthInputs = {
+      nowMs: now,
+      runtime: { status: 'RUNNING', startedAtMs: now - DAY, lastLoopTickAtMs: now },
+      marketData: { initialized: true, symbols: [] },
+      storage: [],
+      portfolios: [
+        // Bar of the 15th processed after the 16th close: normal.
+        { name: 'fresh', lastProcessedDayMs: Date.UTC(2026, 11, 15), lastRunStatus: 'UP_TO_DATE' },
+        { name: 'stale', lastProcessedDayMs: Date.UTC(2026, 11, 13), lastRunStatus: 'NOT_READY' },
+        { name: 'broken', disabledReason: 'STATE_UNREADABLE' },
+        { name: 'first-boot' },
+      ],
+    };
+    const context = { disconnectedSinceMs: new Map(), directorySizes: [], recentBoots: 1 };
+    expect(keys(evaluateAlertConditions(base, context, thresholds))).toEqual([
+      'PORTFOLIO_STALE:stale',
+      'PORTFOLIO_DISABLED:broken',
+    ]);
+  });
 });

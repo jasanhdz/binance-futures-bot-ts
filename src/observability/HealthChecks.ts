@@ -17,6 +17,18 @@ export interface SymbolMarketHealth {
   readonly dataAgeMs?: number;
 }
 
+/** A daily portfolio strategy (trend-ensemble shadow), from BotRuntime diagnostics. */
+export interface PortfolioStrategyHealth {
+  readonly name: string;
+  /** Set when the strategy disabled itself (unreadable state, incompatible definition...). */
+  readonly disabledReason?: string;
+  readonly lastRunAtMs?: number;
+  /** PROCESSED, UP_TO_DATE, NOT_READY, DISABLED or BUSY. */
+  readonly lastRunStatus?: string;
+  /** 00:00 UTC of the last daily bar the paper portfolio processed. */
+  readonly lastProcessedDayMs?: number;
+}
+
 export interface StorageHealth {
   /** `journals` (runtime.data_dir/runtime) or `logs` (logging.dir). */
   readonly label: string;
@@ -50,6 +62,13 @@ export interface HealthInputs {
     readonly initialized: boolean;
     readonly symbols: readonly SymbolMarketHealth[];
   };
+  /**
+   * Effective micro-burst mode is not `off` (it is the only WebSocket market-data consumer).
+   * Undefined = assume active.
+   */
+  readonly microBurstActive?: boolean;
+  /** Daily portfolio strategies (informational; they use REST, not market-data streams). */
+  readonly portfolios?: readonly PortfolioStrategyHealth[];
   /** Undefined when the exchange exposes no server clock. */
   readonly clock?: ClockHealthInput;
   readonly storage: readonly StorageHealth[];
@@ -105,7 +124,11 @@ export function evaluateReadiness(
   }
 
   if (!marketData.initialized)
-    checks.push({ name: 'market_data', ok: false, reason: 'MARKET_DATA_NOT_INITIALIZED' });
+    checks.push(
+      inputs.microBurstActive === false
+        ? { name: 'market_data', ok: true, reason: 'NOT_REQUIRED_MICRO_BURST_OFF' }
+        : { name: 'market_data', ok: false, reason: 'MARKET_DATA_NOT_INITIALIZED' },
+    );
   const subscribed = marketData.symbols.filter((symbol) => symbol.subscribed);
   for (const symbol of subscribed) {
     const fresh =
@@ -128,6 +151,7 @@ export function evaluateReadiness(
   });
 
   checks.push(clockCheck(nowMs, clock, thresholds));
+  for (const portfolio of inputs.portfolios ?? []) checks.push(portfolioCheck(nowMs, portfolio));
 
   for (const storage of inputs.storage) {
     const lowSpace =
@@ -148,6 +172,27 @@ export function evaluateReadiness(
     });
   }
   return { ready: checks.every((check) => check.ok), checks };
+}
+
+/**
+ * Informational (always ok): a shadow paper portfolio never gates readiness; its staleness
+ * and self-disable are surfaced by the AlertMonitor instead.
+ */
+function portfolioCheck(nowMs: number, portfolio: PortfolioStrategyHealth): HealthCheck {
+  return {
+    name: `strategy:${portfolio.name}`,
+    ok: true,
+    ...(portfolio.disabledReason ? { reason: 'DISABLED' } : {}),
+    detail: {
+      disabledReason: portfolio.disabledReason ?? null,
+      lastRunStatus: portfolio.lastRunStatus ?? null,
+      lastRunAgeMs: portfolio.lastRunAtMs === undefined ? null : nowMs - portfolio.lastRunAtMs,
+      lastProcessedDay:
+        portfolio.lastProcessedDayMs === undefined
+          ? null
+          : new Date(portfolio.lastProcessedDayMs).toISOString().slice(0, 10),
+    },
+  };
 }
 
 function clockCheck(
@@ -195,11 +240,34 @@ function finite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+/** `portfolioStrategies` snapshots (BotRuntime diagnostics) → PortfolioStrategyHealth. */
+export function portfoliosFromDiagnostics(
+  diagnostics: Record<string, unknown>,
+): PortfolioStrategyHealth[] {
+  const snapshots = record(diagnostics.portfolioStrategies);
+  if (!snapshots) return [];
+  return Object.entries(snapshots).map(([name, raw]): PortfolioStrategyHealth => {
+    const snapshot = record(raw);
+    const lastRun = record(snapshot?.lastRun);
+    const day = snapshot?.lastProcessedDay;
+    const dayMs = typeof day === 'string' ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
+    return {
+      name,
+      ...(typeof snapshot?.disabledReason === 'string'
+        ? { disabledReason: snapshot.disabledReason }
+        : {}),
+      ...(finite(lastRun?.atMs) !== undefined ? { lastRunAtMs: finite(lastRun?.atMs) } : {}),
+      ...(typeof lastRun?.status === 'string' ? { lastRunStatus: lastRun.status } : {}),
+      ...(Number.isFinite(dayMs) ? { lastProcessedDayMs: dayMs } : {}),
+    };
+  });
+}
+
 /** Runtime progress + market-data rows from the diagnostics document (defensive parsing). */
 export function healthFromDiagnostics(
   diagnostics: Record<string, unknown>,
   universe: readonly string[],
-): Pick<HealthInputs, 'runtime' | 'marketData'> {
+): Pick<HealthInputs, 'runtime' | 'marketData' | 'portfolios'> {
   const progress = record(diagnostics.runtimeProgress);
   const supervision = record(diagnostics.supervision);
   const ticks = [finite(progress?.lastLoopTickAtMs), finite(supervision?.lastTickAtMs)].filter(
@@ -235,5 +303,9 @@ export function healthFromDiagnostics(
       ...(ages.length ? { dataAgeMs: Math.min(...ages) } : {}),
     };
   });
-  return { runtime, marketData: { initialized, symbols } };
+  return {
+    runtime,
+    marketData: { initialized, symbols },
+    portfolios: portfoliosFromDiagnostics(diagnostics),
+  };
 }
