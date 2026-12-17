@@ -10,6 +10,7 @@ describe el código de la rama actual (tras el refactor `refactor/micro-core`).
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Flujo de datos y decisiones, carpetas de `src/`, ciclo de una operación, concurrencia, persistencia, manejo de fallos. |
 | [CONFIGURATION.md](CONFIGURATION.md) | `.env` frente a YAML, selección de config, cada clave con su default. |
 | [strategies/micro-burst.md](strategies/micro-burst.md) | Cómo decide entradas y salidas la estrategia, qué registra, y la evidencia (sin ventaja neta demostrada). |
+| [strategies/trend-ensemble.md](strategies/trend-ensemble.md) | Tendencia diaria congelada `ens-1d-LS` en shadow (cartera de papel): reglas, tamaño, por qué no se toca, evidencia y plan/criterios de shadow. |
 | [RISK_POLICY.md](RISK_POLICY.md) | Fórmula de tamaño con ejemplo, todos los límites, ledger y halt, cómo resetear. |
 | [RUNBOOK.md](RUNBOOK.md) | pm2/Docker, pre-flight, validación en testnet, parada de emergencia, actualización, rollback, troubleshooting. |
 | [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md) | Kit de validación del camino de ejecución en testnet: config live de testnet, inyección de fallos, entrada forzada, informe y ocho sesiones con su lista. |

@@ -8,6 +8,13 @@ tamaño ni apalancamiento.
 > explique el motivo (y lo refleje en esta página y en el CHANGELOG). Ni un agente ni un
 > script deben subirlos por su cuenta.
 
+Todo lo de esta página aplica a **micro-burst**. La estrategia **trend-ensemble** solo
+existe en shadow (cartera de papel, ninguna orden): su tamaño (volatilidad objetivo 20 %,
+máx. 2× bruto) está congelado en su dominio y no pasa por `RiskEngine`, ni consume
+huecos de `risk.max_open_positions`, ni toca el ledger. Un piloto real necesitará límites
+propios escritos aquí antes (criterio S6 de
+[strategies/trend-ensemble.md](strategies/trend-ensemble.md#criterios-para-pasar-a-un-piloto-propuesta-pendiente-de-aprobación-del-dueño)).
+
 ## Tamaño de posición basado en riesgo
 
 Fórmula (`sizePosition` en `src/risk/PositionSizing.ts`):

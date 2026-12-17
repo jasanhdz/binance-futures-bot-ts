@@ -25,7 +25,9 @@ justo el sobreajuste que el protocolo prohíbe: con suficientes intentos, siempr
 algo bien por azar. Por eso:
 
 - Los parámetros congelados viven en `research/backtest/frozenCandidates.ts` (la de
-  tendencia se define una sola vez en `trendCandidate.ts` y se reexporta desde ahí), los
+  tendencia se define una sola vez en el dominio del bot,
+  `src/strategies/trend-ensemble/domain/`, porque el bot la ejecuta en shadow, y
+  `trendCandidate.ts` la reexporta), los
   usan los propios estudios y los tests (`frozenCandidates.test.ts`, `trendCandidate.test.ts`)
   fijan un hash de su contenido. Si
   alguien los cambia, el test falla. Cambiarlos es una **hipótesis nueva** con su propio

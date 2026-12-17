@@ -5,11 +5,14 @@ Spanish: start at [README.md](README.md) and [docs/README.md](docs/README.md).
 
 ## What this is
 
-A TypeScript/Node.js 22 bot for Binance USDT-M futures that runs a single strategy,
+A TypeScript/Node.js 22 bot for Binance USDT-M futures with two strategies:
 **micro-burst** (short-horizon reactions at support/resistance confirmed by momentum,
-taker flow and the order book). **Profitability has not been demonstrated** — the
-evidence is negative after fees (see `docs/strategies/micro-burst.md`, "Evidencia y
-estado"). The default configuration is testnet + shadow (no orders).
+taker flow and the order book; **profitability has not been demonstrated** — the evidence
+is negative after fees, see `docs/strategies/micro-burst.md`, "Evidencia y estado") and
+**trend-ensemble** (the frozen research candidate `ens-1d-LS`: daily trend-following
+portfolio, **shadow only** — a paper portfolio, never orders; see
+`docs/strategies/trend-ensemble.md`). The default configuration is testnet + shadow (no
+orders).
 
 ## Safety rules (non-negotiable)
 
@@ -41,8 +44,8 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/main.ts` | Entry point: args (`--config`, `--env-file`, `--check`, `--help`), config + secrets, signals. |
 | `src/bootstrap/` | Composition root; wires everything, no logic. |
 | `src/config/` | zod schema (`schema.ts`, single source of keys/defaults), loader, `secrets.ts` (only `process.env` reader), views. |
-| `src/runtime/` | Lifecycle (`BotRuntime`), `SupervisionLoop`, strategy runtime coordinator. |
-| `src/strategies/` | Strategy contracts; `micro-burst/domain` (pure), `application` (adapters), `telemetry`. |
+| `src/runtime/` | Lifecycle (`BotRuntime`), `SupervisionLoop`, strategy runtime coordinator, `DailyPortfolioScheduler` (daily portfolio strategies). |
+| `src/strategies/` | Strategy contracts (`EntryStrategy`, `PortfolioStrategy`); `micro-burst/domain` (pure), `application` (adapters), `telemetry`; `trend-ensemble/domain` (frozen `ens-1d-LS` definition, signals, sizing, paper book — the single source of truth research imports) and `application` (public data source, paper store, shadow executor). |
 | `src/risk/` | `RiskEngine` (admission), `PositionSizing` (pure risk-based sizing), `risk:reset` CLI. |
 | `src/execution/` | `MicroEntryExecutor`, `OrderExecutionService`, durable entry/stop/close journals, `shadow/` paper trading. |
 | `src/positions/` | Supervision, protection, recovery, settlement into the net-loss ledger. |
@@ -53,7 +56,7 @@ estado"). The default configuration is testnet + shadow (no orders).
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
 | `src/ops/` | Operator CLIs for the testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`). |
-| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). |
+| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
 | `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow), `bot.testnet-live.yaml` (testnet, live: validation kit). |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
@@ -73,7 +76,8 @@ npm run research:<name> -- --help  # research tooling (see research/README.md)
 Do not run `npm run dev`, `npm start`, `pm2`, Docker, `risk:reset`,
 `ops:testnet:force-entry` or `research:audit:account` / `research:record:*` unless
 explicitly asked (they open network connections or touch persisted state). Their `--help`
-is offline; `ops:testnet:report` only reads logs.
+is offline; `ops:testnet:report` only reads logs and `ops:shadow:trend-report` only reads
+`data/trend-ensemble/` and the public research cache (it downloads only with `--download`).
 
 ## Conventions
 
@@ -81,6 +85,10 @@ is offline; `ops:testnet:report` only reads logs.
   `src/bootstrap/`. No singletons or global state.
 - Strategy `domain/` code is pure: no I/O, no clock/config globals, no imports from other
   strategies.
+- The frozen trend candidate (`src/strategies/trend-ensemble/domain/`) must not change:
+  its fingerprints are pinned by tests and research reproduces through it. A change is a new
+  hypothesis (docs/research/PROTOCOL.md rule 8), not a fix; never update the pinned hashes.
+  `research/backtest/trendEnsembleParity.test.ts` must keep bot and research identical.
 - Talk to Binance only through the ports in `src/exchange/Exchange.ts`.
 - Every tunable value is a key in `src/config/schema.ts` with a default, added to both
   YAML files when relevant and documented in `docs/CONFIGURATION.md`. Config is read once;

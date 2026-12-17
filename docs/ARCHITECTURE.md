@@ -2,7 +2,9 @@
 
 Un único proceso Node.js. Lee la configuración una vez al arrancar, se conecta a Binance
 USDT-M (REST + WebSockets), evalúa micro-burst para cada símbolo del universo y, solo en
-`mode: live`, envía órdenes protegidas por stop. Todo lo que debe sobrevivir a un
+`mode: live`, envía órdenes protegidas por stop. En paralelo, y sin compartir nada con
+micro salvo el puerto del exchange, corre la estrategia de cartera **trend-ensemble** en
+shadow (ver [Estrategias de cartera](#estrategias-de-cartera-trend-ensemble)). Todo lo que debe sobrevivir a un
 reinicio (intención de orden, propiedad de la posición, pérdidas) se escribe en disco
 **antes** de actuar.
 
@@ -83,7 +85,8 @@ Raíz de composición: construye y conecta todo. `ApplicationInfrastructure.ts` 
 exchange, Telegram, state store), `StrategyComposition.ts` (journals, ledger, runtime),
 `TradingComposition.ts` (todo el grafo de trading), `Durable*Composition.ts` (ficheros de
 journal), `MicroNetLossComposition.ts` (ruta y permisos del ledger),
-`CommandComposition.ts` (comandos Telegram), `StartupCheck.ts` (`--check` offline),
+`CommandComposition.ts` (comandos Telegram), `TrendEnsembleComposition.ts` (cartera de
+papel de trend-ensemble y su programador), `StartupCheck.ts` (`--check` offline),
 `StartupBanner.ts`.
 
 ### `config/`
@@ -97,11 +100,12 @@ trazabilidad), `configCheck.ts` (`npm run config:check`).
 Ciclo de vida. `BotRuntime.ts` (arranque: journals y reconciliación antes de leer el
 exchange; parada: cerrar admisión, drenar tareas, flush; watchdog),
 `SupervisionLoop.ts`, `StrategyRuntimeCoordinator.ts` (crea el runtime de mercado y de
-micro-burst), `RuntimeTasks.ts` (seguimiento de tareas en curso), `RuntimeShutdown.ts`,
+micro-burst), `DailyPortfolioScheduler.ts` (dispara las estrategias de cartera tras cada
+cierre diario y recupera días perdidos), `RuntimeTasks.ts` (seguimiento de tareas en curso), `RuntimeShutdown.ts`,
 `StartupIdentity.ts`, `StartupReport.ts`.
 
 ### `strategies/`
-Contratos genéricos de estrategia (`EntryStrategy.ts`, `StrategyContracts.ts`,
+Contratos genéricos de estrategia (`EntryStrategy.ts`, `PortfolioStrategy.ts`, `StrategyContracts.ts`,
 `StrategyIdentity.ts`, `StrategyDecision.ts`, `StrategyExecution.ts`,
 `StrategyLifecyclePolicy.ts`, `StrategyPositionOwnership.ts`, `StrategyRouter.ts`,
 `PositionManagerRouter.ts`, `MicroBurstLegacy.ts` para ids persistidos antiguos).
@@ -121,6 +125,19 @@ Contratos genéricos de estrategia (`EntryStrategy.ts`, `StrategyContracts.ts`,
   exchange), `MicroBurstPositionManager.ts` (aplica la política de salida a una posición).
 - `telemetry/` — journals de señales/resultados, captura prospectiva de salidas,
   almacenamiento SQLite del archivo de mercado.
+
+`strategies/trend-ensemble/`:
+
+- `domain/` — definición congelada y pura, **fuente única** que también importa
+  `research/`: `TrendEnsembleDefinition.ts` (reglas, tamaño, costes, U12, día ancla,
+  huella), `TrendSignals.ts` (tsmom, Donchian, cruce de EMAs, promedio),
+  `TrendSizing.ts` (covarianza, objetivo de volatilidad, tope bruto, banda de no-operar),
+  `TrendBars.ts` (velas 1h → días UTC completos, panel con relleno), `TrendPaperBook.ts`
+  (contabilidad de papel paso a paso como el motor de research),
+  `TrendEnsembleStrategy.ts` (implementa `PortfolioStrategy`).
+- `application/` — `TrendMarketDataSource.ts` (velas 1h y funding públicos con caché en
+  disco), `TrendPaperStore.ts` (estado y diario durables), `TrendEnsembleShadow.ts`
+  (ejecutor shadow: liquidar el día, decidir, ejecutar en la apertura siguiente).
 
 ### `risk/`
 `RiskEngine.ts` (admisión + reserva de hueco + tamaño), `PositionSizing.ts` (fórmula pura),
@@ -303,6 +320,9 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/trades/`, `…/trade-events/` | Señales y operaciones simuladas de shadow. |
 | `logs/micro-burst/prospective-exits.jsonl` | Captura prospectiva de salidas (si `prospective_validation.enabled`). |
 | `data/micro-burst/market-data/`, `data/micro-burst/micro_burst_research.sqlite` | Archivo de mercado para investigación (si `market_archive.enabled`); `market_archive.root_dir` / `sqlite_path`, relativas a `runtime.data_dir`. |
+| `data/trend-ensemble/state.json` | Cartera de papel de trend-ensemble: caja, cantidades, últimas marcas, primer y último día procesados, totales. Reemplazo atómico por día. |
+| `data/trend-ensemble/days.jsonl` | Un registro por día procesado: señales y pesos objetivo, fills de papel (precio y su fuente), funding, equity al cierre, drawdown. Se escribe (fsync) **antes** que `state.json`. |
+| `data/trend-ensemble/market/<SYMBOL>.json` | Caché de días completos (desde 2020-01-01) y eventos de funding de cada símbolo. |
 | `$TMPDIR/trading_system-binance-shared-rate-limit.sqlite3` | Presupuesto de rate-limit compartido entre procesos. |
 
 **Nombres heredados.** `state_PROD_AEGIS_STATE_JSON_*` (clave `aegis_state.json`),
@@ -311,6 +331,59 @@ eliminada. Se mantienen a propósito: renombrarlos haría que un bot actualizado
 encontrara el estado de posiciones abiertas ni el historial con el que calcula cooldown y
 pérdida diaria. Igualmente se aceptan al leer los ids retirados `AEGIS_TURBO` y
 `MOMENTUM_RIDE` y el propietario `AEGIS` (se tratan como posiciones externas protegidas).
+
+## Estrategias de cartera (trend-ensemble)
+
+Micro-burst propone operaciones sueltas con stop; una **estrategia de cartera**
+(`src/strategies/PortfolioStrategy.ts`) decide **pesos objetivo por símbolo** (nocional /
+equity, con signo) una vez por barra, a partir de las barras cerradas de todo su universo.
+Hoy hay una, `TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`), y solo en
+shadow: el ejecutor es una cartera de papel.
+
+```mermaid
+flowchart LR
+  SCHED[DailyPortfolioScheduler<br/>00:00 UTC + rebalance_delay_ms<br/>reintento cada 5 min] --> SHADOW[TrendEnsembleShadow]
+  REST[REST público /fapi/v1/klines 1h<br/>/fapi/v1/fundingRate] --> SRC[TrendMarketDataSource<br/>caché data/trend-ensemble/market]
+  SRC --> SHADOW
+  SHADOW --> STRAT[TrendEnsembleStrategy<br/>dominio congelado]
+  SHADOW --> BOOK[TrendPaperBook<br/>fills, costes, funding, marca]
+  SHADOW --> STORE[(days.jsonl → state.json)]
+  SHADOW --> LOG[logs trend_ensemble_* + Telegram]
+```
+
+Cada ejecución (`runDue`) procesa en orden todos los cierres diarios pendientes; para cada
+día X:
+
+1. **Liquidar X:** funding de los eventos reales en (apertura de X, cierre de X] sobre la
+   cantidad mantenida durante X, al precio de cierre; marca a mercado → equity de X.
+2. **Decidir:** pesos objetivo con las barras hasta X (señales reproducidas desde
+   2020-01-01, riesgo con los 60 retornos previos).
+3. **Ejecutar** en la apertura de X+1: si X+1 ya es un día cerrado (recuperación tras una
+   caída), su apertura del panel; si no, la apertura de la primera vela 1h de X+1, leída
+   justo después del cierre y guardada con su hora. Comisión taker 5 bps + deslizamiento 3
+   bps por lado sobre lo negociado y banda de no-operar del 25 %.
+
+Es la secuencia exacta del motor de research (`research/backtest/engine.ts`), con el
+mismo código de dominio y el mismo orden aritmético; `research/backtest/trendEnsembleParity.test.ts`
+lo comprueba con datos reales (diferencia 0).
+
+**Barras diarias.** Como en research: velas 1h agrupadas en días UTC (00:00–24:00) y solo
+días completos (24 horas); un día con una hora que falta se descarta y el panel lo rellena
+con el cierre anterior. Un día solo se da por cerrado cuando Binance ya publicó una vela
+de un día posterior, así un retraso no se confunde con un hueco.
+
+**Idempotencia y recuperación.** Un día se confirma entero (diario, luego estado) o no se
+confirma; `lastProcessedDayMs` nunca retrocede, así que un día nunca se rebalancea dos
+veces. Tras una caída se procesan los días perdidos en orden. Si al cierre falta la vela
+de un símbolo, la apertura siguiente o el funding de las 00:00, se reintenta; pasadas 6 h
+se aplica la regla de relleno de research y se registra `trend_ensemble_data_fallback`.
+Si el estado guardado no cuadra con la config (otra equity inicial u otros símbolos), la
+estrategia se desactiva (`trend_ensemble_disabled`) sin afectar a micro-burst.
+
+**Ciclo de vida.** `TrendEnsembleComposition.ts` la crea si su modo efectivo (techo
+`bot.mode`) es `shadow`; `BotRuntime` la arranca al final del arranque y la para antes que
+micro-burst (la parada cancela una descarga en curso). Su estado aparece en
+`getRuntimeSnapshot().portfolioStrategies` y en el diagnóstico HTTP.
 
 ## Black box de decisiones
 
