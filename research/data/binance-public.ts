@@ -33,7 +33,14 @@ export interface ArchiveRef {
    * long histories.
    */
   readonly cadence?: 'daily' | 'monthly';
+  /**
+   * Market of the archive: USD-M futures (default) or spot. Spot only offers klines here
+   * (used for the spot leg of cash-and-carry research).
+   */
+  readonly market?: Market;
 }
+
+export type Market = 'futures-um' | 'spot';
 
 export function isMonthlyKind(kind: DataKind): kind is MonthlyKind {
   return kind === 'fundingRate';
@@ -52,9 +59,12 @@ export function archivePath(ref: ArchiveRef): string {
   }
   const needsInterval = ref.kind === 'klines' || ref.kind === 'premiumIndexKlines';
   if (needsInterval && !ref.interval) throw new Error(`${ref.kind} requires an interval`);
+  const spot = ref.market === 'spot';
+  if (spot && ref.kind !== 'klines') throw new Error(`spot archives: only klines are supported`);
+  const root = spot ? 'data/spot' : 'data/futures/um';
   const folder = needsInterval
-    ? `data/futures/um/${cadence}/${ref.kind}/${ref.symbol}/${ref.interval}`
-    : `data/futures/um/${cadence}/${ref.kind}/${ref.symbol}`;
+    ? `${root}/${cadence}/${ref.kind}/${ref.symbol}/${ref.interval}`
+    : `${root}/${cadence}/${ref.kind}/${ref.symbol}`;
   const stem = needsInterval
     ? `${ref.symbol}-${ref.interval}-${ref.period}`
     : `${ref.symbol}-${ref.kind}-${ref.period}`;
@@ -359,6 +369,7 @@ export function loadKlinesMonth(
   symbol: string,
   month: string,
   interval = '1h',
+  market: Market = 'futures-um',
 ): Kline[] | undefined {
   const csv = readArchiveCsv(cacheDir, {
     kind: 'klines',
@@ -366,6 +377,7 @@ export function loadKlinesMonth(
     period: month,
     interval,
     cadence: 'monthly',
+    ...(market === 'spot' ? { market } : {}),
   });
   return csv === undefined ? undefined : parseKlinesCsv(csv);
 }

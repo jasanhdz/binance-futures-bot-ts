@@ -9,7 +9,10 @@
  *      close_t.
  *   3. The portfolio is marked to market at close_t.
  *   4. The strategy is called with history up to and including bar t (no later bar is
- *      reachable through `StrategyContext`) and returns targets for bar t+1.
+ *      reachable through `StrategyContext`) and returns targets for bar t+1. Funding
+ *      events are visible to the strategy once published: the rate of the interval
+ *      ending at T is known at T, so at the close of bar t it sees events with
+ *      timestamp ≤ close_t (never a later one).
  *
  * Accounting is linear (USD-M): equity = cash + Σ q·price, so PnL = Σ q·Δprice − costs.
  * Margin, liquidation and maintenance requirements are not modelled; the gross leverage
@@ -32,6 +35,13 @@ export interface SymbolHistory {
   readonly volume: Float64Array;
 }
 
+/** Read-only published funding events of one symbol (timestamp ≤ the current bar close). */
+export interface FundingHistory {
+  readonly length: number;
+  readonly timeMs: Float64Array;
+  readonly rate: Float64Array;
+}
+
 export interface StrategyContext {
   /** Panel index of the bar that just closed. */
   readonly index: number;
@@ -40,6 +50,8 @@ export interface StrategyContext {
   readonly symbols: readonly string[];
   /** History up to and including the current bar; later bars are not reachable. */
   history(symbol: string): SymbolHistory;
+  /** Funding events published up to and including `closeTimeMs`; later ones are not reachable. */
+  funding(symbol: string): FundingHistory;
 }
 
 /** Target per symbol: a signal in [−1, 1] (vol-target sizing) or a weight (fixed sizing). */
@@ -65,6 +77,8 @@ export interface CostConfig {
   readonly slippageVolCoef: number;
   /** Multiplier on funding cash flows (1 = actual, 0 = ignore funding). */
   readonly fundingMultiplier: number;
+  /** Per-symbol taker fee overrides (bps), e.g. a spot leg priced at spot fees. */
+  readonly takerFeeBpsBySymbol?: Readonly<Record<string, number>>;
 }
 
 export const DEFAULT_COSTS: CostConfig = Object.freeze({
@@ -220,12 +234,19 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
   }
   const funding: Record<string, FundingEvent[]> = {};
   const fundingCursor: Record<string, number> = {};
+  const fundingColumns: Record<string, { timeMs: Float64Array; rate: Float64Array }> = {};
   for (const symbol of symbols) {
     funding[symbol] = [...(config.funding?.[symbol] ?? [])]
       .map((event) => ({ timeMs: roundFundingTime(event.timeMs), rate: event.rate }))
       .sort((a, b) => a.timeMs - b.timeMs);
     fundingCursor[symbol] = 0;
+    fundingColumns[symbol] = {
+      timeMs: Float64Array.from(funding[symbol], (event) => event.timeMs),
+      rate: Float64Array.from(funding[symbol], (event) => event.rate),
+    };
   }
+  const feeBps = (symbol: string): number =>
+    costs.takerFeeBpsBySymbol?.[symbol] ?? costs.takerFeeBps;
 
   const closeTimeMs = new Float64Array(n);
   const equityCurve = new Float64Array(n);
@@ -339,6 +360,23 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
 
   const historyCache = new Map<string, SymbolHistory>();
   let historyIndex = -1;
+  const fundingView = (symbol: string, closeMs: number): FundingHistory => {
+    const columns = fundingColumns[symbol];
+    if (!columns) throw new Error(`unknown symbol ${symbol}`);
+    // Number of events with timestamp ≤ closeMs (binary search).
+    let lo = 0;
+    let hi = columns.timeMs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (columns.timeMs[mid] <= closeMs) lo = mid + 1;
+      else hi = mid;
+    }
+    return Object.freeze({
+      length: lo,
+      timeMs: columns.timeMs.subarray(0, lo),
+      rate: columns.rate.subarray(0, lo),
+    });
+  };
   const makeContext = (t: number): StrategyContext => ({
     index: t,
     closeTimeMs: panel.openTimeMs[t] + interval,
@@ -365,6 +403,9 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
       });
       historyCache.set(symbol, view);
       return view;
+    },
+    funding(symbol: string): FundingHistory {
+      return fundingView(symbol, panel.openTimeMs[t] + interval);
     },
   });
 
@@ -442,7 +483,7 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
           const vol = cachedVol[symbol];
           if (vol > 0) slipBps += (costs.slippageVolCoef * vol * 10_000) / Math.sqrt(perYear);
         }
-        const fee = (traded * costs.takerFeeBps) / 10_000;
+        const fee = (traded * feeBps(symbol)) / 10_000;
         const slip = (traded * slipBps) / 10_000;
         cash -= delta * price + fee + slip;
         barFees[t] += fee;
