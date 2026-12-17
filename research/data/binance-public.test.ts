@@ -83,6 +83,21 @@ describe('archive layout', () => {
     expect(() => archivePath({ kind: 'klines', symbol: 'X', period: '2026-01-01' })).toThrow();
   });
 
+  it('supports monthly kline archives', () => {
+    expect(
+      archivePath({
+        kind: 'klines',
+        symbol: 'BTCUSDT',
+        period: '2020-01',
+        interval: '1h',
+        cadence: 'monthly',
+      }),
+    ).toBe('data/futures/um/monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2020-01.zip');
+    expect(() =>
+      archivePath({ kind: 'aggTrades', symbol: 'X', period: '2020-01', cadence: 'monthly' }),
+    ).toThrow();
+  });
+
   it('expands date ranges', () => {
     expect(dayRange('2026-08-30', '2026-09-02')).toEqual([
       '2026-08-30',
