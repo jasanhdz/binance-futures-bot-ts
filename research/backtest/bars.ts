@@ -8,7 +8,7 @@
  *   that did not trade.
  * - `loadHourlyKlines` / `loadFundingEvents` read the public data.binance.vision cache.
  */
-import { loadFundingRates, loadKlinesMonth, monthRange } from '../data/binance-public';
+import { type Market, loadFundingRates, loadKlinesMonth, monthRange } from '../data/binance-public';
 import type { FundingEvent } from '../lib/costs';
 
 export const HOUR_MS = 3_600_000;
@@ -175,16 +175,20 @@ export function selectSymbols(panel: Panel, symbols: readonly string[]): Panel {
   return { ...panel, symbols: [...symbols], series };
 }
 
-/** Reads 1h klines of a symbol from cached monthly archives (missing months are skipped). */
+/**
+ * Reads 1h klines of a symbol from cached monthly archives (missing months are skipped).
+ * `market: 'spot'` reads the spot archives (used for the spot leg of cash-and-carry).
+ */
 export function loadHourlyKlines(
   cacheDir: string,
   symbol: string,
   fromDay: string,
   toDay: string,
+  market: Market = 'futures-um',
 ): Bar[] {
   const bars: Bar[] = [];
   for (const month of monthRange(fromDay, toDay)) {
-    const klines = loadKlinesMonth(cacheDir, symbol, month, '1h');
+    const klines = loadKlinesMonth(cacheDir, symbol, month, '1h', market);
     if (!klines) continue;
     for (const k of klines) {
       // Some newer archives use microseconds; normalize to ms.

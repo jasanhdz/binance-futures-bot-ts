@@ -76,3 +76,35 @@ export function panelAt(data: LoadedData, symbols: readonly string[], intervalMs
 export function barsPerDay(intervalMs: number): number {
   return DAY_MS / intervalMs;
 }
+
+/**
+ * Spot 1h klines of `symbols` keyed as `<symbol>.SPOT` (the spot legs of cash-and-carry),
+ * with the same coverage summary (no funding on spot).
+ */
+export function loadSpotHourly(
+  cacheDir: string,
+  symbols: readonly string[],
+  fromDay: string,
+  toDay: string,
+): { hourly: Record<string, Bar[]>; coverage: SymbolCoverage[] } {
+  const hourly: Record<string, Bar[]> = {};
+  const coverage: SymbolCoverage[] = [];
+  for (const symbol of symbols) {
+    const bars = loadHourlyKlines(cacheDir, symbol, fromDay, toDay, 'spot');
+    const key = `${symbol}.SPOT`;
+    hourly[key] = bars;
+    const first = bars[0]?.openTimeMs;
+    const last = bars[bars.length - 1]?.openTimeMs;
+    coverage.push({
+      symbol: key,
+      firstDay: first === undefined ? undefined : day(first),
+      lastDay: last === undefined ? undefined : day(last),
+      hourlyBars: bars.length,
+      missingHours:
+        first === undefined ? 0 : Math.round((last - first) / HOUR_MS) + 1 - bars.length,
+      fundingEvents: 0,
+      firstFundingDay: undefined,
+    });
+  }
+  return { hourly, coverage };
+}
