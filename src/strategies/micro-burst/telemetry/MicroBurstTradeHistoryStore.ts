@@ -36,12 +36,9 @@ export class MicroBurstTradeHistoryStore {
   ): readonly MicroBurstTradeRecord[] {
     if (toInclusive <= fromExclusive) return Object.freeze([]);
     const history = this.histories.get(symbol) ?? [];
-    const start = history.findIndex((trade) => trade.eventTime > fromExclusive);
-    if (start === -1) return Object.freeze([]);
-    const end = history.findIndex(
-      (trade, index) => index >= start && trade.eventTime > toInclusive,
-    );
-    return Object.freeze(history.slice(start, end === -1 ? undefined : end));
+    const start = firstAfter(history, fromExclusive, 0);
+    if (start === history.length) return Object.freeze([]);
+    return Object.freeze(history.slice(start, firstAfter(history, toInclusive, start)));
   }
 
   /** Number of indexed trade identities for a symbol (diagnostics and tests). */
@@ -52,8 +49,8 @@ export class MicroBurstTradeHistoryStore {
   prune(nowMs: number): void {
     const cutoff = nowMs - this.retentionMs;
     for (const [symbol, history] of this.histories) {
-      const firstRetained = history.findIndex((trade) => trade.eventTime > cutoff);
-      if (firstRetained === -1) {
+      const firstRetained = firstAfter(history, cutoff, 0);
+      if (firstRetained === history.length) {
         this.histories.delete(symbol);
         this.identities.delete(symbol);
       } else if (firstRetained > 0) {
@@ -76,6 +73,22 @@ function isValidTrade(trade: MicroBurstTradeRecord): boolean {
     Number.isFinite(trade.quantity) &&
     trade.quantity >= 0
   );
+}
+
+/** First index at or after `from` whose eventTime is strictly greater than `timeMs`. */
+function firstAfter(
+  history: readonly MicroBurstTradeRecord[],
+  timeMs: number,
+  from: number,
+): number {
+  let low = from;
+  let high = history.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (history[middle].eventTime > timeMs) high = middle;
+    else low = middle + 1;
+  }
+  return low;
 }
 
 function upperBound(

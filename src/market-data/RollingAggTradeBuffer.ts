@@ -229,9 +229,20 @@ export class RollingAggTradeBuffer {
   getRecent(maxAgeMs?: number): ReadonlyArray<AggTradeEvent> {
     const requestedWindowMs = maxAgeMs ?? this.maxAgeMs;
     if (this.eventWatermarkMs === null) return [];
-    const cutoff = this.eventWatermarkMs - requestedWindowMs;
-    const start = this.buffer.findIndex((event) => event.eventTime > cutoff);
-    return start === -1 ? [] : this.buffer.slice(start);
+    const start = this.firstIndexAfter(this.eventWatermarkMs - requestedWindowMs);
+    return start === this.buffer.length ? [] : this.buffer.slice(start);
+  }
+
+  /** First buffer index whose eventTime is > timeMs (the buffer is eventTime-ordered). */
+  private firstIndexAfter(timeMs: number): number {
+    let low = 0;
+    let high = this.buffer.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (this.buffer[mid].eventTime > timeMs) high = mid;
+      else low = mid + 1;
+    }
+    return low;
   }
 
   getTakerFlow(maxAgeMs?: number): {
@@ -370,13 +381,16 @@ export class RollingAggTradeBuffer {
         this.confirmGap(pending);
       }
     }
-    while (this.buffer.length > 0 && this.buffer[0].eventTime <= cutoff) {
-      this.buffer.shift();
+    // One splice per expiry batch (not a shift per trade) and no gap-index rebuild unless a gap
+    // actually expired: this runs on every aggTrade.
+    const expired = this.firstIndexAfter(cutoff);
+    if (expired > 0) this.buffer.splice(0, expired);
+    if (this.gapIntervals.some((gap) => gap.endedAtMs < cutoff)) {
+      const retainedGaps = this.gapIntervals.filter((gap) => gap.endedAtMs >= cutoff);
+      this.gapIntervals.splice(0, this.gapIntervals.length, ...retainedGaps);
+      this.gapKeys.clear();
+      for (const gap of this.gapIntervals) this.gapKeys.add(gap.dedupeKey);
     }
-    const retainedGaps = this.gapIntervals.filter((gap) => gap.endedAtMs >= cutoff);
-    this.gapIntervals.splice(0, this.gapIntervals.length, ...retainedGaps);
-    this.gapKeys.clear();
-    for (const gap of this.gapIntervals) this.gapKeys.add(gap.dedupeKey);
     if (this.missingIdentityEventTimeMs !== null && this.missingIdentityEventTimeMs < cutoff)
       this.missingIdentityEventTimeMs = null;
   }
