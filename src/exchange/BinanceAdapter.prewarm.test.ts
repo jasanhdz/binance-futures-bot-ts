@@ -40,7 +40,7 @@ const mockClient = vi.hoisted(() => ({
   futuresLeverage: vi.fn(async (p: any) => ({ symbol: p.symbol, leverage: p.leverage })),
   futuresOrder: vi.fn(async (_p?: any) => ({})),
 }));
-vi.mock('binance-api-node', () => ({ default: vi.fn(() => mockClient) }));
+vi.mock('./binance/UsdmClient', () => ({ createUsdmClient: vi.fn(() => mockClient) }));
 
 import { BinanceExchange } from './BinanceAdapter';
 import { testBinanceConnection } from '../testing/testConfig';

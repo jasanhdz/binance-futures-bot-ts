@@ -33,8 +33,8 @@ const mockClient = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock('binance-api-node', () => ({
-  default: vi.fn(() => mockClient),
+vi.mock('./binance/UsdmClient', () => ({
+  createUsdmClient: vi.fn(() => mockClient),
 }));
 
 import { BinanceExchange } from './BinanceAdapter';
@@ -1132,7 +1132,7 @@ describe('BinanceExchange bracket placement', () => {
     mockClient.futuresOpenOrders.mockRejectedValueOnce(new Error('orders unavailable'));
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve({ ok: true, json: async () => [] })),
+      vi.fn(() => Promise.resolve({ ok: true, text: async () => '[]' })),
     );
     const exchange = new BinanceExchange(logger as any, publicBinanceConnection('mainnet'));
 
