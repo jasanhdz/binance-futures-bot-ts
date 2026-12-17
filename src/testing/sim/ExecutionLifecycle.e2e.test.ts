@@ -182,6 +182,31 @@ describe('e2e: protection failures', () => {
     expect(denials(bot)).toContain('SYMBOL_BLOCKED_AFTER_STOP_FAILURE');
   });
 
+  it('stop confirmed only after max_unprotected_ms (slow lookup) → too late: close + block', async () => {
+    // Testnet third run: the last lookup started before the 3 s limit and answered at 3.57 s.
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'hidden', reads: 5 });
+    for (let i = 0; i < 5; i += 1)
+      bot.exchange.inject('readStopCloseByClientOrderId', { type: 'none' });
+    bot.exchange.inject('readStopCloseByClientOrderId', { type: 'latency', ms: 1_070 });
+    expect(await settle(bot.open(), { stepMs: 50 })).toBe(false);
+    const [entryFill, closeFill] = bot.exchange.trades;
+    const [late] = bot.logged('initial_stop_confirmed_late');
+    expect(late.context).toMatchObject({ maxUnprotectedMs: 3_000 });
+    expect((late.context as { unprotectedMs: number }).unprotectedMs).toBeGreaterThan(3_000);
+    expect(bot.logged('initial_stop_confirmed_by_watcher')).toHaveLength(0);
+    const [closing] = bot.logged('micro_burst_unprotected_position_closing');
+    expect(closing.context).toMatchObject({ reasonDetail: 'STOP_UNCONFIRMED_TIMEOUT' });
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    expect(closeFill.time).toBeGreaterThan(entryFill.time);
+    // The real stop (closePosition) does not outlive the position.
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(0);
+    expect(bot.exchange.calls.sendStopCloseOnce).toBe(1);
+    await settle(bot.reconcile());
+    expect(await settle(bot.open())).toBe(false);
+    expect(denials(bot)).toContain('SYMBOL_BLOCKED_AFTER_STOP_FAILURE');
+  });
+
   it('stop accepted but not yet visible → confirmed by the watcher, position kept', async () => {
     const bot = await boot();
     bot.exchange.inject('sendStopCloseOnce', { type: 'hidden', reads: 2 });

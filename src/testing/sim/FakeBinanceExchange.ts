@@ -137,6 +137,11 @@ export type SimFault =
   | { type: 'hidden'; reads: number }
   /** marketOpen: the process dies in flight; the call never returns (`executed` applies). */
   | { type: 'hang'; executed: boolean }
+  /**
+   * readStopCloseByClientOrderId: the response arrives `ms` later (simulated clock); the
+   * venue state is read when the response is built.
+   */
+  | { type: 'latency'; ms: number }
   /** No fault for this call (lets a queued fault hit a later call). */
   | { type: 'none' };
 
@@ -729,7 +734,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   async readStopCloseByClientOrderId(
     request: IdentifiedStopRequest,
   ): Promise<StopOrderReceipt | null> {
-    this.before('readStopCloseByClientOrderId');
+    const fault = this.before('readStopCloseByClientOrderId');
+    if (fault?.type === 'latency') await new Promise((resolve) => setTimeout(resolve, fault.ms));
     const stop = this.matchingStop(request);
     return stop?.status === 'NEW'
       ? { clientOrderId: stop.clientAlgoId, orderId: stop.algoId }
@@ -1381,11 +1387,12 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   }
 
   /** Counts a read and applies a coded error/timeout fault queued for it. */
-  private before(method: string): void {
+  private before(method: string): SimFault | undefined {
     const fault = this.take(method);
     this.count(method);
     if (fault?.type === 'error') throw this.transport(fault);
     if (fault?.type === 'timeout') throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
+    return fault;
   }
 
   private transport(fault: Extract<SimFault, { type: 'error' }>): Error {

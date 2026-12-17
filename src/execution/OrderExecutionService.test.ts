@@ -92,7 +92,10 @@ function setup(overrides: Partial<OrderExecutionConfig> = {}) {
     now: () => now,
     ...overrides,
   });
-  return { service, exchange, entry, stop, sleep, clock: () => now };
+  const advance = (ms: number) => {
+    now += ms;
+  };
+  return { service, exchange, entry, stop, sleep, clock: () => now, advance };
 }
 
 const intent = (overrides: Parameters<typeof microTestIntent>[0] = {}) =>
@@ -251,6 +254,85 @@ describe('OrderExecutionService (micro entry + durable stop)', () => {
     });
     expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 500, 500, 500, 500, 500]);
     expect(stop.supervise).toHaveBeenCalledTimes(7);
+  });
+
+  it('a watcher confirmation that arrives after max_unprotected_ms is too late: timeout', async () => {
+    // Testnet third run: the last lookup started at ~2.5 s and answered at 3.57 s.
+    const { service, stop, advance } = setup();
+    let call = 0;
+    stop.supervise.mockImplementation(async () => {
+      call += 1;
+      if (call < 6) return false;
+      advance(1_070);
+      return true;
+    });
+    const result = await service.execute(intent());
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      reason: 'BRACKETS_FAILED',
+      metadata: { unprotectedTimeout: true, unprotectedMs: 3_570, positionStillOpen: true },
+    });
+    expect(stop.supervise).toHaveBeenCalledTimes(6);
+    expect(logger.error).toHaveBeenCalledWith(
+      'initial_stop_confirmed_late',
+      expect.objectContaining({ unprotectedMs: 3_570, maxUnprotectedMs: 3_000 }),
+    );
+    expect(logger.info).not.toHaveBeenCalledWith(
+      'initial_stop_confirmed_by_watcher',
+      expect.anything(),
+    );
+  });
+
+  it('accepts a confirmation observed exactly at the deadline', async () => {
+    const { service, stop } = setup();
+    let call = 0;
+    stop.supervise.mockImplementation(async () => (call += 1) === 7);
+    const result = await service.execute(intent());
+    expect(result.status).toBe('OPENED');
+    expect(logger.info).toHaveBeenCalledWith(
+      'initial_stop_confirmed_by_watcher',
+      expect.objectContaining({ unprotectedMs: 3_000 }),
+    );
+  });
+
+  it('measures the unprotected time from the fill, not from the stop send', async () => {
+    const { service, exchange, stop, sleep, advance } = setup();
+    // The position cross-check after the fill takes 400 ms.
+    exchange.readActivePosition
+      .mockReset()
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        advance(400);
+        return { ...position };
+      })
+      .mockResolvedValue({ ...position });
+    stop.supervise.mockResolvedValue(false);
+    const result = await service.execute(intent());
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      metadata: { unprotectedTimeout: true, unprotectedMs: 3_000 },
+    });
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 500, 500, 500, 500, 100]);
+  });
+
+  it('an initial stop confirmed only after the deadline (slow send) is too late too', async () => {
+    const { service, stop, sleep, advance } = setup();
+    stop.supervise.mockImplementationOnce(async () => {
+      advance(3_200);
+      return true;
+    });
+    const result = await service.execute(intent());
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      reason: 'BRACKETS_FAILED',
+      metadata: { unprotectedTimeout: true, unprotectedMs: 3_200 },
+    });
+    expect(stop.supervise).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      'initial_stop_confirmed_late',
+      expect.objectContaining({ unprotectedMs: 3_200 }),
+    );
   });
 
   it('rounds the structural stop away from the entry on the tick grid', async () => {

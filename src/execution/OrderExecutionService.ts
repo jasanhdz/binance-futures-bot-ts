@@ -14,6 +14,10 @@
  *  - ambiguous stop (lost ACK / not yet visible) → a fast watcher re-checks every
  *    `unprotectedCheckIntervalMs`; still unconfirmed after `maxUnprotectedMs` →
  *    BRACKETS_FAILED with `unprotectedTimeout` (same close + block handling).
+ *    The unprotected time runs from the moment the fill is known (`entry_filled`), and a
+ *    confirmation counts only if it is observed within `maxUnprotectedMs`: a lookup that
+ *    started before the limit but answered after it is too late
+ *    (`initial_stop_confirmed_late`), so the limit is never stretched by REST latency.
  *
  * No strategy policy is evaluated here; entry admission lives in MicroEntryExecutor.
  */
@@ -295,6 +299,8 @@ export class OrderExecutionService implements StrategyExecutionPort {
         avgFillPrice: order.avgPrice > 0 ? order.avgPrice : undefined,
       };
       Object.assign(baseMetadata, { fill });
+      // The position exists (unprotected) from here: the unprotected clock starts now.
+      const unprotectedSince = this.now();
       this.logger.info('entry_filled', {
         symbol: intent.symbol,
         side: intent.side,
@@ -408,21 +414,29 @@ export class OrderExecutionService implements StrategyExecutionPort {
         positionQuantity: position.qtyAbs,
         entryPrice,
       };
-      const protectedAtStart = this.now();
+      const maxUnprotectedMs = this.maxUnprotectedMs();
       let stopOk = await this.config.stopCoordinator.supervise(stopInput, protectionIdentity, true);
-      if (stopOk)
-        this.logger.info('initial_stop_confirmed', {
-          symbol: intent.symbol,
-          side: intent.side,
-          tradeId: intent.tradeId,
-          stopPrice,
-          unprotectedMs: this.now() - protectedAtStart,
-        });
-      const rejection = stopOk
-        ? undefined
-        : this.config.stopCoordinator.stopRejection(intent.tradeId);
-      if (!stopOk && !rejection)
-        stopOk = await this.watchUnprotected(stopInput, protectionIdentity, protectedAtStart);
+      let late = false;
+      if (stopOk) {
+        const unprotectedMs = this.now() - unprotectedSince;
+        if (unprotectedMs > maxUnprotectedMs) {
+          // Confirmed, but only after the limit (slow send/lookup): the policy closes.
+          late = true;
+          stopOk = false;
+          this.logInitialStopLate(stopInput, unprotectedMs, maxUnprotectedMs);
+        } else
+          this.logger.info('initial_stop_confirmed', {
+            symbol: intent.symbol,
+            side: intent.side,
+            tradeId: intent.tradeId,
+            stopPrice,
+            unprotectedMs,
+          });
+      }
+      const rejection =
+        stopOk || late ? undefined : this.config.stopCoordinator.stopRejection(intent.tradeId);
+      if (!stopOk && !rejection && !late)
+        stopOk = await this.watchUnprotected(stopInput, protectionIdentity, unprotectedSince);
       if (!stopOk) {
         // Ownership is preserved for the caller, which closes through the durable
         // close coordinator and blocks the symbol (MicroEntryExecutor).
@@ -440,7 +454,7 @@ export class OrderExecutionService implements StrategyExecutionPort {
           protectionPending: true,
           ...(rejection
             ? { stopRejected: true, stopRejectCode: rejection.code }
-            : { unprotectedTimeout: true, unprotectedMs: this.now() - protectedAtStart }),
+            : { unprotectedTimeout: true, unprotectedMs: this.now() - unprotectedSince }),
           reasonDetail: rejection
             ? `INITIAL_STOP_REJECTED_${rejection.code}`
             : (this.config.stopCoordinator.blockedReason() ?? 'INITIAL_STOP_UNCONFIRMED'),
@@ -524,16 +538,18 @@ export class OrderExecutionService implements StrategyExecutionPort {
   /**
    * Dedicated fast watcher for an initial stop whose placement is ambiguous (lost
    * ACK, not yet visible). Observation only (`allowFresh = false`): it never sends a
-   * second stop. Returns true as soon as the stop is confirmed, false once the
-   * position has been unprotected for `maxUnprotectedMs`.
+   * second stop. Returns true as soon as the stop is confirmed within
+   * `maxUnprotectedMs` of `startedAt` (the fill), false once the position has been
+   * unprotected that long — including a confirmation whose lookup answered after the
+   * limit (deterministic: the limit is not stretched by the latency of the last lookup).
    */
   private async watchUnprotected(
     input: Parameters<OrderExecutionConfig['stopCoordinator']['supervise']>[0],
     samePosition: () => boolean,
     startedAt: number,
   ): Promise<boolean> {
-    const interval = Math.max(1, this.config.unprotectedCheckIntervalMs ?? 500);
-    const maxMs = Math.max(interval, this.config.maxUnprotectedMs ?? 3_000);
+    const interval = this.unprotectedCheckIntervalMs();
+    const maxMs = this.maxUnprotectedMs();
     this.logger.warn('initial_stop_unconfirmed_watching', {
       symbol: input.symbol,
       tradeId: input.parentTradeId,
@@ -544,6 +560,11 @@ export class OrderExecutionService implements StrategyExecutionPort {
       await this.sleep(Math.min(interval, Math.max(0, maxMs - (this.now() - startedAt))));
       if (!samePosition()) return false;
       if (await this.config.stopCoordinator.supervise(input, samePosition, false)) {
+        const unprotectedMs = this.now() - startedAt;
+        if (unprotectedMs > maxMs) {
+          this.logInitialStopLate(input, unprotectedMs, maxMs);
+          break;
+        }
         this.logger.info('initial_stop_confirmed_by_watcher', {
           symbol: input.symbol,
           tradeId: input.parentTradeId,
@@ -559,6 +580,28 @@ export class OrderExecutionService implements StrategyExecutionPort {
       unprotectedMs: this.now() - startedAt,
     });
     return false;
+  }
+
+  private unprotectedCheckIntervalMs(): number {
+    return Math.max(1, this.config.unprotectedCheckIntervalMs ?? 500);
+  }
+
+  private maxUnprotectedMs(): number {
+    return Math.max(this.unprotectedCheckIntervalMs(), this.config.maxUnprotectedMs ?? 3_000);
+  }
+
+  private logInitialStopLate(
+    input: { symbol: string; parentTradeId: string },
+    unprotectedMs: number,
+    maxUnprotectedMs: number,
+  ): void {
+    this.logger.error('initial_stop_confirmed_late', {
+      symbol: input.symbol,
+      tradeId: input.parentTradeId,
+      unprotectedMs,
+      maxUnprotectedMs,
+      policy: 'confirmation after max_unprotected_ms does not count: close and block',
+    });
   }
 
   private async reconcileAmbiguousMarketOpen(
