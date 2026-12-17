@@ -3,7 +3,8 @@
  *
  * - URL layout, download with SHA-256 checksum verification and a resumable local cache
  *   (a verified archive is never downloaded again; a 404 is remembered as missing).
- * - Parsers for aggTrades, 1m klines and funding-rate CSVs, plus a compact binary cache of
+ * - Parsers for aggTrades, klines, funding-rate and daily `metrics` (5-minute open interest,
+ *   long/short ratios, taker volume ratio) CSVs, plus a compact binary cache of
  *   parsed aggTrades so repeated analyses do not re-parse ~100 MB CSVs.
  *
  * Library only; the CLI is `binance-public-cli.ts` (`npm run research:data:download`).
@@ -16,7 +17,13 @@ import { readZipEntries } from './zip';
 export const BINANCE_PUBLIC_BASE_URL = 'https://data.binance.vision';
 export const DEFAULT_CACHE_DIR = join(__dirname, 'cache', 'binance-public');
 
-export type DailyKind = 'aggTrades' | 'klines' | 'bookTicker' | 'premiumIndexKlines';
+/**
+ * Daily kinds. `metrics` = 5-minute open interest, top-trader and global long/short ratios
+ * and taker buy/sell volume ratio (published from 2020-09 for BTCUSDT and from 2021-12 for
+ * most other perpetuals). Binance does not publish `liquidationSnapshot` for USD-M (only
+ * COIN-M, from 2023-06), so it is not offered here.
+ */
+export type DailyKind = 'aggTrades' | 'klines' | 'bookTicker' | 'premiumIndexKlines' | 'metrics';
 export type MonthlyKind = 'fundingRate';
 export type DataKind = DailyKind | MonthlyKind;
 
@@ -291,6 +298,73 @@ export function parseFundingRateCsv(text: string): FundingRateRow[] {
   const rows: FundingRateRow[] = [];
   for (const row of csvRows(text)) rows.push({ timeMs: Number(row[0]), rate: Number(row[2]) });
   return rows;
+}
+
+/** One 5-minute snapshot of the daily `metrics` archive. */
+export interface MetricsRow {
+  /** Snapshot time (`create_time`, UTC) in ms. */
+  readonly timeMs: number;
+  /** Open interest in contracts (base asset). */
+  readonly openInterest: number;
+  /** Open interest in USDT. */
+  readonly openInterestValue: number;
+  /** Top traders' long/short ratio by accounts. */
+  readonly topTraderAccountRatio: number;
+  /** Top traders' long/short ratio by positions. */
+  readonly topTraderPositionRatio: number;
+  /** Global long/short account ratio. */
+  readonly longShortAccountRatio: number;
+  /** Taker buy/sell volume ratio. */
+  readonly takerBuySellRatio: number;
+}
+
+function parseUtcTimestamp(value: string): number {
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  return Date.parse(`${trimmed.replace(' ', 'T')}Z`);
+}
+
+const optionalNumber = (value: string | undefined): number =>
+  value === undefined || value.trim() === '' ? Number.NaN : Number(value);
+
+/**
+ * Parses `create_time,symbol,sum_open_interest,sum_open_interest_value,
+ * count_toptrader_long_short_ratio,sum_toptrader_long_short_ratio,count_long_short_ratio,
+ * sum_taker_long_short_vol_ratio`. Rows come unordered and sometimes duplicated: the
+ * result is sorted by time with duplicates (same timestamp) dropped.
+ */
+export function parseMetricsCsv(text: string): MetricsRow[] {
+  const rows: MetricsRow[] = [];
+  for (const row of csvRows(text)) {
+    const timeMs = parseUtcTimestamp(row[0]);
+    if (!Number.isFinite(timeMs)) continue;
+    rows.push({
+      timeMs,
+      openInterest: optionalNumber(row[2]),
+      openInterestValue: optionalNumber(row[3]),
+      topTraderAccountRatio: optionalNumber(row[4]),
+      topTraderPositionRatio: optionalNumber(row[5]),
+      longShortAccountRatio: optionalNumber(row[6]),
+      takerBuySellRatio: optionalNumber(row[7]),
+    });
+  }
+  rows.sort((a, b) => a.timeMs - b.timeMs);
+  return rows.filter((row, index) => index === 0 || rows[index - 1].timeMs !== row.timeMs);
+}
+
+/** Metrics snapshots of the given days from cached daily archives (sorted, deduplicated). */
+export function loadMetricsDays(
+  cacheDir: string,
+  symbol: string,
+  days: readonly string[],
+): MetricsRow[] {
+  const rows: MetricsRow[] = [];
+  for (const day of days) {
+    const csv = readArchiveCsv(cacheDir, { kind: 'metrics', symbol, period: day });
+    if (csv !== undefined) rows.push(...parseMetricsCsv(csv));
+  }
+  rows.sort((a, b) => a.timeMs - b.timeMs);
+  return rows.filter((row, index) => index === 0 || rows[index - 1].timeMs !== row.timeMs);
 }
 
 // ---------------------------------------------------------------------------
