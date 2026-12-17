@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — memoria acotada y CPU del market data
+
+- **Libro de órdenes acotado**: nueva clave `market_data.book_max_levels_per_side` (1000,
+  mínimo 100). `OrderBookSide` guarda cada lado como arrays ordenados y recorta los niveles
+  lejanos de forma amortizada; si la profundidad consumida (20 niveles) llegara a la zona
+  recortada, el libro se resincroniza en vez de servir niveles incompletos. Antes los
+  niveles se acumulaban entre resyncs y cada diff ordenaba el mapa entero cuatro veces.
+- **CPU**: lectura del top-N sin ordenar, historia temporal del libro guardada como copias
+  congeladas reutilizables por `copyObservation`, búsqueda binaria en la historia de trades
+  del tracker y en `RollingAggTradeBuffer` (sin `shift` por trade). Benchmark offline
+  (11 símbolos, 10 Hz, 10 min simulados): ~17,5 s → ~0,8 s de CPU por minuto simulado.
+- **Tracker de outcomes acotado**: poda de señales/episodios cerrados (y tras la
+  recuperación de arranque) e ids completados con retención de 1 h / 10 000. Antes crecían
+  con cada señal y cada señal reconstruía y re-persistía todos los episodios históricos.
+- **Observador prospectivo**: al llenarse, desaloja la entrada completada más antigua; antes
+  las primeras 256 entradas lo llenaban para siempre y todas las siguientes se descartaban.
+- `npm run bench:market-data` (y `:profile` con `--cpu-prof`) en `research/bench/`.
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`

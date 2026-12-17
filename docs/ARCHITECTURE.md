@@ -152,6 +152,8 @@ trailing para posiciones **no** micro), `PositionOwnership.ts`.
 `RollingAggTradeBuffer.ts`, `CandleDataPlane.ts` + `MarketDataCandleProvider.ts` +
 `CandleIntegrity.ts`, `BenchmarkMarketData.ts` (BTC), `LiquidityVoidDetector.ts` +
 `SharedLiquidityState.ts` (estrés de liquidez), `MarketSnapshotProvider.ts`.
+`OrderBookSide.ts`: un lado del libro como arrays ordenados (peor → mejor), acotado a
+`market_data.book_max_levels_per_side` (ver "Memoria acotada").
 
 ### `exchange/`
 `Exchange.ts` (puertos: lo que el resto del código puede pedir al exchange),
@@ -282,6 +284,33 @@ Paso a paso:
   hostname, encarnación y hora de arranque); dos procesos con el mismo `data_dir` y entorno
   no pueden escribir a la vez. Un lock cuyo proceso está muerto en este host se recupera
   con un warning (ver RUNBOOK, "Locks de journal tras un crash").
+
+## Memoria acotada
+
+Todo lo que vive en memoria durante una sesión larga tiene un tope por tamaño o por
+tiempo; nada crece con el número de eventos, señales o reconexiones.
+
+| Estructura | Tope | Qué se desaloja |
+| ---------- | ---- | --------------- |
+| Libro de órdenes (`SynchronizedOrderBook` / `OrderBookSide`) | `market_data.book_max_levels_per_side` niveles por lado (1000), con holgura amortizada del 25 % | Los niveles más lejanos del toque. Los precios más allá del último nivel recortado pasan a ser "desconocidos": se ignoran inserciones ahí y, si los 20 niveles que leen los consumidores (`ORDER_BOOK_FEATURE_DEPTH`) dejaran de estar en la zona conocida, el libro se resincroniza (`consumed depth reached trimmed price levels`). Un snapshot REST que llena los 1000 niveles fija la misma frontera. Mínimo de la clave: 100 (5× la profundidad consumida). |
+| Historia temporal del libro | 500 observaciones | La más antigua. |
+| `RollingAggTradeBuffer` | 5 min de tiempo de evento y 50 000 trades | Lo expirado/excedente. |
+| Historia de trades del tracker de outcomes | 10 min de tiempo de evento | Lo expirado. |
+| Tracker de outcomes: pendientes | 500 | El pendiente más antiguo (`EVICTED_CAPACITY`). |
+| Tracker de outcomes: señales conocidas y episodios | Episodios abiertos + 5 min de gracia | Episodios cerrados (todas sus ventanas terminaron más de 5 min antes de la señal más reciente del mismo símbolo/lado) sin pendientes; ya están persistidos. Se poda también al terminar la recuperación de arranque (no durante, para que los episodios recuperados conserven su id). |
+| Tracker de outcomes: ids completados | 1 h de tiempo de señal y 10 000 ids | Los más antiguos (la idempotencia más allá la dan el journal y SQLite). |
+| Observador prospectivo de salidas | `maxEntries` (256) | La entrada completada más antigua; las activas nunca se desalojan. |
+| Guardia de señales duplicadas, dedupe de instantáneas, colas de observación | Tope propio por tamaño/tiempo | Lo más antiguo. |
+
+Mapas por símbolo, por motivo de rechazo o por operación abierta están acotados por el
+universo, el vocabulario de motivos o las posiciones abiertas. Los índices en memoria de
+journals duraderos (`MicroBurstOutcomeJournal.writtenIds`, `ExecutionJournal`) crecen con
+el contenido del journal, no con el tiempo de sesión.
+
+Coste de CPU: `npm run bench:market-data` reproduce offline 11 símbolos con diffs de 100 ms
+y aggTrades por el libro, los buffers, la construcción de contexto micro y el tracker de
+outcomes (ver `research/README.md`); `npm run bench:market-data:profile` añade
+`--cpu-prof`.
 
 ## Persistencia
 
