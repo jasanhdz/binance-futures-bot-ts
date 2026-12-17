@@ -1,7 +1,7 @@
 # research/
 
-Offline research tooling for the Micro Burst strategy. Nothing in this folder is part
-of the production build (`tsconfig.build.json` compiles `src/` only) and the live bot
+Offline research tooling for Micro Burst and candidate strategies (e.g. trend following).
+Nothing in this folder is part of the production build (`tsconfig.build.json` compiles `src/` only) and the live bot
 never imports from here. The code is still type-checked (`npm run typecheck`), linted
 and tested (`npm test`) in CI, so it keeps compiling against the current `src/`.
 
@@ -18,7 +18,8 @@ the Binance read-only credentials of `research:audit:account`, loaded through
 | `data/`    | Public Binance USD-M archives (data.binance.vision, no keys): downloader, zip/CSV parsers; gitignored cache in `data/cache/`.                                    |
 | `signals/` | Generic signal files: recorded micro-burst intents, and `approx-v1` (kline-only approximation of the micro trigger).                                            |
 | `edge/`    | Strategy-agnostic edge tooling on public trades: breakeven/paths, control baselines, maker simulation, horizon grid, CSV returns.                                |
-| `lib/`     | Statistics (day-block bootstrap, PF, multiple testing) and the cost model (fees, slippage, funding).                                                            |
+| `backtest/` | Generic multi-symbol candle backtester (next-bar execution, fees/slippage/funding, vol targeting, leverage cap, controls, walk-forward) and the trend study. |
+| `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
 | `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
 | `shared/`  | Small CLI helpers.                                                                                                                                              |
 
@@ -52,6 +53,22 @@ npm run research:simulate:maker -- --signals research/data/cache/signals/approx.
 npm run research:analyze:horizons -- --signals research/data/cache/signals/approx.jsonl
 npm run research:analyze:returns -- --csv trades.csv --value-col net_bps --time-col entry_ms
 ```
+
+```bash
+# Candle backtests (offline after the download; outputs default to research/data/cache/reports)
+S=BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,LINKUSDT,LTCUSDT,AVAXUSDT,DOTUSDT,TRXUSDT
+npm run research:data:download -- --kind klines --interval 1h --monthly --symbols $S --from 2020-01-01 --to 2026-11-30
+npm run research:data:download -- --kind fundingRate --symbols $S --from 2020-01-01 --to 2026-11-30
+npm run research:backtest -- --rules tsmom:60 --symbols BTCUSDT,ETHUSDT --from 2020-01-01 --to 2026-11-30 \
+  --periods IS:2020-01-01:2023-12-31,OOS:2024-01-01:2026-11-30 --controls 50
+npm run research:backtest:trend-study            # pre-registered trend-following v1
+```
+
+The backtester (`backtest/engine.ts`) takes OHLCV panels (1h klines resampled to 4h/1d),
+funding events and a strategy `(history up to bar t) → targets`; targets are executed at
+the next bar open, and the strategy API cannot reach later bars (tested). Any future
+candle strategy can reuse it through `Strategy` / `perSymbol` in `backtest/strategies.ts`.
+Study: [trend-following v1](../docs/research/reports/2026-12-trend-following-v1.md).
 
 Signals are JSONL of `{id, source, symbol, ts, side, entryRef?, stopPrice?, targetPrice?,
 stopBps?, targetBps?, levelPrice?}`; any future strategy that writes this shape can reuse

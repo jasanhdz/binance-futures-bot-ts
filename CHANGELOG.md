@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — investigación: backtester de velas y tendencia v1
+
+- **`npm run research:backtest`**: backtester genérico de velas multi-símbolo
+  (`research/backtest/`): ejecución en la apertura de la barra siguiente (la API de
+  estrategia no alcanza barras futuras; test), comisión taker + slippage por lado, funding
+  real con signo, objetivo de volatilidad con tope de apalancamiento (2× por defecto,
+  nunca más de 3×), banda de no-operar, registro de operaciones, métricas diarias con IC
+  por bootstrap de meses, controles RANDOM / SIGN_FLIP / comprar y mantener / efectivo y
+  walk-forward.
+- **`npm run research:backtest:trend-study`**: estudio pre-registrado de seguimiento de
+  tendencia v1 (26 configuraciones). Resultado: no significativo fuera de muestra; no se
+  implementa (ver
+  [informe](docs/research/reports/2026-12-trend-following-v1.md)).
+- **`research:data:download --monthly`**: velas en ficheros mensuales (historias largas).
+- `research/lib/stats.ts`: Sharpe probabilístico y deflactado, cuantil normal.
+
 ## Unreleased — kit de validación en testnet
 
 - **`config/bot.testnet-live.yaml`**: testnet + `mode: live` con riesgo conservador

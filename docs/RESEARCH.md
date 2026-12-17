@@ -22,6 +22,7 @@ flowchart LR
 | **Analyze** | `research:analyze:signals`, `research:analyze:trades` | Informes de señales shadow y resultados por horizonte; paper trades por símbolo. |
 | **Audit** | `research:audit:account` | Auditoría de la cuenta real (solo GET firmados), reconciliada con el estado local. |
 | **Edge** | `research:data:download` (datos públicos de data.binance.vision), `research:data:signals`, `research:analyze:breakeven`, `research:analyze:baselines`, `research:simulate:maker`, `research:analyze:horizons`, `research:analyze:returns` | Trayectorias MFE/MAE tras latencia, bruto vs neto con costes, señal frente a controles, entradas maker y rejillas de horizonte, con IC por bootstrap de días. Válido para cualquier estrategia que escriba señales `{symbol, ts, side, …}`. |
+| **Backtest de velas** | `research:data:download -- --kind klines --interval 1h --monthly`, `research:backtest`, `research:backtest:trend-study` | Backtester genérico multi-símbolo (ejecución en la apertura de la barra siguiente, comisión + slippage por lado, funding real con signo, objetivo de volatilidad, tope de apalancamiento ≤ 3×), con controles RANDOM / SIGN_FLIP / comprar y mantener / efectivo, walk-forward, IC por bootstrap de meses y Sharpe deflactado. |
 
 Reglas: `research/` puede importar de `src/`, nunca al revés; la investigación nunca envía,
 cancela ni modifica órdenes; las salidas van a directorios fuera del repo. Todos los
@@ -72,6 +73,7 @@ ventaja bruta frente a controles.
 | Fecha | Estudio | Conclusión |
 | ----- | ------- | ---------- |
 | 2026-12 | [Micro-burst: ¿hay ventaja neta? (v1)](research/reports/2026-12-micro-burst-edge-v1.md) | Sin ventaja bruta (274 episodios registrados: +0,22 bps [−1,90, +2,31]; neto taker −12,15 [−14,31, −10,16]); maker y horizontes de 15–60 min tampoco. Recomendación: descartar micro-burst. |
+| 2026-12 | [Seguimiento de tendencia lento en perpetuos USD-M (v1)](research/reports/2026-12-trend-following-v1.md) | Ventaja neta en el punto pero no significativa OOS: el conjunto de 6 reglas 1d largo/corto gana +75,5 % en 2024-01 → 2026-11 (Sharpe 0,97 [−0,21, 2,16], DD 23,9 %, costes 20 % del bruto) y supera al 99,5 % de los controles RANDOM, pero 0 de 26 configuraciones tienen el IC del rendimiento > 0 y el walk-forward da Sharpe 0,03. Recomendación: no implementar; candidata congelada para una v2 sobre datos nuevos; siguiente hipótesis: carry de funding. |
 
 ## Backlog de ideas (hipótesis sin validar)
 
@@ -82,8 +84,8 @@ Ninguna está probada. Son candidatas para el proceso de arriba, no recomendacio
 | Entradas maker / post-only | Entrar con órdenes límite reduce la comisión de ~10 bps i/v a casi la mitad o menos. | El problema principal medido es el coste frente a movimientos de 0–5 bps. | Selección adversa y órdenes no ejecutadas. **Probado con la señal micro en el estudio v1: no la rescata** (selección adversa, bruto nulo). |
 | Horizontes más largos (15–60 min) | Movimientos esperados mayores hacen pequeña la comisión relativa. | Mismo motor de niveles, otra escala. | Menos operaciones; stops más anchos = menos tamaño. **Probado con la señal micro en el estudio v1: 0 de 60 celdas positivas.** |
 | Menos símbolos y más líquidos | Spreads y slippage menores en BTC/ETH. | Reduce costes ocultos. | Menos oportunidades. |
-| Carry de funding / basis | Cobrar funding con exposición cubierta. | No depende de predecir dirección a corto plazo. | Requiere spot o cobertura; riesgo de cambio de funding. |
+| Carry de funding / basis | Cobrar funding con exposición cubierta. | No depende de predecir dirección a corto plazo. El estudio de tendencia v1 mide un funding grande y persistente (BTC: 12–31 % anual en 2020, 2021 y 2024). **Siguiente candidata.** | Requiere spot o cobertura; riesgo de cambio de funding. |
 | Reversión tras cascadas de liquidación | Tras liquidaciones masivas el precio sobre-reacciona y revierte. | Evento identificable con datos públicos. | Pocos eventos; colas muy gruesas. |
-| Tendencia en 4h con apalancamiento bajo | Seguimiento de tendencia lento, pocas operaciones. | Costes despreciables por operación. | Drawdowns largos; otra estrategia distinta. |
+| Tendencia en 4h con apalancamiento bajo | Seguimiento de tendencia lento, pocas operaciones. | Costes despreciables por operación. | Drawdowns largos; otra estrategia distinta. **Probado en el estudio de tendencia v1: Sharpe OOS positivo (mediana 0,53 en 26 celdas) pero no significativo; 4h no mejora a 1d y las reglas rápidas en 4h pierden por costes.** |
 
 Para implementar una estrategia nueva: [CONTRIBUTING.md](../CONTRIBUTING.md#añadir-una-estrategia-nueva).
