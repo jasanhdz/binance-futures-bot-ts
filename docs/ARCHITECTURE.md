@@ -259,9 +259,11 @@ Paso a paso:
    con digest) y se registra la apertura.
 7. Supervisión cada `runtime.tick_interval_ms` (y de inmediato ante eventos del
    user-data stream): stop primero, después la política de salida de micro-burst.
-8. Cierre: `CloseAccounting` lo registra una vez; `SettlementReconciler` obtiene la
-   liquidación neta exacta (fills, comisiones, funding) y la añade al ledger. Hasta
-   entonces el símbolo queda en cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
+8. Cierre: `SettlementReconciler` obtiene la liquidación neta exacta (fills, comisiones,
+   funding) y la añade al ledger; con ella `CloseAccounting` registra el cierre una vez
+   (fila `CLOSED` del historial con el PnL neto, resultado de sesión para el stop de
+   pérdida diaria y el cooldown, mensaje de salida). Hasta entonces el símbolo queda en
+   cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
 
 ## Modelo de concurrencia
 

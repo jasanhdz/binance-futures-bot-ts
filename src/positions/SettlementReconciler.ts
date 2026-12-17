@@ -25,6 +25,17 @@ export interface SettlementReconcilerDeps {
   logger: Logger;
   /** Research bus notified when a real position is known closed. */
   publishClosed?: (tradeId: string, closedAtMs: number) => void;
+  /**
+   * Records the verified close once (trade history row with the exact net PnL, session
+   * risk outcome, exit notification). Daily loss stop and cooldown read these rows.
+   */
+  recordVerifiedClose?: (input: {
+    symbol: string;
+    state: ReturnType<StateStore['get']>;
+    identity: MicroBurstSettlementIdentity;
+    netPnlUsdt: number;
+    exitPrice?: number;
+  }) => Promise<void>;
 }
 
 /**
@@ -176,6 +187,29 @@ export class SettlementReconciler {
         netPnlUsdt: result.netPnlUsdt,
         halted: ledger.snapshot().halted,
       });
+      // At most once: after the quarantine is durably cleared, this trade is never
+      // awaiting settlement again. A failure here is logged, never re-verified.
+      const closeFills = evidence.fills.filter((fill) => fill.orderId !== identity.entryOrderId);
+      const closedQuantity = closeFills.reduce((sum, fill) => sum + fill.quantity, 0);
+      await this.deps
+        .recordVerifiedClose?.({
+          symbol,
+          state: store.get(),
+          identity,
+          netPnlUsdt: result.netPnlUsdt,
+          exitPrice:
+            closedQuantity > 0
+              ? closeFills.reduce((sum, fill) => sum + fill.price * fill.quantity, 0) /
+                closedQuantity
+              : undefined,
+        })
+        .catch((error: unknown) =>
+          this.deps.logger.error('micro_burst_verified_close_not_recorded', {
+            symbol,
+            tradeId: identity.tradeId,
+            error: String(error),
+          }),
+        );
     } catch {
       // Accounting outages do not stop protection or replay any market mutation.
       this.deps.logger.error('micro_burst_net_settlement_pending', {

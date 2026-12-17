@@ -22,6 +22,8 @@ export interface ExitFacts {
   finalRoe?: number;
   pnl?: number;
   pnlEstimated?: boolean;
+  /** When the position actually closed (defaults to now). */
+  closedAtMs?: number;
 }
 
 export function calculateRoe(
@@ -104,7 +106,8 @@ export class CloseAccounting {
     const finalRoe =
       exit?.finalRoe ?? calculateRoe(side, entryPrice || exitPrice, exitPrice, leverage);
     const pnl = exit?.pnl;
-    const durationMs = Date.now() - (botState.lastEntryAt || Date.now());
+    const closedAtMs = exit?.closedAtMs ?? Date.now();
+    const durationMs = closedAtMs - (botState.lastEntryAt || closedAtMs);
     const exitType = describeExit({
       reason,
       pnl,
@@ -137,7 +140,7 @@ export class CloseAccounting {
       mode: this.deps.tradingMode(),
       side,
       opened_at: botState.lastEntryAt ? new Date(botState.lastEntryAt).toISOString() : undefined,
-      closed_at: new Date().toISOString(),
+      closed_at: new Date(closedAtMs).toISOString(),
       entry_price: entryPrice || undefined,
       exit_price: exitPrice,
       quantity: botState.lastEntryQty,
@@ -176,7 +179,7 @@ export class CloseAccounting {
         symbol,
         tradeId,
         pnlUsdt: pnl!,
-        closedAt: Date.now(),
+        closedAt: closedAtMs,
         reason,
       });
     }
@@ -190,7 +193,7 @@ export class CloseAccounting {
       if (lossStrategyId === 'MANUAL' || lossStrategyId === 'MICRO_BURST') {
         await this.deps.lossStates.record(lossStrategyId, this.deps.tradingMode(), {
           tradeId,
-          closedAt: new Date().toISOString(),
+          closedAt: new Date(closedAtMs).toISOString(),
           pnlUsdt: pnl!,
         });
         logger.info('strategy_loss_streak_updated', {
