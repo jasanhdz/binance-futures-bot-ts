@@ -805,7 +805,8 @@ describe('strategies.funding_xs and strategies.combo_trend_funding', () => {
       mode: 'off',
       paper_equity_usdt: 10_000,
     });
-    expect(config.telegram.notifications.funding_daily_summary).toBe(true);
+    expect(config.telegram.notifications.funding_daily_summary).toBe('reports');
+    expect(config.telegram.notifications.combo_daily_summary).toBe('reports');
   });
 
   it('rejects live for funding_xs and the combo in every environment', () => {

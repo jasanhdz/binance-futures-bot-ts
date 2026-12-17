@@ -82,8 +82,9 @@ tras el cierre y, por fuerza mayor (un *delisting*), un subconjunto del U12; ver
   y, tras una caída, los días perdidos se procesan en orden.
 - Eventos de log: `funding_xs_paper_started`, `funding_xs_targets_computed`,
   `funding_xs_funding_accrued`, `funding_xs_rebalanced`, `funding_xs_daily_summary`,
-  `funding_xs_data_not_ready`, `funding_xs_disabled`. Resumen diario por Telegram
-  (`telegram.notifications.funding_daily_summary`).
+  `funding_xs_data_not_ready`, `funding_xs_disabled`. Resumen diario por Telegram en
+  el canal de **reportes** (`telegram.notifications.funding_daily_summary`:
+  `reports | alerts | off`); `PORTFOLIO_DISABLED`/`PORTFOLIO_STALE` van a **alertas**.
 
 ## Plan de shadow
 

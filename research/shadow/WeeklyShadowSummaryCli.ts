@@ -11,7 +11,7 @@ import { optionValue, printHelp, wantsHelp } from '../shared/cli';
 import { loadData } from '../backtest/data';
 import { DATA_FROM, U12 } from '../backtest/frozenCandidates';
 import { downloadMonitorData } from '../monitor/monitorData';
-import { sendSummaryToTelegram } from '../monitor/telegram';
+import { sendReportToTelegram } from '../monitor/telegram';
 import {
   buildWeeklySummary,
   formatWeeklyMarkdown,
@@ -37,7 +37,9 @@ Options:
   --download          download missing public archives first (data.binance.vision, no keys)
   --no-research       skip the tracking against research
   --out-dir <dir>     where to write YYYY-Www.md/.json (default <data-dir>/reports/weekly)
-  --telegram          send the short summary if TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are set
+  --telegram          send the short summary to the Telegram REPORTS channel
+                      (TELEGRAM_REPORTS_BOT_TOKEN/TELEGRAM_REPORTS_CHAT_ID; falls back to
+                      the alerts bot TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID)
   --env-file <path>   secrets file for --telegram (default .env at the repo root)
   --help              show this help
 
@@ -51,7 +53,7 @@ function log(message: string): void {
   process.stderr.write(`${new Date().toISOString().slice(11, 19)} ${message}\n`);
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   if (wantsHelp(argv)) {
     printHelp(HELP);
     return 0;
@@ -108,7 +110,13 @@ async function main(argv: readonly string[]): Promise<number> {
   log(`wrote ${join(outDir, `${week.id}.md`)} and .json`);
   if (argv.includes('--telegram')) {
     try {
-      await sendSummaryToTelegram({ text: short, envFile: optionValue(argv, '--env-file'), log });
+      // Reports channel (TELEGRAM_REPORTS_*, falling back to the alerts bot) via TelegramChannels.
+      await sendReportToTelegram({
+        text: short,
+        envFile: optionValue(argv, '--env-file'),
+        log,
+        what: 'weekly summary',
+      });
     } catch (error) {
       log(`telegram: send failed (${(error as Error).message})`);
       return 1;
@@ -117,12 +125,13 @@ async function main(argv: readonly string[]): Promise<number> {
   return summary.portfolios.some((p) => p.status === 'DESVIO') ? 2 : 0;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error) => {
-    process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : error}\n`);
-    process.exitCode = 1;
-  },
-);
+if (require.main === module)
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : error}\n`);
+      process.exitCode = 1;
+    },
+  );

@@ -68,6 +68,8 @@ export function composeTrendEnsembleShadow(input: {
   dataDir: string;
   logger: Logger;
   notify?: (text: string) => Promise<void>;
+  /** Alerts channel for live risk events; falls back to `notify` when absent. */
+  alert?: (text: string) => Promise<void>;
   /** Timer seam of the live monitor (tests). */
   setInterval?: (callback: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
@@ -123,6 +125,7 @@ export function composeTrendEnsembleShadow(input: {
             ),
           logger,
           notify: input.notify,
+          alert: input.alert,
         })
       : undefined;
   const scheduler = new DailyPortfolioScheduler({

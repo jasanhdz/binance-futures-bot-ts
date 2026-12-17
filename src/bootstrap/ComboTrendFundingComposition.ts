@@ -29,6 +29,8 @@ export function composeComboTrendFunding(input: {
   sleeveDelaysMs: readonly number[];
   dataDir: string;
   logger: Logger;
+  /** Daily summary sender (channel per `telegram.notifications.combo_daily_summary`). */
+  notify?: (text: string) => Promise<void>;
 }): PortfolioStrategyRuntime | undefined {
   const { settings, logger } = input;
   if (settings.mode === 'off') return undefined;
@@ -40,6 +42,7 @@ export function composeComboTrendFunding(input: {
     paperEquityUsdt: settings.paperEquityUsdt,
     expectedDelayMs: delayMs,
     logger,
+    notify: input.notify,
   });
   const scheduler = new DailyPortfolioScheduler({
     job: { name: 'combo_trend_funding', runDue: () => combo.runDue() },

@@ -65,7 +65,7 @@ describe('TelegramService', () => {
     expect(unconfigured.isConfigured).toBe(false);
     await expect(unconfigured.sendAlert('startup')).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalledWith('telegram_send_skipped_not_configured');
+    expect(logger.warn).toHaveBeenCalledWith('telegram_send_skipped_not_configured', {});
   });
 
   it('reports transport failures at warn (never error, which would loop back to Telegram)', async () => {

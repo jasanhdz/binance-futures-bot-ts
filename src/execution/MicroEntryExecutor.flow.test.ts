@@ -514,7 +514,11 @@ async function fixture(prospective = false, options: ContextualFixtureOptions = 
       openPositionSymbols: () => states.openSymbols(),
     });
     const notifier = new TradeNotifier({
-      notifier: { sendMessage: vi.fn(async () => undefined), sendAlert: vi.fn() },
+      notifier: {
+        sendMessage: vi.fn(async () => undefined),
+        sendAlert: vi.fn(),
+        send: vi.fn(async () => undefined),
+      },
       logger,
       admissionDiagnostics,
     });

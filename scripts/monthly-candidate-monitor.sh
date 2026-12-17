@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Monthly monitor of the frozen research candidates, meant for cron.
 # Runs `npm run research:monitor:candidates` (public data only, no keys, no orders), sends
-# the Telegram summary when TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are set in .env, logs to
-# <reports>/cron.log and uses flock so two runs never overlap.
+# the Telegram summary to the REPORTS channel (TELEGRAM_REPORTS_BOT_TOKEN/CHAT_ID, falling
+# back to the alerts bot TELEGRAM_BOT_TOKEN/CHAT_ID), logs to <reports>/cron.log and uses
+# flock so two runs never overlap.
 # Setup and crontab line: docs/research/MONITORING.md. Extra arguments are passed through
 # (e.g. --as-of 2027-01).
 set -euo pipefail
@@ -11,10 +12,14 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${MONITOR_OUT_DIR:-$REPO_DIR/research/data/cache/reports/monitor}"
 LOG_FILE="$OUT_DIR/cron.log"
 LOCK_FILE="$OUT_DIR/.monitor.lock"
-# Telegram credentials for reports (a "logs/reports" bot). Defaults to a private file outside
-# the repo; falls back to the bot's .env. Only TELEGRAM_* keys are needed here.
-REPORTS_ENV_FILE="${REPORTS_ENV_FILE:-$HOME/.config/berzerker/bot-reports.env}"
-[ -f "$REPORTS_ENV_FILE" ] || REPORTS_ENV_FILE="$REPO_DIR/.env"
+# Env file with the Telegram credentials: by default the same file the bot runs with
+# (~/.config/berzerker/bot-shadow.env if it exists, else the repo .env), so the reports channel
+# is resolved exactly like in the bot. REPORTS_ENV_FILE=<path> overrides it. Only TELEGRAM_*
+# keys are read for the send; the monitor itself never uses Binance keys.
+if [ -z "${REPORTS_ENV_FILE:-}" ]; then
+  REPORTS_ENV_FILE="$HOME/.config/berzerker/bot-shadow.env"
+  [ -f "$REPORTS_ENV_FILE" ] || REPORTS_ENV_FILE="$REPO_DIR/.env"
+fi
 
 cd "$REPO_DIR"
 mkdir -p "$OUT_DIR"

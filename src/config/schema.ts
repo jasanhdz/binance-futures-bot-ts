@@ -511,27 +511,46 @@ export const LoggingSchema = z
   .strict();
 
 // ─── telegram ───────────────────────────────────────────────────────────────
+/**
+ * Routing of an informational notification family: `reports` (the "Logs" bot; falls back
+ * to the alerts bot when TELEGRAM_REPORTS_* are missing), `alerts` (the "Monitor" bot) or
+ * `off`. Booleans are accepted for backward compatibility: true = reports, false = off.
+ */
+export const NotificationRouteSchema = z
+  .union([z.boolean(), z.enum(['reports', 'alerts', 'off'])])
+  .default('reports');
+export type NotificationRoute = z.infer<typeof NotificationRouteSchema>;
+
+/** Effective channel of a routed notification family (`off` = not sent). */
+export function notificationChannel(route: NotificationRoute): 'reports' | 'alerts' | 'off' {
+  if (route === true) return 'reports';
+  if (route === false) return 'off';
+  return route;
+}
+
 export const TelegramSchema = z
   .object({
-    /** Master switch. Token and chat id come from .env. */
+    /** Master switch. Tokens and chat ids come from .env (alerts + optional reports bot). */
     enabled: z.boolean().default(true),
     notifications: z
       .object({
-        /** Startup banner. */
+        /** Startup notices (banner + startup report), always on the alerts channel. */
         startup: z.boolean().default(true),
-        /** Entry/exit/position messages. */
-        trades: z.boolean().default(true),
-        /** Logged errors (deduplicated). */
+        /** Entry/exit/position messages: reports | alerts | off (true = reports). */
+        trades: NotificationRouteSchema,
+        /** Logged errors (deduplicated), always on the alerts channel. */
         system_errors: z.boolean().default(true),
-        /** Daily summary of the trend-ensemble paper portfolio (when it runs). */
-        trend_daily_summary: z.boolean().default(true),
-        /** Daily summary of the funding-xs paper portfolio (when it runs). */
-        funding_daily_summary: z.boolean().default(true),
+        /** Daily summary of the trend-ensemble paper portfolio: reports | alerts | off. */
+        trend_daily_summary: NotificationRouteSchema,
+        /** Daily summary (rebalance, fills, equity) of the funding-xs paper portfolio. */
+        funding_daily_summary: NotificationRouteSchema,
+        /** Daily summary (sleeve weights, rebalance, equity) of the combo-trend-funding portfolio. */
+        combo_daily_summary: NotificationRouteSchema,
       })
       .strict()
       .prefault({}),
     system_error_dedupe_ms: z.number().int().min(60_000).default(900_000),
-    /** Inbound /commands. Only TELEGRAM_CHAT_ID may use them; /reset_risk also needs an allowed user id. */
+    /** Inbound /commands (alerts bot). Only TELEGRAM_CHAT_ID may use them; /reset_risk also needs an allowed user id. */
     commands_enabled: z.boolean().default(false),
   })
   .strict();

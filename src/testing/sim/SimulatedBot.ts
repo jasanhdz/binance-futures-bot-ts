@@ -17,6 +17,7 @@
  * max-hold and cooldowns advance deterministically; `settle()` drives a promise while
  * advancing the fake clock in small steps and yielding to real I/O.
  */
+import { TelegramChannels } from '../../notifications/TelegramChannels';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -220,6 +221,7 @@ export async function startSimulatedBot(options: SimulatedBotOptions) {
     },
     logger,
     telegram: null,
+    telegramChannels: TelegramChannels.disabled(),
     exchange: Object.assign(exchange, {
       getServerTimeWithSignal: async () => exchange.getServerTime(),
     }),
@@ -230,6 +232,9 @@ export async function startSimulatedBot(options: SimulatedBotOptions) {
       },
       sendAlert: async (title: string, body: string) => {
         alerts.push(`${title}\n${body}`);
+      },
+      send: async (_channel: string, message: string) => {
+        alerts.push(message);
       },
     },
     settings,

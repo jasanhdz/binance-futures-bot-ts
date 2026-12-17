@@ -55,7 +55,7 @@ class FakeSleeve {
   }
 }
 
-function setup(dir?: string, equity = 10_000) {
+function setup(dir?: string, equity = 10_000, notify?: (text: string) => Promise<void>) {
   const root = dir ?? mkdtempSync(path.join(tmpdir(), 'combo-'));
   if (!dir) dirs.push(root);
   const trend = new FakeSleeve(START - 10 * DAY, (i) => ((i * 7) % 5) / 500 - 0.004);
@@ -71,6 +71,7 @@ function setup(dir?: string, equity = 10_000) {
       expectedDelayMs: 120_000,
       logger,
       now: () => nowMs,
+      notify,
     });
   return {
     root,
@@ -145,6 +146,39 @@ describe('ComboTrendFundingShadow', () => {
     ]);
     expect((await restarted.runDue()).status).toBe('UP_TO_DATE');
     expect(new ComboStore(root).loadDays()).toHaveLength(6);
+  });
+
+  it('sends one informational summary per processing run (none when up to date)', async () => {
+    const sent: string[] = [];
+    const { trend, funding, make, setNow } = setup(undefined, 10_000, async (text) => {
+      sent.push(text);
+    });
+    const combo = make();
+    trend.processThrough(START + 2 * DAY);
+    funding.processThrough(START + 2 * DAY);
+    setNow(START + 3 * DAY + 300_000);
+    expect((await combo.runDue()).status).toBe('PROCESSED');
+    expect((await combo.runDue()).status).toBe('UP_TO_DATE');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/^🧩 combo-trend-funding SHADOW 2026-12-20 \(\+2 catch-up\)/);
+    expect(sent[0]).toContain('Weights: trend');
+  });
+
+  it('a failed summary never affects the book', async () => {
+    const { trend, funding, make, setNow, logger, root } = setup(undefined, 10_000, () =>
+      Promise.reject(new Error('telegram down')),
+    );
+    trend.processThrough(START);
+    funding.processThrough(START);
+    setNow(START + DAY + 300_000);
+    expect((await make().runDue()).status).toBe('PROCESSED');
+    expect(new ComboStore(root).loadDays()).toHaveLength(1);
+    expect(logger.events).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'combo_trend_funding_summary_notify_failed',
+      }),
+    );
   });
 
   it('refuses a state written with another paper equity', async () => {

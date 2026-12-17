@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased — Telegram en dos canales (alertas y reportes)
+
+- **Dos bots:** `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` pasan a ser el canal de
+  **alertas** ("Monitor": arranque, avisos de salud, errores reenviados, halts, bloqueos,
+  kill switch, posiciones sin protección, fallos de stop) y siguen recibiendo los comandos.
+  Nuevas variables opcionales `TELEGRAM_REPORTS_BOT_TOKEN`/`TELEGRAM_REPORTS_CHAT_ID`:
+  canal de **reportes** ("Logs": entradas, salidas, break-even, resumen diario de trend,
+  informes semanales/mensuales). Sin ellas, los reportes van al bot de alertas (compatible
+  con los `.env` actuales). `config:check` muestra la presencia de cada una.
+- **Config:** `telegram.notifications.trades` y `trend_daily_summary` aceptan
+  `reports | alerts | off` (los booleanos siguen valiendo: `true` = `reports`). Las
+  alertas ya no dependen de `trades` (antes `trades: false` silenciaba también los avisos de
+  posición sin protección y el resumen de arranque). Los eventos de riesgo de trend live
+  (stop de pérdida diaria, kill switch, stop de emergencia, distancia a liquidación) van a
+  alertas aunque `trend_daily_summary` esté en `off`.
+- **API compartida:** `src/notifications/TelegramChannels.ts`
+  (`TelegramChannels.fromSecrets(...).send('reports' | 'alerts', texto)`,
+  `resolveTelegramChannels`) y `Notifier.send(canal, texto)`.
+- **Aviso de arranque perdido:** con Telegram sin credenciales efectivas (por ejemplo un
+  `--env-file` inexistente, o con `~` sin expandir en pm2) el bot no enviaba nada y **no
+  registraba nada**. Ahora registra una vez `telegram_channels` (modo activo o motivo de
+  desactivación, como `warn`), `env_file_not_found` si la ruta de `--env-file` no existe, y
+  `telegram_sent` (debug, solo el canal) en cada entrega. El resumen de arranque va al canal
+  de alertas y depende solo de `telegram.notifications.startup`. Los logs de Telegram nunca
+  incluyen el token (se redacta si un error de transporte lo repite).
+- **Monitor mensual:** `research:monitor:candidates --telegram` envía al canal de reportes
+  (con respaldo al de alertas); `scripts/monthly-candidate-monitor.sh` usa por defecto el
+  fichero del bot (`~/.config/berzerker/bot-shadow.env` si existe, si no el `.env`);
+  `REPORTS_ENV_FILE` sigue permitiendo otro.
+- **Integración con los dos canales:** los resúmenes diarios de funding-xs y de la
+  combinación H6 van al canal de **reportes** con el mismo patrón que trend:
+  `telegram.notifications.funding_daily_summary` y la nueva `combo_daily_summary` aceptan
+  `reports | alerts | off` (booleanos válidos; por defecto `reports`). La combinación envía
+  ahora un resumen diario corto (pesos de las patas, coste de reasignación, equity).
+  `PORTFOLIO_DISABLED`/`PORTFOLIO_STALE` de las tres carteras siguen en **alertas**. La línea
+  `telegram_channels` incluye `fundingDailySummary` y `comboDailySummary`.
+- **Resumen semanal por el canal de reportes:** `ops:shadow:weekly --telegram` envía vía
+  `TelegramChannels` (reportes, respaldo al bot de alertas) a través del envoltorio
+  `research/monitor/telegram.ts`, compartido con el monitor mensual.
+  `scripts/weekly-shadow-summary.sh` usa el mismo fichero de entorno que el mensual
+  (`REPORTS_ENV_FILE`, si no `~/.config/berzerker/bot-shadow.env` si existe, si no `.env`).
+
 ## Unreleased — funding-xs en shadow, combinación H6 pre-registrada y resumen semanal
 
 - **H6 pre-registrada** (commit propio, antes de cualquier código de la combinación):
@@ -25,7 +67,7 @@
 - `config/mainnet.yaml`: `funding_xs` y `combo_trend_funding` en shadow.
   `config/testnet.yaml`: `funding_xs` en shadow como prueba de humo. Nuevas claves:
   `strategies.funding_xs.*`, `strategies.combo_trend_funding.*`,
-  `telegram.notifications.funding_daily_summary`. El banner lista las tres carteras;
+  `telegram.notifications.funding_daily_summary` (ver la entrada de Telegram). El banner lista las tres carteras;
   `/ready` y las alertas (`PORTFOLIO_DISABLED`/`PORTFOLIO_STALE`) las cubren.
 - **Resumen semanal:** `npm run ops:shadow:weekly` (rentabilidad semanal y acumulada,
   drawdown, exposición, funding, costes, seguimiento frente a research y estado "sigue al

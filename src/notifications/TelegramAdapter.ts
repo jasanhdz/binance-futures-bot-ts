@@ -5,7 +5,12 @@ export interface TelegramClientOptions {
   botToken: string;
   /** TELEGRAM_CHAT_ID from .env. Empty disables sending. */
   chatId: string;
+  /** Channel name used in log lines (`alerts` / `reports`); never the token or chat id. */
+  channel?: string;
 }
+
+/** Logger seam: `debug` is optional so lightweight callers (research CLIs) can pass `warn` only. */
+export type TelegramLogger = Pick<Logger, 'warn'> & Partial<Pick<Logger, 'debug'>>;
 
 /**
  * Minimal Telegram Bot API client (sendMessage only). Credentials come from `secrets.ts`.
@@ -20,8 +25,19 @@ export class TelegramService {
 
   constructor(
     private readonly options: TelegramClientOptions,
-    private readonly logger: Pick<Logger, 'warn'>,
+    private readonly logger: TelegramLogger,
   ) {}
+
+  /** Log context without secrets: the channel name only. */
+  private get logContext(): Record<string, unknown> {
+    return this.options.channel ? { channel: this.options.channel } : {};
+  }
+
+  /** Removes the bot token from any text that is about to be logged (fetch errors may echo the URL). */
+  private redact(text: string): string {
+    const token = this.options.botToken;
+    return token ? text.split(token).join('<redacted>') : text;
+  }
 
   get botToken(): string {
     return this.options.botToken;
@@ -51,7 +67,7 @@ export class TelegramService {
 
   private async send(token: string, message: string) {
     if (!token || !this.CHAT_ID) {
-      this.logger.warn('telegram_send_skipped_not_configured');
+      this.logger.warn('telegram_send_skipped_not_configured', this.logContext);
       return;
     }
 
@@ -78,11 +94,15 @@ export class TelegramService {
       });
       if (!response.ok) {
         const err = await response.text();
-        this.logger.warn('telegram_api_error', { status: response.status, error: err });
+        this.logger.warn('telegram_api_error', {
+          ...this.logContext,
+          status: response.status,
+          error: this.redact(err),
+        });
 
         // Fallback: If Markdown fails, send as plain text
         if (err.includes("can't parse entities")) {
-          this.logger.warn('telegram_retrying_as_plain_text');
+          this.logger.warn('telegram_retrying_as_plain_text', this.logContext);
           const fallbackController = new AbortController();
           const fallbackTimeoutId = setTimeout(
             () => fallbackController.abort(),
@@ -103,12 +123,18 @@ export class TelegramService {
             clearTimeout(fallbackTimeoutId);
           }
           if (!fallback.ok) throw new Error(`Telegram HTTP ${fallback.status}`);
+          this.logger.debug?.('telegram_sent', { ...this.logContext, plainText: true });
           return;
         }
-        throw new Error(`Telegram HTTP ${response.status}: ${err}`);
+        throw new Error(`Telegram HTTP ${response.status}: ${this.redact(err)}`);
       }
+      // Delivery evidence without content (the text may hold balances/positions).
+      this.logger.debug?.('telegram_sent', this.logContext);
     } catch (error) {
-      this.logger.warn('telegram_send_failed', { error: String(error) });
+      this.logger.warn('telegram_send_failed', {
+        ...this.logContext,
+        error: this.redact(String(error)),
+      });
       throw error;
     } finally {
       clearTimeout(timeoutId);
@@ -131,7 +157,7 @@ export class TelegramService {
 
   async sendPlainTextToChat(chatId: string, message: string, token = this.ALERT_BOT_TOKEN) {
     if (!token || !chatId) {
-      this.logger.warn('telegram_plain_text_skipped_not_configured');
+      this.logger.warn('telegram_plain_text_skipped_not_configured', this.logContext);
       return;
     }
     try {
@@ -149,7 +175,10 @@ export class TelegramService {
       });
       clearTimeout(timeoutId);
     } catch (error) {
-      this.logger.warn('telegram_plain_text_send_failed', { error: String(error) });
+      this.logger.warn('telegram_plain_text_send_failed', {
+        ...this.logContext,
+        error: this.redact(String(error)),
+      });
     }
   }
 

@@ -28,6 +28,8 @@ export interface StartupReportDeps {
   states: SymbolStateRegistry;
   history: Pick<StrategyHistoryService, 'logAccountSnapshot'>;
   tradingMode: string;
+  /** `telegram.notifications.startup`: send the startup notice to the alerts channel. */
+  startupNotice?: boolean;
 }
 
 export async function reportStartup(
@@ -157,8 +159,11 @@ export async function reportStartup(
     },
     activePositions: positions,
   });
+  if (deps.startupNotice === false) return;
+  // Alerts channel, independent of `telegram.notifications.trades` (it used to ride on the
+  // trades route, so `trades: false` silently dropped the startup notice).
   void Promise.resolve()
-    .then(() => deps.notifier.sendMessage(message))
+    .then(() => deps.notifier.send('alerts', message))
     .catch((error) => {
       // Telegram is operational telemetry, not a prerequisite for trading.
       logger.warn('startup_telegram_notification_failed', { error: String(error) });

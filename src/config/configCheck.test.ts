@@ -13,6 +13,24 @@ describe('config:check', () => {
     expect(text.trimEnd().endsWith('# OK')).toBe(true);
   });
 
+  it('shows both Telegram channels (presence only) and warns about a missing --env-file', () => {
+    const text = runConfigCheck([
+      '--env-file',
+      '/nonexistent/bot-shadow.env',
+      '--config',
+      path.join(REPO_ROOT, 'config/mainnet.yaml'),
+    ]);
+    expect(text).toContain('#   TELEGRAM_BOT_TOKEN: missing');
+    expect(text).toContain(
+      '#   TELEGRAM_REPORTS_BOT_TOKEN: missing (reports go to the alerts channel)',
+    );
+    expect(text).toContain(
+      '#   TELEGRAM_REPORTS_CHAT_ID: missing (reports go to the alerts channel)',
+    );
+    expect(text).toContain('--env-file /nonexistent/bot-shadow.env does not exist');
+    expect(text).toMatch(/trades: reports/);
+  });
+
   it('lists the merged files, base first, and prints the merged effective config', () => {
     const text = runConfigCheck([
       '--env-file',

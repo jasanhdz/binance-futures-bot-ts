@@ -36,6 +36,35 @@ describe('secrets', () => {
     });
   });
 
+  it('reads the optional reports bot and shows only presence, with the fallback noted', () => {
+    const both = secretsFromEnv({
+      TELEGRAM_BOT_TOKEN: 'alerts-secret',
+      TELEGRAM_CHAT_ID: '1',
+      TELEGRAM_REPORTS_BOT_TOKEN: 'reports-secret',
+      TELEGRAM_REPORTS_CHAT_ID: '2',
+    });
+    expect(both.telegram.botToken).toBe('alerts-secret');
+    expect(both.telegram.reports).toEqual({ botToken: 'reports-secret', chatId: '2' });
+    expect(describeSecrets(both)).toMatchObject({
+      TELEGRAM_REPORTS_BOT_TOKEN: 'set',
+      TELEGRAM_REPORTS_CHAT_ID: 'set',
+    });
+    expect(JSON.stringify(describeSecrets(both))).not.toContain('secret');
+    expect(describeSecrets(secretsFromEnv({}))).toMatchObject({
+      TELEGRAM_REPORTS_BOT_TOKEN: 'missing (reports go to the alerts channel)',
+      TELEGRAM_REPORTS_CHAT_ID: 'missing (reports go to the alerts channel)',
+    });
+  });
+
+  it('records whether the env file exists (an explicit missing file is reported, not fatal)', () => {
+    const missing = loadSecrets({ envFile: '/nonexistent/bot.env' });
+    expect(missing.source).toEqual({
+      envFile: '/nonexistent/bot.env',
+      envFileFound: false,
+      explicit: true,
+    });
+  });
+
   it('reads a .env file without mutating process.env', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-secrets-'));
     try {

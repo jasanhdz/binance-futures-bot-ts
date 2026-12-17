@@ -1,5 +1,9 @@
 import { BinanceExchange } from '../exchange/BinanceAdapter';
-import { TelegramService } from '../notifications/TelegramAdapter';
+import {
+  TelegramChannels,
+  resolveTelegramChannels,
+  type TelegramChannel,
+} from '../notifications/TelegramChannels';
 import { FsLogger } from '../observability/FsLogger';
 import { openStateStore } from './StateComposition';
 import { binanceConnection } from '../config/views';
@@ -16,7 +20,8 @@ import {
 import { createWsWebSocket } from '../market-data/WsWebSocketFactory';
 import { createPublicOnlyExchange } from '../exchange/PublicOnlyExchange';
 import { credentialsFor, hasCredentials, type Secrets } from '../config/secrets';
-import type { BotEnvironment, BotMode } from '../config/schema';
+import type { BotEnvironment, BotMode, BotConfig } from '../config/schema';
+import { notificationChannel } from '../config/schema';
 
 /** Shadow/off with no API credentials for the venue: never attempt signed endpoints. */
 export function accountReadsDisabled(
@@ -27,35 +32,90 @@ export function accountReadsDisabled(
   return mode !== 'live' && !hasCredentials(credentialsFor(secrets, environment));
 }
 
-/** Sends trade/position notifications to Telegram when `telegram.notifications.trades` is on. */
-class TelegramNotifier implements Notifier {
+/**
+ * Routes bot notifications to the two Telegram channels: alerts (needs attention) always to
+ * the alerts bot, trade/position messages per `telegram.notifications.trades`. Delivery
+ * failures are logged, never thrown into trading code.
+ */
+export class TelegramNotifier implements Notifier {
   constructor(
-    private readonly telegram: TelegramService | null,
+    private readonly channels: TelegramChannels,
+    private readonly tradesRoute: TelegramChannel | 'off',
     private readonly logger: { warn(message: string, context?: unknown): void },
   ) {}
 
   async sendMessage(message: string): Promise<void> {
-    if (!this.telegram) return;
-    try {
-      await this.telegram.sendAlert(message);
-    } catch (error) {
-      this.logger.warn('telegram_notification_failed', { error: String(error) });
-    }
+    if (this.tradesRoute === 'off') return;
+    await this.send(this.tradesRoute, message);
   }
 
   async sendAlert(title: string, body: string): Promise<void> {
-    await this.sendMessage(`⚠️ ${title}\n${body}`);
+    await this.send('alerts', `⚠️ ${title}\n${body}`);
   }
+
+  async send(channel: TelegramChannel, message: string): Promise<void> {
+    try {
+      await this.channels.send(channel, message);
+    } catch (error) {
+      this.logger.warn('telegram_notification_failed', { channel, error: String(error) });
+    }
+  }
+}
+
+/**
+ * Builds both Telegram channels and logs, once, which mode is active (never a value):
+ * a disabled Telegram used to be completely silent, which hid a missing env file.
+ */
+export function createTelegramChannels(
+  config: Pick<BotConfig, 'telegram'>,
+  secrets: Secrets,
+  logger: Logger,
+): TelegramChannels {
+  const resolved = resolveTelegramChannels(secrets.telegram);
+  const envFile = secrets.source
+    ? { envFile: secrets.source.envFile, envFileFound: secrets.source.envFileFound }
+    : {};
+  if (secrets.source?.explicit && !secrets.source.envFileFound)
+    logger.warn('env_file_not_found', {
+      envFile: secrets.source.envFile,
+      effect: 'only the process environment is used (no Binance keys, no Telegram)',
+    });
+  if (!config.telegram.enabled) {
+    logger.info('telegram_channels', { enabled: false, reason: 'telegram.enabled=false' });
+    return TelegramChannels.disabled();
+  }
+  if (!resolved.alerts) {
+    logger.warn('telegram_channels', {
+      enabled: false,
+      reason: 'TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID missing: no Telegram message will be sent',
+      ...envFile,
+    });
+    return TelegramChannels.disabled();
+  }
+  if (resolved.reportsPartiallyConfigured)
+    logger.warn('telegram_reports_partially_configured', {
+      reason: 'set both TELEGRAM_REPORTS_BOT_TOKEN and TELEGRAM_REPORTS_CHAT_ID',
+      effect: 'reports go to the alerts channel',
+    });
+  logger.info('telegram_channels', {
+    enabled: true,
+    alerts: 'configured',
+    reports: resolved.reportsMode,
+    trades: notificationChannel(config.telegram.notifications.trades),
+    trendDailySummary: notificationChannel(config.telegram.notifications.trend_daily_summary),
+    fundingDailySummary: notificationChannel(config.telegram.notifications.funding_daily_summary),
+    comboDailySummary: notificationChannel(config.telegram.notifications.combo_daily_summary),
+    startup: config.telegram.notifications.startup ? 'alerts' : 'off',
+    systemErrors: config.telegram.notifications.system_errors ? 'alerts' : 'off',
+  });
+  return TelegramChannels.fromSecrets(secrets.telegram, logger);
 }
 
 export function createApplicationInfrastructure(ctx: AppContext) {
   const { config, secrets } = ctx;
-  // Telegram is used only when enabled in YAML and credentials exist in .env.
-  const telegramEnabled =
-    config.telegram.enabled && Boolean(secrets.telegram.botToken && secrets.telegram.chatId);
-  // The logger forwards errors to Telegram and the Telegram client logs through the
-  // logger: the sink reads the client lazily, once both exist.
-  let telegram: TelegramService | null = null;
+  // The logger forwards errors to Telegram (alerts channel) and the Telegram clients log
+  // through the logger: the sink reads the channels lazily, once both exist.
+  let channels: TelegramChannels | null = null;
   const logger = new FsLogger({
     level: config.logging.level,
     pretty: config.logging.pretty,
@@ -63,12 +123,13 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     retainDays: config.logging.retain_days,
     dir: ctx.paths.logsDir,
     systemErrorDedupeMs: config.telegram.system_error_dedupe_ms,
-    systemErrorSink:
-      telegramEnabled && config.telegram.notifications.system_errors
-        ? (text) => telegram?.sendSystemLog(text) ?? Promise.resolve()
-        : undefined,
+    systemErrorSink: config.telegram.notifications.system_errors
+      ? (text) => channels?.alerts?.sendSystemLog(text) ?? Promise.resolve()
+      : undefined,
   });
-  telegram = telegramEnabled ? new TelegramService(secrets.telegram, logger) : null;
+  // Telegram is used only when enabled in YAML and credentials exist in .env.
+  channels = createTelegramChannels(config, secrets, logger);
+  const telegram = channels.alerts;
   // Layout migration + state store first: nothing else has opened data_dir/logs_dir yet.
   const stateStore = openStateStore(ctx.paths, logger);
   const faults = config.testnet_faults;
@@ -116,14 +177,20 @@ export function createApplicationInfrastructure(ctx: AppContext) {
   return {
     ctx,
     logger,
+    /** Alerts channel client (health alerts, commands, banner); null when disabled. */
     telegram,
+    telegramChannels: channels,
     exchange: keyless
       ? createPublicOnlyExchange(exchange, {
           paperEquityUsdt: config.execution.shadow_paper_equity_usdt,
         })
       : exchange,
     stateStore,
-    notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
+    notifier: new TelegramNotifier(
+      channels,
+      notificationChannel(config.telegram.notifications.trades),
+      logger,
+    ),
     settings: new TradingSettings(config, {
       codeCommitSha: ctx.build.commit,
       configHash: ctx.loaded.hash,

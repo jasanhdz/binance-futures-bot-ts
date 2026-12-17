@@ -80,7 +80,11 @@ export function runStartupCheck(ctx: AppContext): string {
       exchange,
       logger: silentLogger,
       state: memoryState(),
-      notifier: { sendMessage: async () => undefined, sendAlert: async () => undefined },
+      notifier: {
+        sendMessage: async () => undefined,
+        sendAlert: async () => undefined,
+        send: async () => undefined,
+      },
       settings,
       entryCoordinator: new DurableEntryCoordinator({
         scope,

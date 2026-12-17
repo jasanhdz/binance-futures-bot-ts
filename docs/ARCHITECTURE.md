@@ -254,7 +254,10 @@ símbolo en JSON), `SymbolStateRegistry.ts`,
 `TradeOwnership.ts`, `TradeProvenance.ts`.
 
 ### `notifications/`
-Telegram: `TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
+Telegram: `TelegramChannels.ts` (dos canales: `alerts`, lo que requiere atención, y
+`reports`, lo informativo, con respaldo al de alertas; API compartida
+`send(canal, texto)`, ver [RUNBOOK](RUNBOOK.md#telegram-dos-bots-alertas-y-reportes)),
+`TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
 `TelegramCommandRouter.ts` (autorización por chat y usuario), `TelegramCommandHandlers.ts`
 (`/help`, `/status`, `/account`, `/positions`, `/trade`, `/trades`, `/config`, `/risk`,
 `/brackets`, `/reset_risk`), `TradeNotifier.ts`, formateadores de mensajes.

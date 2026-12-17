@@ -187,13 +187,17 @@ logging:
   retain_days: 7
 
 telegram:
-  enabled: true # needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
+  enabled: true # needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env (alerts bot)
+  # Alerts (startup, errors, health, risk/stop problems) always go to the alerts bot.
+  # Routed families: reports | alerts | off. `reports` uses TELEGRAM_REPORTS_* when set,
+  # otherwise the alerts bot.
   notifications:
     startup: true
-    trades: true
+    trades: reports
     system_errors: true
-    trend_daily_summary: true # trend-ensemble paper summary after each daily close
-    funding_daily_summary: true # funding-xs paper summary after each daily close
+    trend_daily_summary: reports # trend-ensemble paper summary after each daily close
+    funding_daily_summary: reports # funding-xs paper summary after each daily close
+    combo_daily_summary: reports # combo-trend-funding summary after each daily close
   system_error_dedupe_ms: 900000
   commands_enabled: false # /status, /risk, ... ; /reset_risk also needs TELEGRAM_ALLOWED_USER_IDS
 

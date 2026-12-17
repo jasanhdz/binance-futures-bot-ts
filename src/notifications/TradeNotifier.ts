@@ -67,11 +67,20 @@ export class TradeNotifier {
             ? 'resultado incierto'
             : 'no enviada';
     this.entryNotificationKeys.add(key);
+    // An open position whose protection is pending needs attention (alerts channel); a
+    // blocked entry is informational (trades route, reports by default).
+    const unprotected = sample.orderState === 'OPEN';
     const message =
-      `${sample.orderState === 'OPEN' ? '⚠️ Micro: protección pendiente' : '⚠️ Micro: entrada bloqueada'}\n${symbol} · ${side}\n` +
+      `${unprotected ? '⚠️ Micro: protección pendiente' : '⚠️ Micro: entrada bloqueada'}\n${symbol} · ${side}\n` +
       `Motivo: ${reason}\nEtapa: ${stage}\nTiempo transcurrido: ${elapsedText}\n` +
       `Orden: ${orderState}\nDecisionId: ${decisionId}`;
-    void this.sendEntryNotification(message, { symbol, side, decisionId, stage, key });
+    void this.sendEntryNotification(message, unprotected, {
+      symbol,
+      side,
+      decisionId,
+      stage,
+      key,
+    });
   }
 
   async exit(message: ExitMessage): Promise<void> {
@@ -93,14 +102,15 @@ export class TradeNotifier {
     });
   }
 
-  /** At most one alert per (symbol, type) per hour. */
+  /** At most one alert per (symbol, type) per hour; alerts channel. */
   async error(symbol: string, type: string, error: unknown): Promise<void> {
     const now = (this.deps.now ?? Date.now)();
     const key = `${symbol}:${type}`;
     if (this.lastErrorAt[key] && now - this.lastErrorAt[key] < 3_600_000) return;
     this.lastErrorAt[key] = now;
     try {
-      await this.deps.notifier.sendMessage(
+      await this.deps.notifier.send(
+        'alerts',
         `🚨 **${type}**\nSymbol: ${symbol}\nError: \`${String(error).slice(0, 150)}\``,
       );
     } catch (e) {
@@ -110,12 +120,14 @@ export class TradeNotifier {
 
   private async sendEntryNotification(
     message: string,
+    alert: boolean,
     context: { symbol: string; side: string; decisionId: string; stage: string; key: string },
   ): Promise<void> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        await this.deps.notifier.sendMessage(message);
+        if (alert) await this.deps.notifier.send('alerts', message);
+        else await this.deps.notifier.sendMessage(message);
         return;
       } catch (error) {
         lastError = error;

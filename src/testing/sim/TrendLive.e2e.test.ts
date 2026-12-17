@@ -89,6 +89,7 @@ function harness(
   const state = { paper: undefined as TrendDayRecord | undefined };
   const logger = recordingLogger();
   const notes: string[] = [];
+  const alerts: string[] = [];
   const make = () =>
     new TrendLiveExecutor({
       port: exchange,
@@ -102,6 +103,7 @@ function harness(
       dailyVol: () => 0.03,
       logger,
       notify: async (text) => void notes.push(text),
+      alert: async (text) => void alerts.push(text),
       now: () => clock.t,
       sleep: async (ms) => {
         clock.t += ms;
@@ -117,6 +119,7 @@ function harness(
     state,
     logger,
     notes,
+    alerts,
     make,
     qty,
     events,
@@ -269,7 +272,9 @@ describe('trend live executor (simulator)', () => {
     expect(h.exchange.position('BTCUSDT')).toBeNull();
     expect(h.store.loadHalt()).toMatchObject({ halted: true, reason: 'MAX_DRAWDOWN' });
     expect(h.events('trend_live_kill_switch')).toHaveLength(1);
-    expect(h.notes.some((n) => n.includes('kill switch'))).toBe(true);
+    // Risk events go to the alerts channel, not the reports channel.
+    expect(h.alerts.some((n) => n.includes('kill switch'))).toBe(true);
+    expect(h.notes.some((n) => n.includes('kill switch'))).toBe(false);
     const killOrder = [...h.exchange.orders.values()].at(-1)!;
     expect(killOrder.clientOrderId).toMatch(/-k\d{3}$/);
     expect(killOrder.reduceOnly).toBe(true);
@@ -296,7 +301,8 @@ describe('trend live executor (simulator)', () => {
     expect(h.exchange.position('BTCUSDT')).toBeNull();
     expect(await live.monitor()).toBe('UP_TO_DATE');
     expect(h.events('trend_live_emergency_stop_triggered')).toHaveLength(1);
-    expect(h.notes.some((n) => n.includes('emergency stop TRIGGERED'))).toBe(true);
+    expect(h.alerts.some((n) => n.includes('emergency stop TRIGGERED'))).toBe(true);
+    expect(h.notes.some((n) => n.includes('emergency stop TRIGGERED'))).toBe(false);
   });
 
   it('after downtime executes only the latest day targets', async () => {

@@ -21,8 +21,10 @@ fichero `.env` de la raíz y encima la variable de entorno real del proceso (est
 | -------- | --- |
 | `BINANCE_API_KEY`, `BINANCE_API_SECRET` | Credenciales de mainnet. También se usan en testnet si las de testnet están vacías. |
 | `BINANCE_TESTNET_API_KEY`, `BINANCE_TESTNET_API_SECRET` | Credenciales de testnet (opcionales). |
-| `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram (notificaciones y comandos). |
-| `TELEGRAM_CHAT_ID` | Chat que recibe las notificaciones; el único chat del que se aceptan comandos. |
+| `TELEGRAM_BOT_TOKEN` | Token del bot de **alertas** ("Monitor"): lo que requiere atención (avisos de salud, errores, arranque, halts, bloqueos, kill switch, posiciones sin protección, fallos de stop) y los comandos. |
+| `TELEGRAM_CHAT_ID` | Chat de alertas; el único chat del que se aceptan comandos. |
+| `TELEGRAM_REPORTS_BOT_TOKEN` | Opcional. Token del bot de **reportes** ("Logs"): entradas, salidas, rebalanceos, resúmenes diarios de trend, funding-xs y combo, informes semanales/mensuales. Sin él (o sin el chat), los reportes van al bot de alertas. |
+| `TELEGRAM_REPORTS_CHAT_ID` | Opcional. Chat de reportes; hace falta junto con `TELEGRAM_REPORTS_BOT_TOKEN` (si solo hay uno de los dos se ignoran y se avisa en el log). |
 | `TELEGRAM_ALLOWED_USER_IDS` | Ids de usuario (separados por comas) autorizados a `/reset_risk`. |
 | `BOT_CONFIG` | Única variable no secreta: ruta del YAML (equivale a `--config`). |
 
@@ -433,12 +435,13 @@ lectura (nunca envía órdenes).
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `telegram.enabled` | booleano | `true` | Interruptor general (necesita token y chat en `.env`). | |
-| `telegram.notifications.startup` | booleano | `true` | Banner de arranque. | |
-| `telegram.notifications.trades` | booleano | `true` | Entradas, salidas y posiciones. | |
-| `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados). | |
-| `telegram.notifications.trend_daily_summary` | booleano | `true` | Resumen diario de la cartera de papel de trend-ensemble (equity, retorno, drawdown, pesos), si la estrategia corre. | |
-| `telegram.notifications.funding_daily_summary` | booleano | `true` | Ídem para la cartera de papel de funding-xs. La combinación no envía resumen diario (sí el semanal, `npm run ops:shadow:weekly -- --telegram`). | |
+| `telegram.enabled` | booleano | `true` | Interruptor general (necesita `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en `.env`). | |
+| `telegram.notifications.startup` | booleano | `true` | Aviso de arranque (banner + resumen de arranque) en el canal de **alertas**. | |
+| `telegram.notifications.trades` | `reports` \| `alerts` \| `off` (o booleano: `true` = `reports`, `false` = `off`) | `reports` | Entradas, salidas, break-even y posiciones. Las alertas de posición (sin protección, fallos de stop/brackets, errores de supervisión) van **siempre** a alertas, sea cual sea este valor. | |
+| `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados), en el canal de alertas. | |
+| `telegram.notifications.trend_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la cartera de papel de trend-ensemble (equity, retorno, drawdown, pesos) y del ciclo live de testnet. Los eventos de riesgo de trend live (stop de pérdida diaria, kill switch, stop de emergencia, distancia a liquidación) van siempre a alertas. | |
+| `telegram.notifications.funding_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la cartera de papel de funding-xs (rebalanceo, fills, costes, funding, equity), si la estrategia corre. | |
+| `telegram.notifications.combo_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la combinación H6 `combo-trend-funding` (pesos de las patas, coste de reasignación, equity), si corre. Las alertas `PORTFOLIO_DISABLED`/`PORTFOLIO_STALE` de las tres carteras van siempre a alertas (`alerts.*`). | |
 | `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
 | `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
 

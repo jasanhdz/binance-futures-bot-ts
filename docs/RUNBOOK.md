@@ -102,6 +102,63 @@ docker stop -t 30 micro-burst-bot
 
 Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
 
+## Telegram: dos bots (alertas y reportes)
+
+El bot usa dos canales de Telegram con papeles distintos:
+
+| Canal | Variables (`.env` / fichero de `--env-file`) | Papel |
+| ----- | -------------------------------------------- | ----- |
+| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención. También recibe los comandos (`/status`, `/reset_risk`...). |
+| **reportes** (bot "Logs") | `TELEGRAM_REPORTS_BOT_TOKEN`, `TELEGRAM_REPORTS_CHAT_ID` (opcionales) | Informativo. Sin estas variables va al bot de alertas (respaldo). |
+
+Tabla de enrutado completa:
+
+| Mensaje | Origen | Canal | Configurable con |
+| ------- | ------ | ----- | ---------------- |
+| Aviso de arranque (banner + resumen de arranque) | bot | alertas | `telegram.notifications.startup` (on/off) |
+| Errores reenviados desde el log (`SYSTEM ERROR`) | bot | alertas | `telegram.notifications.system_errors` (on/off) |
+| Avisos de salud `🚨 ALERT` / `✅ RESOLVED` (incluye `PORTFOLIO_DISABLED` / `PORTFOLIO_STALE` de trend, funding-xs y combo) | bot (AlertMonitor) | alertas | `alerts.telegram` |
+| Halts de riesgo, bloqueos de símbolo, posiciones sin protección, fallos de stop/brackets/break-even/cierre | bot | alertas | — (siempre) |
+| Trend live (testnet): stop de pérdida diaria, kill switch, stops de emergencia, distancia a liquidación | bot | alertas | — (siempre) |
+| Entradas, salidas, break-even activado, entradas bloqueadas | bot | reportes | `telegram.notifications.trades` |
+| Resumen diario de trend-ensemble (paper) y del ciclo live de testnet | bot | reportes | `telegram.notifications.trend_daily_summary` |
+| Resumen diario de funding-xs (rebalanceo, fills, costes, funding) | bot | reportes | `telegram.notifications.funding_daily_summary` |
+| Resumen diario de la combinación H6 (pesos de las patas, coste de reasignación) | bot | reportes | `telegram.notifications.combo_daily_summary` |
+| Resumen semanal de los shadow (`ops:shadow:weekly --telegram`, `scripts/weekly-shadow-summary.sh`) | CLI | reportes | — (`--telegram`) |
+| Monitor mensual de candidatos (`research:monitor:candidates --telegram`, `scripts/monthly-candidate-monitor.sh`) | CLI | reportes | — (`--telegram`) |
+
+- Si faltan las variables de reportes (o solo hay una de las dos), los reportes van al bot
+  de alertas (respaldo). `TELEGRAM_ALLOWED_USER_IDS` no cambia.
+- Las claves `telegram.notifications.trades` y `*_daily_summary` admiten `reports` (por
+  defecto), `alerts` u `off`; los booleanos antiguos siguen valiendo (`true` = `reports`,
+  `false` = `off`). Ver [CONFIGURATION](CONFIGURATION.md#telegram). Las alertas no se pueden
+  desviar a reportes ni silenciar con esas claves.
+- Los scripts semanal y mensual usan el mismo fichero de entorno que el bot:
+  `REPORTS_ENV_FILE` si está definido; si no, `~/.config/berzerker/bot-shadow.env` si existe;
+  si no, el `.env` del repo.
+- `npm run config:check -- --env-file <fichero>` muestra si cada variable está (`set` /
+  `missing`), nunca su valor.
+
+Para un CLI nuevo que envíe a Telegram, usa (como `ops:shadow:weekly` y el monitor mensual,
+vía el envoltorio `research/monitor/telegram.ts`) la API compartida `src/notifications/TelegramChannels.ts`:
+`TelegramChannels.fromSecrets(loadSecrets({ envFile }).telegram, logger).send('reports', texto)`
+(o `resolveTelegramChannels(secrets.telegram).reports` si solo necesitas las credenciales).
+Dentro del bot, el puerto `Notifier` tiene `send(canal, texto)`.
+
+**Cómo verificar** tras un arranque:
+
+1. En el log aparece una línea `telegram_channels` con el modo activo, por ejemplo
+   `{"enabled":true,"alerts":"configured","reports":"dedicated",...}` o
+   `"reports":"fallback_to_alerts"`. Si Telegram no puede enviar nada sale como `warn`
+   con `enabled:false` y el motivo (`telegram.enabled=false` o faltan
+   `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`), con la ruta del fichero de entorno y si existe.
+2. `env_file_not_found` (warn) indica que la ruta de `--env-file` no existe: el proceso
+   arranca sin claves de Binance **y sin Telegram**. Ojo con `~` en los `args` de pm2:
+   pm2 no expande `~`, usa la ruta absoluta.
+3. Cada envío correcto registra `telegram_sent` (nivel `debug`, solo con el canal, sin
+   contenido). Con `logging.level: debug` se ve la entrega del aviso de arranque; los fallos
+   salen siempre como `telegram_send_failed` / `telegram_api_error` (warn).
+
 ## Salud, readiness y alertas
 
 El servidor de diagnóstico (`diagnostics.*`, por defecto `127.0.0.1:8010`) expone:
@@ -226,8 +283,8 @@ la apertura siguiente.
 | `daily_portfolio_job_failed` | — | Error de red u otro; se reintenta cada 5 min. |
 | `daily_portfolio_job_result` | Cada ejecución | Resultado del trabajo (`status`), si es reintento y `nextRunAtMs`. `BUSY` se reintenta a los 15 s (doblando hasta 5 min); no debería verse en la práctica. |
 
-También: Telegram envía el resumen diario si `telegram.notifications.trend_daily_summary`
-está activo, y `curl http://127.0.0.1:8010/diagnostics/market-data` incluye
+También: Telegram envía el resumen diario al canal de reportes según
+`telegram.notifications.trend_daily_summary` (`reports | alerts | off`), y `curl http://127.0.0.1:8010/diagnostics/market-data` incluye
 `portfolioStrategies.trend_ensemble` (equity, posiciones, últimos pesos, próximo run).
 
 **Caídas.** Al volver, el bot procesa los días perdidos en orden (cada día una sola vez,
@@ -283,6 +340,12 @@ cuadra con la config; la estrategia queda parada y lo avisan `/ready`
 para, la combinación se detiene en el último día pareado (alerta `PORTFOLIO_STALE` a los
 3 días) y continúa sola cuando la pata vuelve.
 
+**Telegram.** El resumen diario de funding-xs (rebalanceo, fills, costes, funding) y el de la
+combinación (pesos de las patas, coste de reasignación, equity) van al canal de **reportes**
+(`telegram.notifications.funding_daily_summary` / `combo_daily_summary`: `reports | alerts |
+off`); `PORTFOLIO_DISABLED` / `PORTFOLIO_STALE` van siempre a **alertas**
+([tabla](#telegram-dos-bots-alertas-y-reportes)).
+
 **Empezar de cero:** como en trend-ensemble, parar el bot y **mover** (no borrar)
 `data/funding-xs/` o `data/combo-trend-funding/`. Ojo: la combinación es la evidencia
 pre-registrada de H6; reiniciarla rompe su serie hacia delante y hay que anotarlo en el
@@ -304,7 +367,7 @@ research en los mismos días, con un estado en lenguaje llano:
 npm run ops:shadow:weekly -- --data-dir data                  # offline: data/ + caché pública
 npm run ops:shadow:weekly -- --data-dir data --download       # baja antes los archivos públicos que falten
 npm run ops:shadow:weekly -- --week 2027-W02 --no-research    # otra semana, sin seguimiento
-npm run ops:shadow:weekly -- --telegram --env-file .env       # además, las 4 líneas por Telegram
+npm run ops:shadow:weekly -- --telegram --env-file .env       # además, el resumen corto al canal de reportes
 ```
 
 Escribe `data/reports/weekly/YYYY-Www.md` y `.json`. Nunca contacta con Binance ni usa
@@ -313,7 +376,9 @@ data.binance.vision publica mensualmente) se toma de la caché REST pública del
 `data/`, y el informe lo indica.
 
 **Programarlo (no se instala solo).** `scripts/weekly-shadow-summary.sh` lo ejecuta con
-`--download --telegram --env-file .env`, usa `flock` para no solaparse y añade la salida a
+`--download --telegram --env-file "$REPORTS_ENV_FILE"` (por defecto
+`~/.config/berzerker/bot-shadow.env` si existe, si no el `.env` del repo, como el monitor
+mensual; el envío va al canal de reportes con respaldo al de alertas), usa `flock` para no solaparse y añade la salida a
 `data/reports/weekly/cron.log` (`WEEKLY_DATA_DIR` cambia `data/`). Para lanzarlo los lunes a
 las 08:00 hora local con pm2, el propietario añade esta app (p. ej. en
 `ecosystem.config.js` o un fichero aparte) y ejecuta `pm2 start` + `pm2 save`:
@@ -548,7 +613,7 @@ build o restaura la copia.
 | `/ready` responde `503` | Algún check falla | Mira `checks[].reason` en la respuesta; ver "Salud, readiness y alertas". |
 | Aviso `RESTART_LOOP` | El proceso se reinicia en bucle (crash al arrancar, OOM, watchdog) | `pm2 logs` / `docker logs`: busca el error previo a cada arranque. |
 | `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
-| Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID` | `config:check` lo avisa. |
+| Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID`, o `--env-file` apunta a un fichero inexistente | `config:check` lo avisa; en el log, `telegram_channels` con `enabled:false` o `env_file_not_found`. Ver [Telegram: dos bots](#telegram-dos-bots-alertas-y-reportes). |
 
 ## Locks de journal tras un crash
 

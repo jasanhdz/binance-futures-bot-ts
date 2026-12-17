@@ -21,3 +21,6 @@ vi.mock('dotenv/config', () => ({}));
 
 delete process.env.BINANCE_API_KEY;
 delete process.env.BINANCE_API_SECRET;
+// Telegram too: no test may reach a real bot, whatever the developer's shell exports.
+for (const name of Object.keys(process.env))
+  if (name.startsWith('TELEGRAM_')) delete process.env[name];

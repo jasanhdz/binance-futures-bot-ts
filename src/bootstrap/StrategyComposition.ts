@@ -11,6 +11,8 @@ import { composeDurableEntryCoordinator } from './DurableEntryComposition';
 import { composeDurableStopCoordinator } from './DurableStopComposition';
 import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
+import { type NotificationRoute, notificationChannel } from '../config/schema';
+import type { TelegramChannels } from '../notifications/TelegramChannels';
 import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { composeFundingXsShadow } from './FundingXsComposition';
@@ -36,6 +38,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     supervisionConcurrency: config.runtime.supervision_concurrency,
     tradingMode: config.runtime.trade_history_label,
     decisionBlackBox: decisionBlackBoxSettings(config),
+    startupNotice: config.telegram.notifications.startup,
   };
 
   const microNetLossLedger = composeMicroNetLossLedger(
@@ -47,16 +50,19 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     config.risk.max_consecutive_losses,
   );
 
-  const telegram = infrastructure.telegram;
+  // Informational portfolio messages (daily summaries, rebalances, fills) follow their
+  // `telegram.notifications.*_daily_summary` route (reports by default). Risk events of trend
+  // live (daily loss stop, kill switch, emergency stops, liquidation distance) go to alerts;
+  // PORTFOLIO_DISABLED/PORTFOLIO_STALE of every portfolio come from the AlertMonitor (alerts).
+  const channels = infrastructure.telegramChannels;
+  const notifications = config.telegram.notifications;
   const trendEnsemble = composeTrendEnsembleShadow({
     settings: trendEnsembleSettings(config),
     exchange,
     dataDir,
     logger,
-    notify:
-      telegram && config.telegram.notifications.trend_daily_summary
-        ? (text) => telegram.sendAlert(text)
-        : undefined,
+    notify: routedSender(channels, notifications.trend_daily_summary),
+    alert: channels.isConfigured('alerts') ? (text) => channels.send('alerts', text) : undefined,
   });
 
   const fundingXs = composeFundingXsShadow({
@@ -64,10 +70,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     exchange,
     dataDir,
     logger,
-    notify:
-      telegram && config.telegram.notifications.funding_daily_summary
-        ? (text) => telegram.sendAlert(text)
-        : undefined,
+    notify: routedSender(channels, notifications.funding_daily_summary),
   });
   const comboTrendFunding = composeComboTrendFunding({
     settings: comboTrendFundingSettings(config),
@@ -77,6 +80,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     ],
     dataDir,
     logger,
+    notify: routedSender(channels, notifications.combo_daily_summary),
   });
   const portfolioStrategies = [trendEnsemble, fundingXs, comboTrendFunding].filter(
     (runtime) => runtime !== undefined,
@@ -123,4 +127,17 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     fundingXs,
     comboTrendFunding,
   };
+}
+
+/**
+ * Sender for a routed informational family (`reports | alerts | off`), or undefined when the
+ * route is off or its channel is not configured (no Telegram).
+ */
+export function routedSender(
+  channels: Pick<TelegramChannels, 'isConfigured' | 'send'>,
+  route: NotificationRoute,
+): ((text: string) => Promise<void>) | undefined {
+  const channel = notificationChannel(route);
+  if (channel === 'off' || !channels.isConfigured(channel)) return undefined;
+  return (text) => channels.send(channel, text);
 }

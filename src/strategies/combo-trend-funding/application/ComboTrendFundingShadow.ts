@@ -133,6 +133,12 @@ export interface ComboTrendFundingShadowOptions {
   readonly logger: Logger;
   readonly definition?: ComboDefinition;
   readonly now?: () => number;
+  /**
+   * Informational daily summary (sleeve weights, reallocation, equity) after a run that
+   * processed days; routed by `telegram.notifications.combo_daily_summary`. Failures are
+   * logged and never affect the book.
+   */
+  readonly notify?: (text: string) => Promise<void>;
 }
 
 /** Sleeve view of a paper day record; tradingCosts are the rebalance at its close. */
@@ -154,6 +160,7 @@ export class ComboTrendFundingShadow {
   private disabledReason: string | undefined;
   private running = false;
   private lastRun: { atMs: number; status: ComboRunStatus; detail?: unknown } | undefined;
+  private lastRecord: ComboDayRecord | undefined;
   private readonly definition: ComboDefinition;
   private readonly definitionHash: string;
   private readonly now: () => number;
@@ -194,7 +201,9 @@ export class ComboTrendFundingShadow {
     if (this.running) return { status: 'BUSY', processedDays: [] };
     this.running = true;
     try {
-      return this.process();
+      const result = this.process();
+      if (result.status === 'PROCESSED') await this.sendSummary(result.processedDays);
+      return result;
     } finally {
       this.running = false;
     }
@@ -305,6 +314,7 @@ export class ComboTrendFundingShadow {
       current = next;
       this.state = next;
       processed.push(record.day);
+      this.lastRecord = record;
       logger.info('combo_trend_funding_daily_summary', {
         strategy: 'COMBO_TREND_FUNDING',
         mode: 'shadow',
@@ -319,6 +329,29 @@ export class ComboTrendFundingShadow {
     }
     if (processed.length === 0) return upToDate();
     return this.finish('PROCESSED', processed);
+  }
+
+  private async sendSummary(processed: readonly string[]): Promise<void> {
+    const last = this.lastRecord;
+    const state = this.state;
+    if (!this.options.notify || !last || !state) return;
+    const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
+    const weights = last.weights
+      ? `trend ${(last.weights.trend * 100).toFixed(0)}% · funding ${(last.weights.funding * 100).toFixed(0)}%`
+      : 'base day (50/50)';
+    const text = [
+      `🧩 combo-trend-funding SHADOW ${last.day}${processed.length > 1 ? ` (+${processed.length - 1} catch-up)` : ''}`,
+      `Equity ${last.equity.toFixed(2)} USDT (${pct(last.equity / state.paperEquityUsdt - 1)} since ${this.definition.startDay}), day ${pct(last.dailyReturn)}, DD ${pct(last.drawdown)}`,
+      `Gross ${last.grossExposure.toFixed(2)}x · rebalance cost ${pct(last.rebalanceCost)} · funding ${last.fundingPaid.toFixed(2)} · costs ${last.tradingCosts.toFixed(2)}`,
+      `Weights: ${weights}`,
+    ].join('\n');
+    try {
+      await this.options.notify(text);
+    } catch (error) {
+      this.options.logger.warn('combo_trend_funding_summary_notify_failed', {
+        error: String(error),
+      });
+    }
   }
 
   private record(
