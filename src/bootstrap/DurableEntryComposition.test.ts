@@ -116,6 +116,75 @@ describe('production durable entry factory in an explicit filesystem fixture', (
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+  it.each([
+    ['flat', null, undefined],
+    [
+      'still open',
+      { sideMode: 'BOTH', qtyAbs: 1, entryPrice: 100, leverage: 10 },
+      'ENTRY_MUTATION_PENDING',
+    ],
+  ])(
+    'releases the handoff of a trade the owner already closed only when the side is flat: %s',
+    async (_label, position, blocked) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-handoff-closed-'));
+      // The trade closed (stop fill / exit) before any reconciliation confirmed the handoff.
+      let current: BotState = {
+        mode: 'IDLE',
+        positionOwner: 'BOT',
+        lastTradeId: 'T1',
+        lastOrderId: 'O1',
+        lastSide: 'LONG',
+        lastStrategy: 'MICRO_BURST',
+        lastExitAt: 2_000,
+      };
+      const store: StateStore = {
+        get: () => ({ ...current }),
+        set: (patch) => (current = { ...current, ...patch }),
+        reset: () => {},
+        flush: vi.fn(async () => {}),
+      };
+      const exchange = {
+        readMarketOpenByClientOrderId: vi.fn(async () => null),
+        readFreshActivePosition: vi.fn(async () => position),
+        readActivePosition: vi.fn(),
+        listCloseOrdersForSide: vi.fn(async () => []),
+      } as unknown as TradingExchangePort;
+      const coordinator = composeDurableEntryCoordinator(
+        exchange,
+        true,
+        store,
+        path.join(directory, 'data'),
+      );
+      const intent: StrategyExecutionIntent = {
+        identity: {
+          strategyId: 'MICRO_BURST',
+          strategyVersion: 'v1',
+          freezeState: 'DRAFT',
+          codeCommitSha: 'fixture',
+        },
+        tradeId: 'T1',
+        symbol: 'ETHUSDT',
+        side: 'LONG',
+        requestedAt: 1000,
+        leverage: 10,
+        positionFraction: 0.1,
+        structuralStopPrice: 90,
+        protection: { requireStop: true, requireTakeProfit: false, closeIfProtectionFails: true },
+        metadata: {},
+      };
+      try {
+        await coordinator.start();
+        const send = vi.fn(async () => ({ orderId: 'O1', avgPrice: 100 }));
+        expect((await coordinator.execute(intent, 1, 'se_fixture', send)).status).toBe('CONFIRMED');
+        expect(coordinator.blockedReason()).toBe(blocked);
+        expect(exchange.readFreshActivePosition).toHaveBeenCalledWith('ETHUSDT', 'LONG');
+        expect(exchange.listCloseOrdersForSide).not.toHaveBeenCalled();
+      } finally {
+        await coordinator.close();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
   it('creates the scoped writer only at startup, rejects a competitor, and retains orphan locks', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-composition-'));
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue(directory);
