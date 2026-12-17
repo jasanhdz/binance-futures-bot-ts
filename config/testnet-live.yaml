@@ -21,7 +21,7 @@
 extends: base.yaml
 
 bot:
-  name: micro-burst-testnet-validation
+  name: berzerker-testnet-validation
   environment: testnet
   mode: live # real orders, but on TESTNET only
 

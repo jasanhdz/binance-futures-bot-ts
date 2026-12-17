@@ -42,7 +42,7 @@ const symbol = z
 export const BotSectionSchema = z
   .object({
     /** Free-form label shown in logs and the startup banner. */
-    name: z.string().min(1).default('micro-burst'),
+    name: z.string().min(1).default('berzerker'),
     /** Which Binance USDT-M venue to talk to. */
     environment: z.enum(['testnet', 'mainnet']).default('testnet'),
     /**

@@ -53,7 +53,7 @@ function problems(run: () => unknown): string[] {
 describe('bot config schema', () => {
   it('fills safe defaults from a minimal file: testnet + shadow', () => {
     const config = parseBotConfig({ universe: { symbols: ['btcusdt'] } });
-    expect(config.bot).toEqual({ name: 'micro-burst', environment: 'testnet', mode: 'shadow' });
+    expect(config.bot).toEqual({ name: 'berzerker', environment: 'testnet', mode: 'shadow' });
     expect(config.universe.symbols).toEqual(['BTCUSDT']);
     expect(config.risk).toMatchObject({
       per_trade_pct: 0.005,

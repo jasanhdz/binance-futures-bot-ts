@@ -20,7 +20,7 @@
 # ═══════════════════════════════════════════════════════════════════════════
 
 bot:
-  name: micro-burst
+  name: berzerker
   # environment and mode are set by each overlay (testnet.yaml, mainnet.yaml, ...).
 
 universe:
