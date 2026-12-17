@@ -23,6 +23,9 @@ export default defineConfig({
     // SQLite/fsync-heavy fixtures can be slow on shared CI runners.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // Never retry: a retried pass hides a flaky test. Hunt flakes locally with
+    // `npm run test:stress` (parallel, shuffled repeats) and fix the cause.
+    retry: 0,
     // Child processes instead of worker threads: native modules (better-sqlite3) and
     // long synchronous fixtures starve thread workers' RPC ("Timeout calling onTaskUpdate").
     pool: 'forks',

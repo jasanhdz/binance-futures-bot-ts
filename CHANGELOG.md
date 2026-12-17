@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — suite de tests sin intermitencias
+
+- **Simulador e2e determinista:** el reloj falso solo avanza sin E/S de ficheros en vuelo
+  y con un único ayudante moviéndolo; `bot.supervise()` espera el lock del símbolo en vez
+  de sondearlo. El test F7 de salida por política enviaba dos observaciones en el mismo
+  milisegundo simulado (la política ignora la segunda) y solo pasaba si la carga de la
+  máquina movía el reloj; ahora espera un tick.
+- **Estado global entre tests:** la ventana de baneo REST (418/429) se reinicia antes de
+  cada test; `DepthSnapshotCoordinator.test.ts` dependía del orden.
+- `npm run test:stress` (local) repite suites en paralelo y con orden aleatorio; vitest
+  sigue con `retry: 0`. Sin cambios de comportamiento del bot.
+
 ## Unreleased — ejecución real de trend-ensemble (solo testnet)
 
 - **Modo `live` de trend-ensemble, solo en testnet.** `strategies.trend_ensemble.mode: live`
