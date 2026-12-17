@@ -261,3 +261,27 @@ describe('e2e testnet 2026-12 re-run: venue shapes seen on testnet', () => {
     expect(await settle(bot.open())).toBe(true);
   });
 });
+
+describe('e2e testnet 2026-12 re-run: N5 records and log noise', () => {
+  it('an unprotected close (-2021) settled by the ledger is in the trade history', async () => {
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    expect(bot.logged('micro_burst_net_settlement_verified')).toHaveLength(1);
+    expect(bot.logged('excluded_position_close_not_recorded')).toHaveLength(0);
+    const closed = closedRows(bot);
+    expect(closed).toHaveLength(1);
+    expect(closed[0].pnl_usdt).toBeLessThan(0);
+  });
+
+  it('a normal entry does not log a recovery CONFLICT for its own projected trade', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    const conflicts = bot
+      .logged('entry_position_recovery')
+      .filter((entry) => entry.context?.status === 'CONFLICT');
+    expect(conflicts).toHaveLength(0);
+  });
+});

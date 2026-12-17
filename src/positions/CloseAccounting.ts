@@ -19,7 +19,7 @@ import {
   type ExitTrigger,
 } from '../notifications/ExitMessageFormatter';
 import type { TradeNotifier } from '../notifications/TradeNotifier';
-import { isVerifiedBotOwnedState } from './PositionOwnership';
+import { isVerifiedBotOwnedState, isVerifiedBotPosition } from './PositionOwnership';
 
 export interface ExitFacts {
   exitPrice?: number;
@@ -30,6 +30,12 @@ export interface ExitFacts {
   closedAtMs?: number;
   /** What closed it, when the close evidence identifies it (labels the exit). */
   trigger?: ExitTrigger;
+  /**
+   * The exact net PnL comes from a verified settlement (ledger, account fills). A bot
+   * position excluded from metrics only while its entry awaited recovery (protection
+   * failed, unprotected close) is then recorded: the ledger already counts it (N5).
+   */
+  settlementVerified?: boolean;
 }
 
 export function calculateRoe(
@@ -107,7 +113,12 @@ export class CloseAccounting {
     exit?: ExitFacts,
   ): Promise<void> {
     const { exchange, logger, provenance } = this.deps;
-    if (!isVerifiedBotOwnedState(botState)) {
+    const settledRecoveryPending =
+      exit?.settlementVerified === true &&
+      exit.pnl !== undefined &&
+      botState.metricsExclusionReason === 'ENTRY_RECOVERY_PENDING' &&
+      isVerifiedBotPosition(botState);
+    if (!isVerifiedBotOwnedState(botState) && !settledRecoveryPending) {
       logger.warn('excluded_position_close_not_recorded', {
         symbol,
         side,
