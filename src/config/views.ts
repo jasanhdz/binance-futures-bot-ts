@@ -191,6 +191,50 @@ export function trendEnsembleSettings(config: BotConfig): TrendEnsembleSettings 
   });
 }
 
+/** Funding-xs settings (`strategies.funding_xs`, capped by `bot.mode`; shadow at most). */
+export interface FundingXsSettings {
+  /** Effective mode: never live (no live executor exists for this strategy). */
+  readonly mode: 'off' | 'shadow';
+  readonly configuredMode: 'off' | 'shadow';
+  readonly paperEquityUsdt: number;
+  readonly rebalanceDelayMs: number;
+  readonly symbols: readonly string[];
+}
+
+export function fundingXsSettings(config: BotConfig): FundingXsSettings {
+  const xs = config.strategies.funding_xs;
+  const capped = cappedStrategyMode(config.bot.mode, xs.mode);
+  return Object.freeze({
+    mode: capped === 'off' ? 'off' : 'shadow',
+    configuredMode: xs.mode,
+    paperEquityUsdt: xs.paper_equity_usdt,
+    rebalanceDelayMs: xs.rebalance_delay_ms,
+    symbols: Object.freeze([...xs.symbols]),
+  });
+}
+
+/**
+ * Derived combination of the two paper books (`strategies.combo_trend_funding`). Effective
+ * only when `bot.mode` allows it and both sleeves run (the schema requires them).
+ */
+export interface ComboTrendFundingSettings {
+  readonly mode: 'off' | 'shadow';
+  readonly configuredMode: 'off' | 'shadow';
+  readonly paperEquityUsdt: number;
+}
+
+export function comboTrendFundingSettings(config: BotConfig): ComboTrendFundingSettings {
+  const combo = config.strategies.combo_trend_funding;
+  const sleevesRun =
+    trendEnsembleSettings(config).mode !== 'off' && fundingXsSettings(config).mode !== 'off';
+  const capped = cappedStrategyMode(config.bot.mode, combo.mode);
+  return Object.freeze({
+    mode: capped !== 'off' && sleevesRun ? 'shadow' : 'off',
+    configuredMode: combo.mode,
+    paperEquityUsdt: combo.paper_equity_usdt,
+  });
+}
+
 /**
  * Micro-burst runtime config. `bot.mode` is the ceiling and `strategies.micro_burst.mode`
  * (optional) can lower it;

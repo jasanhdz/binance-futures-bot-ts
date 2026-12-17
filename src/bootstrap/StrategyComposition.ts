@@ -1,4 +1,9 @@
-import { decisionBlackBoxSettings, trendEnsembleSettings } from '../config/views';
+import {
+  comboTrendFundingSettings,
+  decisionBlackBoxSettings,
+  fundingXsSettings,
+  trendEnsembleSettings,
+} from '../config/views';
 import { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
 import { credentialsFor } from '../config/secrets';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
@@ -8,6 +13,8 @@ import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
+import { composeFundingXsShadow } from './FundingXsComposition';
+import { composeComboTrendFunding } from './ComboTrendFundingComposition';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 
 /** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
@@ -52,6 +59,29 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
         : undefined,
   });
 
+  const fundingXs = composeFundingXsShadow({
+    settings: fundingXsSettings(config),
+    exchange,
+    dataDir,
+    logger,
+    notify:
+      telegram && config.telegram.notifications.funding_daily_summary
+        ? (text) => telegram.sendAlert(text)
+        : undefined,
+  });
+  const comboTrendFunding = composeComboTrendFunding({
+    settings: comboTrendFundingSettings(config),
+    sleeveDelaysMs: [
+      config.strategies.trend_ensemble.rebalance_delay_ms,
+      config.strategies.funding_xs.rebalance_delay_ms,
+    ],
+    dataDir,
+    logger,
+  });
+  const portfolioStrategies = [trendEnsemble, fundingXs, comboTrendFunding].filter(
+    (runtime) => runtime !== undefined,
+  );
+
   const trading = composeTradingRuntime(
     {
       exchange,
@@ -77,7 +107,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
       ),
       microNetLossLedger,
       microBurstProspectiveExit,
-      portfolioStrategies: trendEnsemble ? [trendEnsemble] : [],
+      portfolioStrategies,
     },
     runtimeConfig,
   );
@@ -90,5 +120,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     microBurstProspectiveExit,
     microNetLossLedger,
     trendEnsemble,
+    fundingXs,
+    comboTrendFunding,
   };
 }

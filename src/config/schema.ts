@@ -20,6 +20,7 @@ import {
   MIN_BOOK_MAX_LEVELS_PER_SIDE,
 } from '../market-data/MarketData';
 import { U12 } from '../strategies/trend-ensemble/domain/TrendEnsembleDefinition';
+import { FUNDING_XS_UNIVERSE } from '../strategies/funding-xs/domain/FundingXsDefinition';
 
 const pct = (label: string) =>
   z
@@ -307,10 +308,79 @@ export const TrendEnsembleSchema = z
       });
   });
 
+// ─── strategies.funding_xs ──────────────────────────────────────────────────
+/**
+ * Frozen cross-sectional funding carry `xs-7d-r1d` (H3): a paper portfolio that rebalances
+ * once a day after the 00:00 UTC close (short the highest trailing 7-day funding, long the
+ * lowest, dollar-neutral). Shadow only: there is no live executor and the schema rejects
+ * `live` in every environment. Its ranking, legs, gross, band and costs are frozen in
+ * src/strategies/funding-xs/domain/FundingXsDefinition.ts and are NOT keys here.
+ * See docs/strategies/funding-xs.md.
+ */
+export const FUNDING_XS_FROZEN_UNIVERSE: readonly string[] = FUNDING_XS_UNIVERSE;
+
+export const FundingXsSchema = z
+  .object({
+    /** off - not scheduled. shadow - paper portfolio on real public data, never orders. */
+    mode: z
+      .enum(['off', 'shadow'], {
+        error:
+          'strategies.funding_xs.mode must be off or shadow (live is not supported: shadow first, owner decision after; docs/research/PROTOCOL.md stage 7)',
+      })
+      .default('off'),
+    /** Starting equity of the paper portfolio (USDT). Changing it needs a new state dir. */
+    paper_equity_usdt: z.number().positive().default(10_000),
+    /** Wait after the 00:00 UTC daily close before rebalancing (klines/funding published). */
+    rebalance_delay_ms: z.number().int().min(30_000).max(21_600_000).default(120_000),
+    /** Universe: the frozen U12 of the funding study (or a subset of it, e.g. after a delisting). */
+    symbols: z
+      .array(symbol)
+      .min(1, 'strategies.funding_xs.symbols must list at least one symbol')
+      .default([...FUNDING_XS_FROZEN_UNIVERSE]),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (new Set(value.symbols).size !== value.symbols.length)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['symbols'],
+        message: 'strategies.funding_xs.symbols contains duplicates',
+      });
+    for (const name of value.symbols)
+      if (!FUNDING_XS_FROZEN_UNIVERSE.includes(name))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['symbols'],
+          message: `${name} is not in the frozen U12 universe of xs-7d-r1d`,
+        });
+  });
+
+// ─── strategies.combo_trend_funding ─────────────────────────────────────────
+/**
+ * Pre-registered combination H6 (docs/research/reports/2026-12-combo-trend-funding-v1-prereg.md):
+ * a derived paper portfolio computed every day from the trend-ensemble and funding-xs paper
+ * books (inverse-vol weights, daily rebalance between sleeves). No orders, no data of its
+ * own. Its construction is frozen in src/strategies/combo-trend-funding/domain/.
+ */
+export const ComboTrendFundingSchema = z
+  .object({
+    /** off, or shadow (needs both sleeves running: trend_ensemble and funding_xs not off). */
+    mode: z
+      .enum(['off', 'shadow'], {
+        error: 'strategies.combo_trend_funding.mode must be off or shadow (derived paper only)',
+      })
+      .default('off'),
+    /** Starting equity of the derived paper portfolio (USDT); it only scales the curve. */
+    paper_equity_usdt: z.number().positive().default(10_000),
+  })
+  .strict();
+
 export const StrategiesSchema = z
   .object({
     micro_burst: MicroBurstSchema.prefault({}),
     trend_ensemble: TrendEnsembleSchema.prefault({}),
+    funding_xs: FundingXsSchema.prefault({}),
+    combo_trend_funding: ComboTrendFundingSchema.prefault({}),
   })
   .strict();
 
@@ -455,6 +525,8 @@ export const TelegramSchema = z
         system_errors: z.boolean().default(true),
         /** Daily summary of the trend-ensemble paper portfolio (when it runs). */
         trend_daily_summary: z.boolean().default(true),
+        /** Daily summary of the funding-xs paper portfolio (when it runs). */
+        funding_daily_summary: z.boolean().default(true),
       })
       .strict()
       .prefault({}),
@@ -636,6 +708,18 @@ export const BotConfigSchema = z
             code: z.ZodIssueCode.custom,
             path: ['strategies', 'trend_ensemble', key],
             message: `strategies.trend_ensemble.${key} is only allowed with bot.environment: testnet`,
+          });
+    const combo = config.strategies.combo_trend_funding;
+    if (combo.mode !== 'off')
+      for (const [key, mode] of [
+        ['trend_ensemble', trend.mode],
+        ['funding_xs', config.strategies.funding_xs.mode],
+      ] as const)
+        if (mode === 'off')
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['strategies', 'combo_trend_funding', 'mode'],
+            message: `strategies.combo_trend_funding needs both sleeves: strategies.${key}.mode is off`,
           });
     const universe = new Set(config.universe.symbols);
     if (trend.mode === 'live') {

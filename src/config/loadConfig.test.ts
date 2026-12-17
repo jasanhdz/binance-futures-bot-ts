@@ -17,7 +17,9 @@ import {
 import { REPO_ROOT } from './secrets';
 import {
   cappedStrategyMode,
+  comboTrendFundingSettings,
   decisionBlackBoxSettings,
+  fundingXsSettings,
   microBurstRuntimeConfig,
   trendEnsembleSettings,
   protectionConfig,
@@ -771,6 +773,141 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: false, mode: 'OFF' });
     expect(config.universe.symbols.some((s) => trend.symbols.includes(s))).toBe(false);
     expect(config.runtime.data_dir).toBe('data/testnet-trend-live');
+  });
+});
+
+describe('strategies.funding_xs and strategies.combo_trend_funding', () => {
+  const base = { universe: { symbols: ['BTCUSDT'] } };
+  const both = { trend_ensemble: { mode: 'shadow' }, funding_xs: { mode: 'shadow' } };
+
+  it('defaults to off with the frozen U12 and 10000 USDT of paper equity', () => {
+    const config = parseBotConfig(base);
+    expect(config.strategies.funding_xs).toEqual({
+      mode: 'off',
+      paper_equity_usdt: 10_000,
+      rebalance_delay_ms: 120_000,
+      symbols: [
+        'BTCUSDT',
+        'ETHUSDT',
+        'BNBUSDT',
+        'SOLUSDT',
+        'XRPUSDT',
+        'ADAUSDT',
+        'DOGEUSDT',
+        'LINKUSDT',
+        'LTCUSDT',
+        'AVAXUSDT',
+        'DOTUSDT',
+        'TRXUSDT',
+      ],
+    });
+    expect(config.strategies.combo_trend_funding).toEqual({
+      mode: 'off',
+      paper_equity_usdt: 10_000,
+    });
+    expect(config.telegram.notifications.funding_daily_summary).toBe(true);
+  });
+
+  it('rejects live for funding_xs and the combo in every environment', () => {
+    for (const environment of ['testnet', 'mainnet'] as const) {
+      expect(() =>
+        parseBotConfig({
+          ...base,
+          bot: { environment, mode: 'live' },
+          strategies: { funding_xs: { mode: 'live' } },
+        }),
+      ).toThrow(/strategies.funding_xs.mode must be off or shadow/);
+      expect(() =>
+        parseBotConfig({
+          ...base,
+          bot: { environment },
+          strategies: { ...both, combo_trend_funding: { mode: 'live' } },
+        }),
+      ).toThrow(/combo_trend_funding.mode must be off or shadow/);
+    }
+  });
+
+  it('keeps the frozen parameters out of the config', () => {
+    for (const key of ['lookback_days', 'fraction', 'gross_weight', 'rebalance_band'])
+      expect(() =>
+        parseBotConfig({ ...base, strategies: { funding_xs: { mode: 'shadow', [key]: 1 } } }),
+      ).toThrow();
+    expect(() =>
+      parseBotConfig({
+        ...base,
+        strategies: { ...both, combo_trend_funding: { mode: 'shadow', vol_lookback_days: 30 } },
+      }),
+    ).toThrow();
+  });
+
+  it('accepts only symbols of the study universe, without duplicates', () => {
+    expect(() =>
+      parseBotConfig({ ...base, strategies: { funding_xs: { symbols: ['PEPEUSDT'] } } }),
+    ).toThrow(/PEPEUSDT is not in the frozen U12 universe of xs-7d-r1d/);
+    expect(() =>
+      parseBotConfig({ ...base, strategies: { funding_xs: { symbols: ['BTCUSDT', 'BTCUSDT'] } } }),
+    ).toThrow(/duplicates/);
+    const subset = parseBotConfig({
+      ...base,
+      strategies: { funding_xs: { symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] } },
+    });
+    expect(fundingXsSettings(subset).symbols).toEqual(['BTCUSDT', 'ETHUSDT', 'SOLUSDT']);
+  });
+
+  it('requires both sleeves for the combo', () => {
+    expect(() =>
+      parseBotConfig({
+        ...base,
+        strategies: { trend_ensemble: { mode: 'shadow' }, combo_trend_funding: { mode: 'shadow' } },
+      }),
+    ).toThrow(/needs both sleeves: strategies.funding_xs.mode is off/);
+    expect(() =>
+      parseBotConfig({
+        ...base,
+        strategies: {
+          trend_ensemble: { mode: 'off' },
+          funding_xs: { mode: 'shadow' },
+          combo_trend_funding: { mode: 'shadow' },
+        },
+      }),
+    ).toThrow(/strategies.trend_ensemble.mode is off/);
+  });
+
+  it('caps both by bot.mode and never reports live', () => {
+    const live = parseBotConfig({
+      ...base,
+      bot: { environment: 'testnet', mode: 'live' },
+      strategies: { ...both, combo_trend_funding: { mode: 'shadow' } },
+    });
+    expect(fundingXsSettings(live).mode).toBe('shadow');
+    expect(comboTrendFundingSettings(live).mode).toBe('shadow');
+    const off = parseBotConfig({
+      ...base,
+      bot: { mode: 'off' },
+      strategies: { ...both, combo_trend_funding: { mode: 'shadow' } },
+    });
+    expect(fundingXsSettings(off)).toMatchObject({ mode: 'off', configuredMode: 'shadow' });
+    expect(comboTrendFundingSettings(off).mode).toBe('off');
+  });
+
+  it('ships funding_xs + combo in shadow on mainnet, funding_xs only on testnet, off elsewhere', () => {
+    const load = (name: string) =>
+      loadConfig({
+        path: path.join(REPO_ROOT, 'config', name),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      }).config;
+    const mainnet = load('mainnet.yaml');
+    expect(fundingXsSettings(mainnet).mode).toBe('shadow');
+    expect(comboTrendFundingSettings(mainnet).mode).toBe('shadow');
+    expect(mainnet.strategies.funding_xs.symbols).toHaveLength(12);
+    const testnet = load('testnet.yaml');
+    expect(fundingXsSettings(testnet).mode).toBe('shadow');
+    expect(comboTrendFundingSettings(testnet).mode).toBe('off');
+    for (const name of ['testnet-live.yaml', 'testnet-trend-live.yaml']) {
+      expect(fundingXsSettings(load(name)).mode).toBe('off');
+      expect(comboTrendFundingSettings(load(name)).mode).toBe('off');
+    }
   });
 });
 

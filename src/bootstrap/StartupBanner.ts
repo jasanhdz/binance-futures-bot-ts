@@ -1,6 +1,20 @@
 import { displayConfigPath } from '../config/loadConfig';
 import { activeTestnetFaults } from '../config/schema';
-import { cappedStrategyMode, trendEnsembleSettings } from '../config/views';
+import {
+  cappedStrategyMode,
+  comboTrendFundingSettings,
+  fundingXsSettings,
+  trendEnsembleSettings,
+} from '../config/views';
+import {
+  COMBO_TREND_FUNDING_V1,
+  comboFingerprint,
+} from '../strategies/combo-trend-funding/domain/ComboTrendFunding';
+import {
+  FUNDING_XS_UNIVERSE,
+  XS_7D_R1D,
+  fundingXsFingerprint,
+} from '../strategies/funding-xs/domain/FundingXsDefinition';
 import {
   ENS_1D_LS,
   U12,
@@ -43,6 +57,23 @@ export interface StartupBannerFields {
     maxDrawdownPct?: number;
     emergencyStopVolMultiple?: number;
     testRebalanceEveryMs?: number;
+  };
+  /** Funding-xs paper portfolio (effective mode; shadow only). */
+  fundingXs?: {
+    mode: string;
+    candidateId: string;
+    definitionHash: string;
+    paperEquityUsdt: number;
+    symbols: string[];
+    frozenUniverse: boolean;
+  };
+  /** Pre-registered combination (H6) derived from both paper books. */
+  combo?: {
+    mode: string;
+    definitionId: string;
+    definitionHash: string;
+    paperEquityUsdt: number;
+    startDay: string;
   };
 }
 
@@ -89,6 +120,29 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
         maxDrawdownPct: trend.live.maxDrawdownPct,
         emergencyStopVolMultiple: trend.live.emergencyStopVolMultiple,
         testRebalanceEveryMs: trend.live.testRebalanceEveryMs,
+      };
+    })(),
+    fundingXs: (() => {
+      const xs = fundingXsSettings(config);
+      return {
+        mode: xs.mode,
+        candidateId: XS_7D_R1D.id,
+        definitionHash: fundingXsFingerprint(XS_7D_R1D),
+        paperEquityUsdt: xs.paperEquityUsdt,
+        symbols: [...xs.symbols],
+        frozenUniverse:
+          xs.symbols.length === FUNDING_XS_UNIVERSE.length &&
+          FUNDING_XS_UNIVERSE.every((s) => xs.symbols.includes(s)),
+      };
+    })(),
+    combo: (() => {
+      const combo = comboTrendFundingSettings(config);
+      return {
+        mode: combo.mode,
+        definitionId: COMBO_TREND_FUNDING_V1.id,
+        definitionHash: comboFingerprint(COMBO_TREND_FUNDING_V1),
+        paperEquityUsdt: combo.paperEquityUsdt,
+        startDay: COMBO_TREND_FUNDING_V1.startDay,
       };
     })(),
   };
@@ -138,26 +192,47 @@ function strategyLines(fields: StartupBannerFields): string[] {
           : ' (strategies.micro_burst.mode)'),
     );
   const trend = fields.trendEnsemble;
-  if (!trend) return lines;
+  if (trend) lines.push(trendLine(trend));
+  const xs = fields.fundingXs;
+  if (xs)
+    lines.push(
+      xs.mode === 'off'
+        ? 'Strategy funding-xs: OFF'
+        : `Strategy funding-xs: SHADOW - paper portfolio ${xs.paperEquityUsdt} USDT, no orders, ` +
+            `frozen ${xs.candidateId} ${xs.definitionHash}, ${xs.symbols.length} symbols` +
+            (xs.frozenUniverse ? ' (U12)' : ' (SUBSET of U12: not comparable with research)') +
+            ', daily after 00:00 UTC',
+    );
+  const combo = fields.combo;
+  if (combo)
+    lines.push(
+      combo.mode === 'off'
+        ? 'Combo trend+funding (H6): OFF'
+        : `Combo trend+funding (H6): SHADOW - derived paper portfolio ${combo.paperEquityUsdt} USDT ` +
+            `from both paper books, pre-registered ${combo.definitionId} ${combo.definitionHash}, ` +
+            `from ${combo.startDay}`,
+    );
+  return lines;
+}
+
+function trendLine(trend: NonNullable<StartupBannerFields['trendEnsemble']>): string {
   const frozen =
     `frozen ${trend.candidateId} ${trend.definitionHash}, ${trend.symbols.length} symbols` +
     (trend.frozenUniverse ? ' (U12)' : ' (SUBSET of U12: not comparable with research)');
-  if (trend.mode === 'off') lines.push('Strategy trend-ensemble: OFF');
-  else if (trend.mode === 'live')
-    lines.push(
+  if (trend.mode === 'off') return 'Strategy trend-ensemble: OFF';
+  if (trend.mode === 'live')
+    return (
       `Strategy trend-ensemble: LIVE (${(trend.environment ?? '?').toUpperCase()}) - real orders for ` +
-        `${trend.liveCapitalUsdt} USDT allocated, ISOLATED ${trend.liveLeverage}x, kill switch at ` +
-        `${((trend.maxDrawdownPct ?? 0) * 100).toFixed(0)}% drawdown, emergency stops ` +
-        (trend.emergencyStopVolMultiple ? `${trend.emergencyStopVolMultiple} daily vols` : 'OFF') +
-        `; paper parity book ${trend.paperEquityUsdt} USDT, ${frozen}, ` +
-        (trend.testRebalanceEveryMs
-          ? `TEST CYCLE every ${trend.testRebalanceEveryMs / 1000}s`
-          : 'daily after 00:00 UTC'),
+      `${trend.liveCapitalUsdt} USDT allocated, ISOLATED ${trend.liveLeverage}x, kill switch at ` +
+      `${((trend.maxDrawdownPct ?? 0) * 100).toFixed(0)}% drawdown, emergency stops ` +
+      (trend.emergencyStopVolMultiple ? `${trend.emergencyStopVolMultiple} daily vols` : 'OFF') +
+      `; paper parity book ${trend.paperEquityUsdt} USDT, ${frozen}, ` +
+      (trend.testRebalanceEveryMs
+        ? `TEST CYCLE every ${trend.testRebalanceEveryMs / 1000}s`
+        : 'daily after 00:00 UTC')
     );
-  else
-    lines.push(
-      `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
-        `${frozen}, daily after 00:00 UTC`,
-    );
-  return lines;
+  return (
+    `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
+    `${frozen}, daily after 00:00 UTC`
+  );
 }

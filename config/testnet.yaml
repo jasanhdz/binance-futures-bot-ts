@@ -9,3 +9,7 @@ extends: base.yaml
 bot:
   environment: testnet # testnet | mainnet
   mode: shadow # off | shadow | live  (shadow = evaluate & record, never send orders)
+
+strategies:
+  funding_xs:
+    mode: shadow # smoke test of the funding-xs paper cycle on testnet data (combo stays off)
