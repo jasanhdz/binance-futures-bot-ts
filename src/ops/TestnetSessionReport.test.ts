@@ -100,6 +100,47 @@ describe('testnet session report', () => {
     });
   });
 
+  it('grades the skew against the sync of its own session, not the last one (testnet 2026-12)', () => {
+    const entries = parseLogLines(
+      [
+        '{"ts":"2026-12-17T15:07:19.000Z","level":"warn","msg":"testnet_faults_active","ctx":{"clock_skew_ms":2000}}',
+        '{"ts":"2026-12-17T15:07:20.000Z","level":"info","msg":"server_clock_synced","ctx":{"offsetMs":-1799}}',
+        '{"ts":"2026-12-17T15:20:00.000Z","level":"warn","msg":"testnet_faults_active","ctx":{"clock_skew_ms":0}}',
+        '{"ts":"2026-12-17T15:20:01.000Z","level":"info","msg":"server_clock_synced","ctx":{"offsetMs":27}}',
+      ].join('\n'),
+    );
+    expect(evaluateSession(entries, { maxUnprotectedMs: 3_000 })[0]).toMatchObject({
+      id: 'clock_sync',
+      status: 'PASS',
+    });
+  });
+
+  it("does not count the bot's own market closes as a stop fill (testnet 2026-12)", () => {
+    const own = [
+      '{"ts":"2026-12-17T15:23:34.000Z","level":"info","msg":"order_params_formatted","ctx":{"kind":"MARKET_CLOSE","symbol":"ETHUSDT","quantity":"0.915"}}',
+      '{"ts":"2026-12-17T15:23:35.000Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"ETHUSDT","kind":"PROTECTIVE_FILL","source":"ORDER_TRADE_UPDATE","conditional":false,"clientOrderId":"bot_cl_0123456789abcdef0123456789"}}',
+      '{"ts":"2026-12-17T15:23:35.100Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"ETHUSDT","kind":"POSITION_CLOSED"}}',
+      // Legacy line without the order fields.
+      '{"ts":"2026-12-17T15:23:35.200Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"ETHUSDT","kind":"PROTECTIVE_FILL"}}',
+    ];
+    const stopFill = (lines: string[]) =>
+      evaluateSession(parseLogLines(lines.join('\n')), { maxUnprotectedMs: 3_000 }).find(
+        (r) => r.id === 'stop_fill',
+      );
+    expect(stopFill(own)?.status).toBe('NOT-SEEN');
+    expect(
+      stopFill([
+        ...own,
+        '{"ts":"2026-12-17T16:00:00.000Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"BTCUSDT","kind":"PROTECTIVE_FILL","source":"ALGO_UPDATE","conditional":true,"clientOrderId":"bot_sl_0123456789abcdef0123456789ab"}}',
+      ]),
+    ).toMatchObject({ status: 'PASS', detail: 'BTCUSDT via ALGO_UPDATE' });
+    expect(
+      stopFill([
+        '{"ts":"2026-12-17T16:00:00.000Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"BTCUSDT","kind":"POSITION_CLOSED"}}',
+      ]),
+    ).toMatchObject({ status: 'PASS', detail: 'BTCUSDT via ACCOUNT_UPDATE (position closed)' });
+  });
+
   it('reads day files (plain and gzip) read-only and applies --since', () => {
     const pass = fixture('testnet-session-pass.jsonl');
     const dir = logsDir({

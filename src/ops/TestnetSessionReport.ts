@@ -118,19 +118,33 @@ function clockCheck(entries: LogEntry[]): CheckResult {
       failed.length ? `${failed.length} sync failure(s), no successful sync` : '',
     );
   const offsets = synced.map((entry) => Number(entry.ctx.offsetMs));
-  const skew = [...byMsg(entries, 'testnet_faults_active')]
-    .map((entry) => Number(entry.ctx.clock_skew_ms))
-    .filter((value) => Number.isFinite(value) && value !== 0)
-    .at(-1);
-  const last = offsets.at(-1)!;
-  if (skew !== undefined && Math.abs(last + skew) > 1_000)
-    return result(
-      'clock_sync',
-      1,
-      title,
-      'FAIL',
-      `clock_skew_ms=${skew} but the last measured offset is ${last} ms (expected about ${-skew})`,
+  // Grade the skew against the sync of the same session (the first one after the
+  // faults banner, before the next banner), not the last sync of the whole window: a
+  // later session without skew would otherwise turn a PASS into a FAIL.
+  const banners = byMsg(entries, 'testnet_faults_active');
+  const skewed = banners.filter((entry) => {
+    const value = Number(entry.ctx.clock_skew_ms);
+    return Number.isFinite(value) && value !== 0;
+  });
+  const skewBanner = skewed.at(-1);
+  const skew = skewBanner ? Number(skewBanner.ctx.clock_skew_ms) : undefined;
+  if (skewBanner && skew !== undefined) {
+    const nextBanner = banners.find((entry) => entry.atMs > skewBanner.atMs);
+    const sessionSync = synced.find(
+      (entry) => entry.atMs >= skewBanner.atMs && (!nextBanner || entry.atMs < nextBanner.atMs),
     );
+    const measured = sessionSync ? Number(sessionSync.ctx.offsetMs) : undefined;
+    if (measured === undefined || Math.abs(measured + skew) > 1_000)
+      return result(
+        'clock_sync',
+        1,
+        title,
+        'FAIL',
+        measured === undefined
+          ? `clock_skew_ms=${skew} but no sync was measured in that session`
+          : `clock_skew_ms=${skew} but that session measured ${measured} ms (expected about ${-skew})`,
+      );
+  }
   const timestampErrors = entries.filter(
     (entry) =>
       entry.ctx.code === -1021 || /-1021\b/.test(String(entry.ctx.error ?? entry.ctx.err ?? '')),
@@ -386,23 +400,54 @@ function reconnectCheck(entries: LogEntry[]): CheckResult {
   );
 }
 
-function stopFillCheck(entries: LogEntry[]): CheckResult {
-  const title = 'Stop fill detected (ORDER_TRADE_UPDATE or ACCOUNT_UPDATE fallback)';
-  const requested = byMsg(entries, 'account_event_supervision_requested').filter((entry) =>
-    ['PROTECTIVE_FILL', 'POSITION_CLOSED'].includes(entry.ctx.kind),
+/** The bot sent its own market close on `symbol` shortly before `atMs`. */
+function botClosedBefore(entries: LogEntry[], symbol: string, atMs: number): boolean {
+  return entries.some(
+    (entry) =>
+      entry.atMs <= atMs &&
+      atMs - entry.atMs <= 30_000 &&
+      entry.ctx.symbol === symbol &&
+      ((entry.msg === 'order_params_formatted' && entry.ctx.kind === 'MARKET_CLOSE') ||
+        entry.msg === 'micro_burst_unprotected_position_closing' ||
+        entry.msg === 'micro_burst_exit_decision'),
   );
+}
+
+/**
+ * Only a stop trigger counts: a conditional order fill (ALGO_UPDATE, or an
+ * ORDER_TRADE_UPDATE of a STOP_MARKET), or a position close the bot did not cause.
+ * The bot's own reduce-only MARKET_CLOSE (`bot_cl_*`) also produces PROTECTIVE_FILL /
+ * POSITION_CLOSED and used to make this row pass without any stop (testnet 2026-12).
+ */
+function stopFillCheck(entries: LogEntry[]): CheckResult {
+  const title = 'Stop fill detected (ALGO_UPDATE / ORDER_TRADE_UPDATE or ACCOUNT_UPDATE fallback)';
+  const requested = byMsg(entries, 'account_event_supervision_requested').filter((entry) => {
+    if (entry.ctx.kind === 'PROTECTIVE_FILL')
+      return entry.ctx.conditional === undefined
+        ? !String(entry.ctx.clientOrderId ?? '').startsWith('bot_cl_') &&
+            entry.ctx.clientOrderId !== undefined
+        : entry.ctx.conditional === true;
+    return (
+      entry.ctx.kind === 'POSITION_CLOSED' &&
+      !botClosedBefore(entries, String(entry.ctx.symbol), entry.atMs)
+    );
+  });
   if (!requested.length) return result('stop_fill', 5, title, 'NOT-SEEN', '');
-  const kinds = [...new Set(requested.map((entry) => entry.ctx.kind))];
+  const via = [
+    ...new Set(
+      requested.map((entry) =>
+        entry.ctx.kind === 'POSITION_CLOSED'
+          ? 'ACCOUNT_UPDATE (position closed)'
+          : String(entry.ctx.source ?? 'ORDER_TRADE_UPDATE'),
+      ),
+    ),
+  ];
   return result(
     'stop_fill',
     5,
     title,
     'PASS',
-    `${requested.map((entry) => entry.ctx.symbol).join(', ')} via ${kinds
-      .map((kind) =>
-        kind === 'PROTECTIVE_FILL' ? 'ORDER_TRADE_UPDATE' : 'ACCOUNT_UPDATE (position closed)',
-      )
-      .join(' + ')}`,
+    `${requested.map((entry) => entry.ctx.symbol).join(', ')} via ${via.join(' + ')}`,
   );
 }
 

@@ -13,7 +13,7 @@ pretty console line that is not JSON
 {"ts":"2026-12-16T10:01:00.700Z","level":"info","msg":"user_data_event_received","ctx":{"type":"ORDER_TRADE_UPDATE","symbol":"BTCUSDT","status":"FILLED"}}
 {"ts":"2026-12-16T10:01:00.800Z","level":"info","msg":"user_data_event_received","ctx":{"type":"ACCOUNT_UPDATE","reason":"ORDER"}}
 {"ts":"2026-12-16T10:02:00.000Z","level":"info","msg":"user_data_keepalive_ok","ctx":{"keepalives":1}}
-{"ts":"2026-12-16T10:03:00.000Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"BTCUSDT","kind":"PROTECTIVE_FILL"}}
+{"ts":"2026-12-16T10:03:00.000Z","level":"info","msg":"account_event_supervision_requested","ctx":{"symbol":"BTCUSDT","kind":"PROTECTIVE_FILL","source":"ORDER_TRADE_UPDATE","conditional":true,"clientOrderId":"bot_sl_0123456789abcdef0123456789ab","orderType":"MARKET","status":"FILLED"}}
 {"ts":"2026-12-16T10:05:00.000Z","level":"error","msg":"micro_burst_unprotected_position_closing","ctx":{"symbol":"ETHUSDT","reasonDetail":"STOP_REJECTED_-2021","blockedUntil":1797419100000}}
 {"ts":"2026-12-16T10:05:00.400Z","level":"warn","msg":"micro_burst_unprotected_position_closed","ctx":{"symbol":"ETHUSDT","side":"LONG","reason":"STOP_REJECTED_-2021","blockedUntil":1797419100000}}
 {"ts":"2026-12-16T10:10:00.000Z","level":"warn","msg":"initial_stop_unconfirmed_watching","ctx":{"symbol":"SOLUSDT","intervalMs":500,"maxUnprotectedMs":3000}}

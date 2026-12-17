@@ -534,9 +534,20 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
   // A stop fill / position close seen on the user-data stream is supervised at once.
   exchange.onAccountEvent?.((event) => {
     if (event.kind === 'POSITION_CLOSED' || event.kind === 'PROTECTIVE_FILL') {
+      const order = (event as { order?: Record<string, unknown> }).order;
       logger.info('account_event_supervision_requested', {
         symbol: event.symbol,
         kind: event.kind,
+        // Lets ops:testnet:report tell a stop trigger from the bot's own market close.
+        ...(order
+          ? {
+              source: order.source,
+              conditional: order.conditional === true,
+              clientOrderId: order.clientOrderId,
+              orderType: order.orderType,
+              status: order.status,
+            }
+          : {}),
       });
       loop.requestSupervision(event.symbol);
     }
