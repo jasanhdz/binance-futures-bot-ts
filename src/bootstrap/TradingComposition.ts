@@ -56,6 +56,7 @@ import {
   calculateRoe,
   entryMargin,
   pnlFromRoe,
+  verifiedCloseTrigger,
 } from '../positions/CloseAccounting';
 import { createMicroPositionActions } from '../positions/MicroPositionActions';
 import { MicroEntryRecoveryService } from '../positions/MicroEntryRecoveryService';
@@ -247,6 +248,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
           pnl: netPnlUsdt,
           exitPrice,
           closedAtMs: identity.closedAtMs,
+          trigger: verifiedCloseTrigger(state, identity),
         },
       ),
   });

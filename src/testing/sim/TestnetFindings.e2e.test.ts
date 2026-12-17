@@ -44,6 +44,18 @@ async function boot(options: Partial<FakeBinanceExchangeOptions> = {}) {
   return bot;
 }
 
+function closedRows(bot: SimulatedBot): Array<Record<string, any>> {
+  const dir = `${bot.logsDir}/trade-history`;
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.startsWith('trades-'))
+    .flatMap((file) => fs.readFileSync(`${dir}/${file}`, 'utf8').trim().split('\n'))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((row) => row.status === 'CLOSED');
+}
+
 function denials(bot: SimulatedBot): unknown[] {
   return [
     ...bot.logged('micro_burst_live_entry_denied'),
@@ -223,6 +235,13 @@ describe('e2e testnet 2026-12 re-run: venue shapes seen on testnet', () => {
     await settle(bot.reconcile());
     expect(bot.state()).toMatchObject({ mode: 'IDLE' });
     expect(bot.logged('micro_burst_net_settlement_verified')).toHaveLength(1);
+    // N4: the exit is labelled by what closed it (the bot's stop), not by its PnL sign.
+    const closed = closedRows(bot);
+    expect(closed).toHaveLength(1);
+    expect(closed[0].metadata).toMatchObject({
+      canonical_exit_type: 'STOP_LOSS',
+      display_exit_label: 'STOP LOSS (SL)',
+    });
   });
 
   it('a manual close without cancelling expires the closePosition stop (EXPIRED) and is reconciled', async () => {

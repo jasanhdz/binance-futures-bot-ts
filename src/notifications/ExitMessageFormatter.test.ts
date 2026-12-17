@@ -72,3 +72,45 @@ describe('ExitMessageFormatter', () => {
     });
   });
 });
+
+describe('exit label by trigger type, not by PnL sign (testnet N4)', () => {
+  const stopFill = (pnl: number, exitPrice: number) =>
+    describeExit({
+      reason: 'MICRO_FLAT_ACCOUNTING_PENDING',
+      pnl,
+      trigger: 'STOP',
+      botState: state,
+      side: 'SHORT',
+      exitPrice,
+      computeBracketPrice: (_side, entryPrice, roe, leverage) => entryPrice * (1 - roe / leverage),
+    });
+
+  it('a profitable stop fill (mark trigger, better last-price fill) is a stop, not a TP', () => {
+    expect(stopFill(0.3, 99.7)).toMatchObject({
+      canonicalExitType: 'STOP_LOSS',
+      displayExitLabel: 'STOP LOSS (SL)',
+      emoji: '🛑',
+    });
+    expect(stopFill(0.3, 99.7).reason).toContain('ganancia');
+    expect(stopFill(-1, 101)).toMatchObject({ canonicalExitType: 'STOP_LOSS' });
+  });
+
+  it('an external close is labelled as such whatever its PnL', () => {
+    expect(
+      describeExit({
+        reason: 'MICRO_EXTERNAL_CLOSE_VERIFIED',
+        pnl: 2,
+        trigger: 'EXTERNAL',
+        botState: state,
+        side: 'LONG',
+        exitPrice: 102.5,
+        computeBracketPrice: () => 102.5,
+      }),
+    ).toMatchObject({ canonicalExitType: 'EXTERNAL_CLOSE', displayExitLabel: 'EXTERNAL CLOSE' });
+  });
+
+  it('an unclassified close is never presented as a TP or an SL', () => {
+    expect(classify('UNKNOWN', 1, 100).displayExitLabel).toBe('CLOSE (PROFIT)');
+    expect(classify('UNKNOWN', -1, 100).displayExitLabel).toBe('CLOSE (LOSS)');
+  });
+});
