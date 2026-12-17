@@ -22,7 +22,8 @@ verified files and remembered 404s, so interrupted downloads resume.
 
 Kinds:
   aggTrades            daily aggregated trades (price, qty, time, aggressor side)
-  klines               daily klines; needs --interval (default 1m)
+  klines               klines; needs --interval (default 1m); daily files, or one file per
+                       month with --monthly (period = months touched by the range)
   premiumIndexKlines   daily premium index klines; needs --interval
   bookTicker           daily best bid/ask (Binance stopped publishing it for USD-M; mostly 404)
   fundingRate          monthly funding rates (months touched by the date range)
@@ -34,13 +35,15 @@ Options:
   --to <YYYY-MM-DD>      last day (inclusive)
   --dates <list>         explicit comma-separated days instead of --from/--to
   --interval <i>         kline interval (default 1m)
+  --monthly              klines only: fetch monthly archives instead of daily ones
   --cache-dir <dir>      cache root (default research/data/cache/binance-public, gitignored)
   --concurrency <n>      parallel downloads (default 4)
   --dry-run              print the URLs that would be fetched and exit
   --help                 show this help
 
-Example:
+Examples:
   npm run research:data:download -- --kind aggTrades --symbols ETHUSDT,SOLUSDT --from 2026-08-15 --to 2026-10-13
+  npm run research:data:download -- --kind klines --interval 1h --monthly --symbols BTCUSDT --from 2020-01-01 --to 2026-11-30
 `;
 
 function buildRefs(argv: readonly string[]): ArchiveRef[] {
@@ -51,6 +54,9 @@ function buildRefs(argv: readonly string[]): ArchiveRef[] {
     .filter(Boolean);
   if (!kind || symbols.length === 0) throw new Error('--kind and --symbols are required');
   const interval = optionValue(argv, '--interval') ?? '1m';
+  const monthlyKlines = argv.includes('--monthly');
+  if (monthlyKlines && kind !== 'klines') throw new Error('--monthly is only supported for klines');
+  const monthly = isMonthlyKind(kind) || monthlyKlines;
   const explicit = optionValue(argv, '--dates');
   const from = optionValue(argv, '--from');
   const to = optionValue(argv, '--to');
@@ -62,16 +68,14 @@ function buildRefs(argv: readonly string[]): ArchiveRef[] {
       .filter(Boolean);
   else if (from && to) days = dayRange(from, to);
   else throw new Error('give --from and --to, or --dates');
-  const periods = isMonthlyKind(kind)
-    ? [...new Set(days.map((d) => d.slice(0, 7)))]
-    : [...new Set(days)];
-  if (isMonthlyKind(kind) && from && to) periods.splice(0, periods.length, ...monthRange(from, to));
+  const periods = monthly ? [...new Set(days.map((d) => d.slice(0, 7)))] : [...new Set(days)];
+  if (monthly && from && to) periods.splice(0, periods.length, ...monthRange(from, to));
   const refs: ArchiveRef[] = [];
   for (const symbol of symbols) {
     for (const period of periods) {
       refs.push(
         kind === 'klines' || kind === 'premiumIndexKlines'
-          ? { kind, symbol, period, interval }
+          ? { kind, symbol, period, interval, ...(monthlyKlines ? { cadence: 'monthly' } : {}) }
           : { kind, symbol, period },
       );
     }

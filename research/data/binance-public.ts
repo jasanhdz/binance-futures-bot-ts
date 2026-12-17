@@ -27,6 +27,12 @@ export interface ArchiveRef {
   readonly period: string;
   /** Kline interval (klines / premiumIndexKlines only). */
   readonly interval?: string;
+  /**
+   * Archive cadence. `fundingRate` is always monthly; klines default to daily and may be
+   * `monthly` (one file per month, `period` = `YYYY-MM`), which is far fewer files for
+   * long histories.
+   */
+  readonly cadence?: 'daily' | 'monthly';
 }
 
 export function isMonthlyKind(kind: DataKind): kind is MonthlyKind {
@@ -34,8 +40,16 @@ export function isMonthlyKind(kind: DataKind): kind is MonthlyKind {
 }
 
 /** Path relative to the base URL and to the cache dir (mirrors the public layout). */
+export function archiveCadence(ref: ArchiveRef): 'daily' | 'monthly' {
+  if (isMonthlyKind(ref.kind)) return 'monthly';
+  return ref.cadence ?? 'daily';
+}
+
 export function archivePath(ref: ArchiveRef): string {
-  const cadence = isMonthlyKind(ref.kind) ? 'monthly' : 'daily';
+  const cadence = archiveCadence(ref);
+  if (cadence === 'monthly' && ref.kind !== 'fundingRate' && ref.kind !== 'klines') {
+    throw new Error(`${ref.kind} has no monthly archives in this tool`);
+  }
   const needsInterval = ref.kind === 'klines' || ref.kind === 'premiumIndexKlines';
   if (needsInterval && !ref.interval) throw new Error(`${ref.kind} requires an interval`);
   const folder = needsInterval
@@ -336,6 +350,23 @@ export function loadKlinesDay(
   interval = '1m',
 ): Kline[] | undefined {
   const csv = readArchiveCsv(cacheDir, { kind: 'klines', symbol, period: day, interval });
+  return csv === undefined ? undefined : parseKlinesCsv(csv);
+}
+
+/** Klines of one month from a cached monthly archive (`period` = `YYYY-MM`). */
+export function loadKlinesMonth(
+  cacheDir: string,
+  symbol: string,
+  month: string,
+  interval = '1h',
+): Kline[] | undefined {
+  const csv = readArchiveCsv(cacheDir, {
+    kind: 'klines',
+    symbol,
+    period: month,
+    interval,
+    cadence: 'monthly',
+  });
   return csv === undefined ? undefined : parseKlinesCsv(csv);
 }
 
