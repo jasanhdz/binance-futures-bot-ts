@@ -52,6 +52,8 @@ export interface StrategyRuntimeCoordinatorDeps {
   logsDir: string;
   /** `market_data.snapshot_resync_spacing_ms`. */
   snapshotResyncSpacingMs?: number;
+  /** `market_data.book_max_levels_per_side`. */
+  bookMaxLevelsPerSide?: number;
   microBurstStrategyRouter: StrategyRouter<MicroBurstStrategyContext>;
   decisionSink: DecisionEvidenceSink;
   marketSnapshotSink: MarketSnapshotEvidenceSink;
@@ -209,6 +211,7 @@ export class StrategyRuntimeCoordinator {
       logger,
       clock,
       snapshotResyncSpacingMs: this.deps.snapshotResyncSpacingMs,
+      bookMaxLevelsPerSide: this.deps.bookMaxLevelsPerSide,
     });
     this.universeSymbols = startupSymbols;
     const liquiditySymbols = new Set<string>();

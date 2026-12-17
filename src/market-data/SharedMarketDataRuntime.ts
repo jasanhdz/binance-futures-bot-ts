@@ -22,6 +22,8 @@ export interface SharedMarketDataRuntimeDeps {
   clock: { now(): number };
   /** `market_data.snapshot_resync_spacing_ms`: min gap between depth snapshots. */
   snapshotResyncSpacingMs?: number;
+  /** `market_data.book_max_levels_per_side`: price levels kept per order-book side. */
+  bookMaxLevelsPerSide?: number;
 }
 
 /**
@@ -86,6 +88,7 @@ export class SharedMarketDataRuntime {
         logger,
         clock,
         getServerTime: () => exchange.getServerTime(),
+        maxLevelsPerSide: deps.bookMaxLevelsPerSide,
       };
       return new SynchronizedOrderBook(symbol, bookDeps);
     });

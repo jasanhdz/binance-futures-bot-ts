@@ -68,6 +68,7 @@ market_data:
   stable_connection_ms: 60000
   proactive_reconnect_ms: 82800000
   snapshot_resync_spacing_ms: 1000
+  book_max_levels_per_side: 1000 # order-book levels kept per side (consumers read the top 20)
 
 user_data_stream:
   enabled: true

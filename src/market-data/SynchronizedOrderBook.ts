@@ -1,3 +1,4 @@
+import { copyObservation } from '../observability/BoundedObservationQueue';
 import { type Logger } from '../observability/Logger';
 import {
   type BinanceDepthDiffEvent,
@@ -7,12 +8,16 @@ import {
   type OrderBookPort,
   type OrderBookSnapshot,
   type OrderBookState,
+  DEFAULT_BOOK_MAX_LEVELS_PER_SIDE,
+  MIN_BOOK_MAX_LEVELS_PER_SIDE,
   ORDER_BOOK_FEATURE_DEPTH,
   ORDER_BOOK_SNAPSHOT_DEPTH,
   type TemporalOrderBookObservation,
 } from './MarketData';
+import { OrderBookSide } from './OrderBookSide';
 
 const MAX_FEATURE_DEPTH_LEVELS = ORDER_BOOK_FEATURE_DEPTH;
+const TEMPORAL_OBSERVATION_COPY_LIMITS = { maxBytes: 4_096, maxNodes: 32, maxDepth: 2 };
 const STALE_THRESHOLD_MS = 10_000;
 const MAX_DIFF_BUFFER_SIZE = 500;
 const RESYNC_BASE_BACKOFF_MS = 100;
@@ -64,19 +69,22 @@ function validateDiff(event: BinanceDepthDiffEvent): boolean {
   );
 }
 
-function applyDiff(book: Map<number, number>, levels: [string, string][]): void {
+function applyDiff(book: OrderBookSide, levels: [string, string][]): void {
   for (const [priceStr, qtyStr] of levels) {
     const level = parseLevel(priceStr, qtyStr)!;
-    if (level.qty === 0) book.delete(level.price);
-    else book.set(level.price, level.qty);
+    book.set(level.price, level.qty);
   }
+  book.trimIfNeeded();
 }
 
-function sortedLevels(book: Map<number, number>, descending: boolean): OrderBookDepthLevel[] {
-  return Array.from(book.entries())
-    .sort((a, b) => (descending ? b[0] - a[0] : a[0] - b[0]))
-    .slice(0, MAX_FEATURE_DEPTH_LEVELS)
-    .map(([price, qty]) => ({ price, qty }));
+function parseSnapshotSide(levels: [string, string][]): OrderBookDepthLevel[] | null {
+  const parsed: OrderBookDepthLevel[] = [];
+  for (const [price, qty] of levels) {
+    const level = parseLevel(price, qty);
+    if (!level) return null;
+    parsed.push(level);
+  }
+  return parsed;
 }
 
 export interface SynchronizedOrderBookDeps {
@@ -86,11 +94,17 @@ export interface SynchronizedOrderBookDeps {
   clock: Clock;
   /** Retained for existing runtime construction; receive-time is used instead. */
   getServerTime?: () => Promise<number>;
+  /**
+   * `market_data.book_max_levels_per_side`: price levels kept per side (nearest the touch).
+   * Must leave headroom over ORDER_BOOK_FEATURE_DEPTH, the deepest level any consumer reads.
+   */
+  maxLevelsPerSide?: number;
 }
 
 export class SynchronizedOrderBook implements OrderBookPort {
-  private readonly bidBook = new Map<number, number>();
-  private readonly askBook = new Map<number, number>();
+  private readonly maxLevelsPerSide: number;
+  private bidBook: OrderBookSide;
+  private askBook: OrderBookSide;
   private diffBuffer: BinanceDepthDiffEvent[] = [];
   private lastUpdateId = 0;
   private health: OrderBookHealth = 'UNAVAILABLE';
@@ -133,7 +147,16 @@ export class SynchronizedOrderBook implements OrderBookPort {
     private readonly deps: SynchronizedOrderBookDeps,
     private readonly maxDiffBuffer = MAX_DIFF_BUFFER_SIZE,
     private readonly staleThresholdMs = STALE_THRESHOLD_MS,
-  ) {}
+  ) {
+    const maxLevels = deps.maxLevelsPerSide ?? DEFAULT_BOOK_MAX_LEVELS_PER_SIDE;
+    if (!Number.isSafeInteger(maxLevels) || maxLevels < MIN_BOOK_MAX_LEVELS_PER_SIDE)
+      throw new Error(
+        `maxLevelsPerSide must be an integer >= ${MIN_BOOK_MAX_LEVELS_PER_SIDE} (consumers read ${ORDER_BOOK_FEATURE_DEPTH} levels)`,
+      );
+    this.maxLevelsPerSide = maxLevels;
+    this.bidBook = new OrderBookSide('BID', maxLevels);
+    this.askBook = new OrderBookSide('ASK', maxLevels);
+  }
 
   start(): void {
     if (this.diffUnsubscribe) return;
@@ -161,8 +184,8 @@ export class SynchronizedOrderBook implements OrderBookPort {
 
   getState(): OrderBookState {
     return {
-      bids: sortedLevels(this.bidBook, true),
-      asks: sortedLevels(this.askBook, false),
+      bids: this.bidBook.top(MAX_FEATURE_DEPTH_LEVELS),
+      asks: this.askBook.top(MAX_FEATURE_DEPTH_LEVELS),
       lastUpdateId: this.lastUpdateId,
       health: this.health,
       observedAtMs: this.observedAtMs,
@@ -173,6 +196,11 @@ export class SynchronizedOrderBook implements OrderBookPort {
       lastRecoveryLatencyMs: this.lastRecoveryLatencyMs,
       localCausality: this.getLocalCausalityWatermark(),
     };
+  }
+
+  /** Retained price levels per side (diagnostics and benchmarks). */
+  getLevelCounts(): { bids: number; asks: number } {
+    return { bids: this.bidBook.size, asks: this.askBook.size };
   }
 
   getHealth(): OrderBookHealth {
@@ -188,8 +216,8 @@ export class SynchronizedOrderBook implements OrderBookPort {
 
   getSnapshot(): OrderBookSnapshot | undefined {
     if (this.getHealth() !== 'HEALTHY') return undefined;
-    const bidDepth = sortedLevels(this.bidBook, true);
-    const askDepth = sortedLevels(this.askBook, false);
+    const bidDepth = this.bidBook.top(MAX_FEATURE_DEPTH_LEVELS);
+    const askDepth = this.askBook.top(MAX_FEATURE_DEPTH_LEVELS);
     if (!bidDepth.length || !askDepth.length) {
       this.invalidate('ANOMALOUS', 'empty order-book snapshot');
       return undefined;
@@ -382,23 +410,17 @@ export class SynchronizedOrderBook implements OrderBookPort {
       (snapshot.receivedAtMs !== undefined && !isTimestamp(snapshot.receivedAtMs))
     )
       return false;
-    const bids = new Map<number, number>();
-    const asks = new Map<number, number>();
-    for (const [price, qty] of snapshot.bids) {
-      const level = parseLevel(price, qty);
-      if (!level) return false;
-      if (level.qty) bids.set(level.price, level.qty);
-    }
-    for (const [price, qty] of snapshot.asks) {
-      const level = parseLevel(price, qty);
-      if (!level) return false;
-      if (level.qty) asks.set(level.price, level.qty);
-    }
+    const bidLevels = parseSnapshotSide(snapshot.bids);
+    const askLevels = parseSnapshotSide(snapshot.asks);
+    if (!bidLevels || !askLevels) return false;
+    const bids = new OrderBookSide('BID', this.maxLevelsPerSide);
+    const asks = new OrderBookSide('ASK', this.maxLevelsPerSide);
+    // A snapshot that filled the requested depth says nothing about prices beyond it.
+    bids.load(bidLevels, snapshot.bids.length >= ORDER_BOOK_SNAPSHOT_DEPTH);
+    asks.load(askLevels, snapshot.asks.length >= ORDER_BOOK_SNAPSHOT_DEPTH);
     if (!bids.size || !asks.size || !this.isBookValid(bids, asks)) return false;
-    this.bidBook.clear();
-    this.askBook.clear();
-    for (const [price, qty] of bids) this.bidBook.set(price, qty);
-    for (const [price, qty] of asks) this.askBook.set(price, qty);
+    this.bidBook = bids;
+    this.askBook = asks;
     return true;
   }
 
@@ -419,6 +441,10 @@ export class SynchronizedOrderBook implements OrderBookPort {
     this.observedAtMs = event.receivedAtMs;
     if (!this.isBookValid()) {
       this.invalidate('ANOMALOUS', 'crossed or empty book after diff-depth apply');
+      return;
+    }
+    if (!this.hasKnownConsumedDepth()) {
+      this.desync('consumed depth reached trimmed price levels');
       return;
     }
     this.health = 'HEALTHY';
@@ -504,12 +530,23 @@ export class SynchronizedOrderBook implements OrderBookPort {
   }
 
   private isBookValid(
-    bidBook: Map<number, number> = this.bidBook,
-    askBook: Map<number, number> = this.askBook,
+    bidBook: OrderBookSide = this.bidBook,
+    askBook: OrderBookSide = this.askBook,
   ): boolean {
-    const bids = sortedLevels(bidBook, true);
-    const asks = sortedLevels(askBook, false);
-    return bids.length > 0 && asks.length > 0 && bids[0].price < asks[0].price;
+    const bestBid = bidBook.bestPrice();
+    const bestAsk = askBook.bestPrice();
+    return bestBid !== null && bestAsk !== null && bestBid < bestAsk;
+  }
+
+  /**
+   * Trimming (or a truncated snapshot) leaves prices beyond the dropped levels unknown. The
+   * levels consumers read must all lie inside the known region; otherwise resynchronize.
+   */
+  private hasKnownConsumedDepth(): boolean {
+    return (
+      this.bidBook.hasKnownDepth(MAX_FEATURE_DEPTH_LEVELS) &&
+      this.askBook.hasKnownDepth(MAX_FEATURE_DEPTH_LEVELS)
+    );
   }
 
   private desync(reason: string, event?: Partial<BinanceDepthDiffEvent>): void {
@@ -565,21 +602,24 @@ export class SynchronizedOrderBook implements OrderBookPort {
   }
 
   private recordTemporalObservation(): void {
-    const bidDepth = sortedLevels(this.bidBook, true);
-    const askDepth = sortedLevels(this.askBook, false);
-    const bidTop5Qty = bidDepth.slice(0, 5).reduce((total, level) => total + level.qty, 0);
-    const askTop5Qty = askDepth.slice(0, 5).reduce((total, level) => total + level.qty, 0);
+    const bidTop5Qty = this.bidBook.topQty(5);
+    const askTop5Qty = this.askBook.topQty(5);
+    const bestBid = this.bidBook.bestPrice()!;
+    const bestAsk = this.askBook.bestPrice()!;
     const totalQty = bidTop5Qty + askTop5Qty;
-    this.temporalHistory.push({
+    const observation: TemporalOrderBookObservation = {
       observedAtMs: this.observedAtMs,
       signedTopOfBookImbalance: totalQty > 0 ? (bidTop5Qty - askTop5Qty) / totalQty : 0,
       topOfBookImbalance: totalQty > 0 ? Math.abs(bidTop5Qty - askTop5Qty) / totalQty : 0,
-      bestBidQty: bidDepth[0]?.qty ?? 0,
-      bestAskQty: askDepth[0]?.qty ?? 0,
+      bestBidQty: this.bidBook.bestQty(),
+      bestAskQty: this.askBook.bestQty(),
       bidTop5Qty,
       askTop5Qty,
-      spreadBps: ((askDepth[0].price - bidDepth[0].price) / bidDepth[0].price) * 10_000,
-    });
+      spreadBps: ((bestAsk - bestBid) / bestBid) * 10_000,
+    };
+    // Stored as an owned frozen copy: every snapshot consumer deep-copies the whole history
+    // (copyObservation), and owned entries are reused by reference instead of re-visited.
+    this.temporalHistory.push(copyObservation(observation, TEMPORAL_OBSERVATION_COPY_LIMITS).value);
     if (this.temporalHistory.length > this.maxDiffBuffer) this.temporalHistory.shift();
   }
 }

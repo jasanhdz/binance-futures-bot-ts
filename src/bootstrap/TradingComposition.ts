@@ -110,6 +110,8 @@ export interface TradingRuntimeConfig {
   paths: RuntimePaths;
   /** `market_data.snapshot_resync_spacing_ms`. */
   snapshotResyncSpacingMs?: number;
+  /** `market_data.book_max_levels_per_side`. */
+  bookMaxLevelsPerSide?: number;
   tickIntervalMs: number;
   adoptionScanIntervalMs: number;
   supervisionConcurrency: number;
@@ -295,6 +297,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     dataDir,
     logsDir,
     snapshotResyncSpacingMs: config.snapshotResyncSpacingMs,
+    bookMaxLevelsPerSide: config.bookMaxLevelsPerSide,
     microBurstStrategyRouter: microBurstRouter,
     decisionSink: new DecisionEvidenceTelemetrySink(decisionSink, telemetry),
     marketSnapshotSink: snapshotSink,

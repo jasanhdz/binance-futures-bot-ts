@@ -14,6 +14,10 @@
  * shape so what you read in the file is exactly what the code reads.
  */
 import { z } from 'zod';
+import {
+  DEFAULT_BOOK_MAX_LEVELS_PER_SIDE,
+  MIN_BOOK_MAX_LEVELS_PER_SIDE,
+} from '../market-data/MarketData';
 
 const pct = (label: string) =>
   z
@@ -249,6 +253,16 @@ export const MarketDataSchema = z
     proactive_reconnect_ms: z.number().int().min(60_000).max(86_000_000).default(82_800_000),
     /** Minimum spacing between order-book snapshot requests (resyncs after a reconnect are staggered). */
     snapshot_resync_spacing_ms: nonNegativeInt().default(1_000),
+    /**
+     * Price levels kept per order-book side (nearest the touch); farther levels are trimmed.
+     * Consumers read the top ORDER_BOOK_FEATURE_DEPTH (20); the minimum keeps 5x headroom.
+     */
+    book_max_levels_per_side: z
+      .number()
+      .int()
+      .min(MIN_BOOK_MAX_LEVELS_PER_SIDE)
+      .max(10_000)
+      .default(DEFAULT_BOOK_MAX_LEVELS_PER_SIDE),
   })
   .strict()
   .refine((value) => value.reconnect_base_delay_ms <= value.reconnect_max_delay_ms, {

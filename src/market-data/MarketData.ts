@@ -165,6 +165,9 @@ export interface OrderBookPort {
 
 export const ORDER_BOOK_SNAPSHOT_DEPTH = 1000;
 export const ORDER_BOOK_FEATURE_DEPTH = 20;
+/** Deepest level any consumer reads is ORDER_BOOK_FEATURE_DEPTH; keep ample headroom over it. */
+export const MIN_BOOK_MAX_LEVELS_PER_SIDE = ORDER_BOOK_FEATURE_DEPTH * 5;
+export const DEFAULT_BOOK_MAX_LEVELS_PER_SIDE = ORDER_BOOK_SNAPSHOT_DEPTH;
 
 export interface FundingSnapshot {
   rate: number;

@@ -270,6 +270,7 @@ lectura (nunca envía órdenes).
 | `market_data.stable_connection_ms` | entero ≥ 1000 | `60000` | Conexión estable este tiempo → reinicia el contador de intentos. | |
 | `market_data.proactive_reconnect_ms` | entero 60000–86000000 | `82800000` | Reconexión proactiva (23 h) antes del corte de 24 h de Binance. | |
 | `market_data.snapshot_resync_spacing_ms` | entero ≥ 0 | `1000` | Separación mínima entre snapshots REST del libro. | |
+| `market_data.book_max_levels_per_side` | entero 100–10000 | `1000` | Niveles de precio que se guardan por lado del libro (los más cercanos al toque); los lejanos se recortan de forma amortizada. Los consumidores leen 20 niveles; si dejaran de estar dentro de la zona conocida, el libro se resincroniza. Ver ARCHITECTURE, "Memoria acotada". | |
 
 ### `user_data_stream`
 

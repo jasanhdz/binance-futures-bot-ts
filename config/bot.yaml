@@ -95,6 +95,7 @@ market_data:
   stable_connection_ms: 60000 # a connection open this long resets the backoff
   proactive_reconnect_ms: 82800000 # reconnect before Binance's 24 h forced disconnect (23 h)
   snapshot_resync_spacing_ms: 1000 # min spacing between order-book snapshots (staggers resyncs)
+  book_max_levels_per_side: 1000 # order-book levels kept per side (consumers read the top 20)
 
 user_data_stream:
   enabled: true # live balances/positions/order updates via listenKey (REST stays the source of truth)
