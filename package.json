@@ -36,7 +36,8 @@
     "research:analyze:returns": "ts-node -P research/tsconfig.json research/edge/ReturnsCsvCli.ts",
     "research:backtest": "ts-node -P research/tsconfig.json research/backtest/BacktestCli.ts",
     "research:backtest:trend-study": "ts-node -P research/tsconfig.json research/backtest/TrendStudyCli.ts",
-    "research:backtest:funding-study": "ts-node -P research/tsconfig.json research/backtest/FundingStudyCli.ts"
+    "research:backtest:funding-study": "ts-node -P research/tsconfig.json research/backtest/FundingStudyCli.ts",
+    "research:backtest:xsmom-study": "ts-node -P research/tsconfig.json research/backtest/XsMomentumStudyCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
