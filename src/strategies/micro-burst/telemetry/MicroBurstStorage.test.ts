@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MicroBurstStorage } from './MicroBurstStorage';
 import { parseAggTrade, parseDepth } from '../../../market-data/NormalizedMarketEvents';
 
@@ -566,7 +566,13 @@ describe('MicroBurstStorage', () => {
         }),
       ).toBe(true);
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    // Wait for the setImmediate drain chain to empty the queue (5 records in batches of
+    // 2 take 3 turns; a fixed 25 ms sleep raced the synchronous writes on a loaded host).
+    await vi.waitFor(
+      () => expect(storage.getHealth().deferredWriteDrainTurns).toBeGreaterThanOrEqual(3),
+      { timeout: 10_000, interval: 1 },
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(storage.getHealth()).toMatchObject({
       queueDepth: 0,
       queuedRecords: 5,

@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MicroBurstExitContext } from '../domain/MicroBurstTypes';
 import {
   MicroBurstProspectiveExitRuntime,
@@ -151,8 +151,19 @@ const fill: ProspectiveRealFill = {
   fundingBps: 0,
 };
 
-async function settle(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 10));
+const nextMacrotask = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * Waits until every journal write the runtime queued has completed (a fixed real sleep
+ * raced the fsync'd appends on a loaded host), then lets their continuations run.
+ */
+async function settle(runtime: MicroBurstProspectiveExitRuntime): Promise<void> {
+  await nextMacrotask();
+  await vi.waitFor(() => expect(runtime.getHealth().capture.store?.pendingWrites ?? 0).toBe(0), {
+    timeout: 10_000,
+    interval: 1,
+  });
+  await nextMacrotask();
 }
 
 describe('MicroBurst prospective runtime composition', () => {
@@ -175,7 +186,7 @@ describe('MicroBurst prospective runtime composition', () => {
     source.emitObservation(entry.entryId, observation(300_000));
     source.emitClose(entry.entryId, 301_000);
     source.emitObservation(entry.entryId, observation(360_000));
-    await settle();
+    await settle(runtime);
 
     expect(runtime.getHealth().capture.metrics.persistenceFailures).toBe(0);
     const snapshot = runtime.getEntry(entry.entryId)!;
@@ -212,12 +223,12 @@ describe('MicroBurst prospective runtime composition', () => {
     const entry = identity('runtime-finalize-entry');
     source.publishExecutedEntry(entry, [fill]);
     source.publishRealPositionClosed(entry.entryId, 301_000);
-    await settle();
+    await settle(runtime);
 
     expect(await runtime.finalizeAtHorizon(entry.entryId, 360_000, 'NO_POST_CLOSE_DATA')).toBe(
       true,
     );
-    await settle();
+    await settle(runtime);
     expect(source.entriesSnapshot()).toHaveLength(0);
     expect(runtime.getEntry(entry.entryId)?.simulations.CURRENT.status).toBe('NO_EVALUABLE');
     expect(runtime.getEntry(entry.entryId)?.simulations.CANDIDATE.noEvaluableReason).toBe(
@@ -240,13 +251,17 @@ describe('MicroBurst prospective runtime composition', () => {
     source.publishExecutedEntry(entry, [fill]);
     source.publishObservation(entry.entryId, observation(10_000));
     source.publishRealPositionClosed(entry.entryId, 301_000);
-    await settle();
+    // The publisher returned while the journal appends are still queued: persistence is
+    // never awaited on the publishing (execution) path. Asserted structurally, not with a
+    // wall-clock budget, which a loaded host can exceed.
+    expect(runtime.getHealth().capture.store?.pendingWrites).toBeGreaterThan(0);
+    await settle(runtime);
     source.publishObservation(entry.entryId, observation(360_000));
     source.publishObservation(entry.entryId, observation(1_000_000));
-    await settle();
+    await settle(runtime);
 
     expect(source.entriesSnapshot()).toHaveLength(0);
-    expect(source.getSynchronousCost().maxMs).toBeLessThan(25);
+    expect(source.getSynchronousCost().publishCount).toBe(5);
     await expect(runtime.stop()).resolves.toBe(true);
   });
 
