@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   blockBootstrapCi,
   blockBootstrapDifferenceCi,
+  expectedMaxSharpe,
   mean,
+  normalCdf,
+  normalQuantile,
+  probabilisticSharpe,
+  skewKurtosis,
   median,
   multipleTestingNote,
   profitFactor,
@@ -107,5 +112,39 @@ describe('summarizeReturns / multipleTestingNote', () => {
     expect(multipleTestingNote(60)).toContain('60 celdas');
     expect(multipleTestingNote(60)).toContain('95 %');
     expect(multipleTestingNote(1)).toContain('1 hipótesis');
+  });
+});
+
+describe('Sharpe inference', () => {
+  it('normal CDF and quantile are inverse and match known values', () => {
+    expect(normalCdf(0)).toBeCloseTo(0.5, 7);
+    expect(normalCdf(1.959964)).toBeCloseTo(0.975, 5);
+    expect(normalQuantile(0.975)).toBeCloseTo(1.959964, 5);
+    expect(normalQuantile(0.01)).toBeCloseTo(-2.326348, 5);
+    for (const p of [0.001, 0.2, 0.5, 0.9, 0.999]) {
+      expect(normalCdf(normalQuantile(p))).toBeCloseTo(p, 6);
+    }
+  });
+
+  it('probabilistic Sharpe grows with the sample and is 0.5 at the benchmark', () => {
+    const random = seededRandom(3);
+    const returns = Array.from({ length: 1000 }, () => 0.001 + (random() - 0.5) * 0.04);
+    const psr = probabilisticSharpe(returns, 0);
+    expect(psr).toBeGreaterThan(0.5);
+    expect(psr).toBeLessThanOrEqual(1);
+    const m = mean(returns);
+    const sd = Math.sqrt(returns.reduce((a, r) => a + (r - m) ** 2, 0) / 999);
+    expect(probabilisticSharpe(returns, m / sd)).toBeCloseTo(0.5, 6);
+    const { skew, kurtosis } = skewKurtosis([1, 2, 3, 4, 5]);
+    expect(skew).toBeCloseTo(0, 12);
+    expect(kurtosis).toBeCloseTo(1.7, 12);
+  });
+
+  it('expected max Sharpe of null trials increases with the number of trials', () => {
+    expect(expectedMaxSharpe(1, 1)).toBe(0);
+    const ten = expectedMaxSharpe(10, 1);
+    expect(ten).toBeCloseTo(1.57, 1);
+    expect(expectedMaxSharpe(100, 1)).toBeGreaterThan(ten);
+    expect(expectedMaxSharpe(10, 4)).toBeCloseTo(2 * ten, 12);
   });
 });
