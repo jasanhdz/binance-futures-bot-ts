@@ -8,7 +8,14 @@
  *   that did not trade.
  * - `loadHourlyKlines` / `loadFundingEvents` read the public data.binance.vision cache.
  */
-import { type Market, loadFundingRates, loadKlinesMonth, monthRange } from '../data/binance-public';
+import {
+  type Market,
+  dayRange,
+  loadFundingRates,
+  loadKlinesDay,
+  loadKlinesMonth,
+  monthRange,
+} from '../data/binance-public';
 import type { FundingEvent } from '../lib/costs';
 
 export const HOUR_MS = 3_600_000;
@@ -178,6 +185,8 @@ export function selectSymbols(panel: Panel, symbols: readonly string[]): Panel {
 /**
  * Reads 1h klines of a symbol from cached monthly archives (missing months are skipped).
  * `market: 'spot'` reads the spot archives (used for the spot leg of cash-and-carry).
+ * `dailyFallback` (USD-M only) reads the month's daily 1h archives when its monthly
+ * archive is not cached (data.binance.vision publishes monthly files a few days late).
  */
 export function loadHourlyKlines(
   cacheDir: string,
@@ -185,10 +194,16 @@ export function loadHourlyKlines(
   fromDay: string,
   toDay: string,
   market: Market = 'futures-um',
+  options: { dailyFallback?: boolean } = {},
 ): Bar[] {
   const bars: Bar[] = [];
   for (const month of monthRange(fromDay, toDay)) {
-    const klines = loadKlinesMonth(cacheDir, symbol, month, '1h', market);
+    let klines = loadKlinesMonth(cacheDir, symbol, month, '1h', market);
+    if (!klines && options.dailyFallback && market === 'futures-um') {
+      const days = dayRange(`${month}-01`, lastDayOfMonth(month));
+      const daily = days.map((day) => loadKlinesDay(cacheDir, symbol, day, '1h') ?? []).flat();
+      klines = daily.length > 0 ? daily : undefined;
+    }
     if (!klines) continue;
     for (const k of klines) {
       // Some newer archives use microseconds; normalize to ms.
@@ -213,6 +228,12 @@ export function loadHourlyKlines(
     deduped.push(bar);
   }
   return deduped;
+}
+
+/** Last `YYYY-MM-DD` day of a `YYYY-MM` month (UTC). */
+export function lastDayOfMonth(month: string): string {
+  const [year, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
 }
 
 /** Funding events of a symbol from cached monthly `fundingRate` archives. */

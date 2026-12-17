@@ -38,12 +38,15 @@ export function loadData(
   symbols: readonly string[],
   fromDay: string,
   toDay: string,
+  options: { dailyKlinesFallback?: boolean } = {},
 ): LoadedData {
   const hourly: Record<string, Bar[]> = {};
   const funding: Record<string, FundingEvent[]> = {};
   const coverage: SymbolCoverage[] = [];
   for (const symbol of symbols) {
-    const bars = loadHourlyKlines(cacheDir, symbol, fromDay, toDay);
+    const bars = loadHourlyKlines(cacheDir, symbol, fromDay, toDay, 'futures-um', {
+      dailyFallback: options.dailyKlinesFallback,
+    });
     const events = loadFundingEvents(cacheDir, symbol, fromDay, toDay);
     hourly[symbol] = bars;
     funding[symbol] = events;
