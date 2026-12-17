@@ -201,7 +201,7 @@ describe('DepthSnapshotCoordinator', () => {
   });
 
   it('staggers a post-reconnect resync burst by the configured spacing', async () => {
-    const time = testClock(9_000_000_000_000); // later than every earlier test's simulated ban
+    const time = testClock(9_000_000_000_000);
     const dispatchedAt: number[] = [];
     const coordinator = new DepthSnapshotCoordinator(
       async (symbol) => {
