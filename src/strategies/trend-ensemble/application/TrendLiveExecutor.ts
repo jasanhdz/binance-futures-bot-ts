@@ -19,6 +19,11 @@
  *   6. emergency reduce-only STOP_MARKET per position (k daily vols), liquidation distance,
  *      live-vs-paper tracking record.
  *
+ * Cycles and the monitor share one exclusive lock: a cycle that arrives while the monitor
+ * runs waits for it (never dropped, never overlapping); a monitor tick that arrives during a
+ * cycle is skipped (`BUSY`; the cycle maintains the stops itself and the next tick follows).
+ * Every cycle outcome is logged once (`trend_live_cycle_result`).
+ *
  * Idempotent per cycle (a cycle = the paper decision day, or a test bucket on testnet): a
  * cycle is marked executed only when it ran to the end; an ambiguous send or a rate limit
  * stops the run and the scheduler retries, starting again from step 1. Catch-up after
@@ -36,6 +41,7 @@ import type {
 import { nullIfUnknownOrder } from '../../../exchange/Exchange';
 import { formatPrice } from '../../../exchange/format';
 import type { Logger } from '../../../observability/Logger';
+import { KeyedMutex } from '../../../shared/KeyedMutex';
 import type { TrendLiveSettings } from '../../../config/views';
 import { TREND_LIVE_MAINNET_REFUSAL } from '../../../config/schema';
 import { DAY_MS } from '../domain/TrendBars';
@@ -117,6 +123,8 @@ type SendResult =
   | { kind: 'ERROR'; error: OrderErrorKind; result: TrendOrderResult }
   | { kind: 'AMBIGUOUS'; clientOrderId: string };
 
+/** Single key of the book lock (cycle vs monitor). */
+const BOOK_LOCK = 'book';
 const TERMINAL = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED']);
 const ABORTING: ReadonlySet<OrderErrorKind> = new Set(['RATE_LIMITED', 'IP_BANNED']);
 
@@ -128,7 +136,7 @@ export class TrendLiveExecutor {
   private state: TrendLiveState | undefined;
   private journalCache: TrendJournalRecord[];
   private disabledReason: string | undefined;
-  private busy = false;
+  private readonly lock = new KeyedMutex();
   private lastRun: { atMs: number; status: TrendLiveStatus; detail?: unknown } | undefined;
   private readonly rules = new Map<string, PortfolioSymbolRules>();
   private readonly liquidationAlerted = new Map<string, string>();
@@ -158,25 +166,31 @@ export class TrendLiveExecutor {
 
   /** One rebalance cycle (idempotent): see the file header. */
   async runCycle(): Promise<TrendLiveRunResult> {
-    if (this.disabledReason)
-      return this.finish({ status: 'DISABLED', detail: { reason: this.disabledReason } });
-    if (this.busy) return { status: 'BUSY' };
-    this.busy = true;
+    const arrivedAt = this.now();
+    // Waits for a monitor run in progress (T-1: a dropped cycle would wait a whole period).
+    const release = await this.lock.acquire(BOOK_LOCK);
+    const waitedForMonitorMs = this.now() - arrivedAt;
     try {
-      return this.finish(await this.cycle());
+      if (this.disabledReason)
+        return this.finish(
+          { status: 'DISABLED', detail: { reason: this.disabledReason } },
+          waitedForMonitorMs,
+        );
+      return this.finish(await this.cycle(), waitedForMonitorMs);
     } catch (error) {
       this.options.logger.error('trend_live_cycle_failed', { error: String(error) });
-      return this.finish({ status: 'ERROR', detail: { error: String(error) } });
+      return this.finish({ status: 'ERROR', detail: { error: String(error) } }, waitedForMonitorMs);
     } finally {
-      this.busy = false;
+      release();
     }
   }
 
   /** Between cycles: kill switch, daily loss, emergency stops, liquidation distance. */
   async monitor(): Promise<TrendLiveStatus> {
     if (this.disabledReason) return 'DISABLED';
-    if (this.busy) return 'BUSY';
-    this.busy = true;
+    // A cycle in progress already maintains the stops: skip this tick.
+    const release = this.lock.tryAcquire(BOOK_LOCK);
+    if (!release) return 'BUSY';
     try {
       const serverNow = await this.options.port.getServerTime();
       if (this.options.store.loadHalt().halted) {
@@ -202,7 +216,7 @@ export class TrendLiveExecutor {
       this.options.logger.error('trend_live_monitor_failed', { error: String(error) });
       return 'ERROR';
     } finally {
-      this.busy = false;
+      release();
     }
   }
 
@@ -228,8 +242,15 @@ export class TrendLiveExecutor {
 
   // ── cycle ─────────────────────────────────────────────────────────────────
 
-  private finish(result: TrendLiveRunResult): TrendLiveRunResult {
+  /** Records and logs (once, at info) the outcome of a cycle. */
+  private finish(result: TrendLiveRunResult, waitedForMonitorMs: number): TrendLiveRunResult {
     this.lastRun = { atMs: this.now(), status: result.status, detail: result.detail };
+    this.options.logger.info('trend_live_cycle_result', {
+      status: result.status,
+      cycle: result.cycle ?? null,
+      waitedForMonitorMs,
+      ...(result.detail ? { detail: result.detail } : {}),
+    });
     return result;
   }
 

@@ -389,6 +389,90 @@ describe('trend live executor (simulator)', () => {
     expect(h.make()).toBeInstanceOf(TrendLiveExecutor);
   });
 
+  it('T-1: a cycle that arrives while the monitor runs waits for it, then executes', async () => {
+    const h = harness();
+    h.state.paper = paperDay(D1, TARGETS);
+    const live = h.make();
+    expect((await live.runCycle()).status).toBe('PROCESSED');
+    // Next day: new targets. The monitor is mid-way (its account read is slow, ~10-15 s on
+    // testnet with 12 symbols) when the scheduled cycle arrives.
+    h.clock.t += DAY;
+    h.state.paper = paperDay(D1 + DAY, { BTCUSDT: -0.5, ETHUSDT: 0.3, DOGEUSDT: 0 });
+    const read = h.exchange.readPortfolioAccount.bind(h.exchange);
+    let releaseMonitor!: () => void;
+    const monitorBlocked = new Promise<void>((resolve) => (releaseMonitor = resolve));
+    let gate = true;
+    const timeline: string[] = [];
+    h.exchange.readPortfolioAccount = async (symbols) => {
+      if (gate) {
+        gate = false;
+        timeline.push('monitor:read:start');
+        await monitorBlocked;
+        timeline.push('monitor:read:end');
+      } else timeline.push('read');
+      return read(symbols);
+    };
+    const serverTime = h.exchange.getServerTime.bind(h.exchange);
+    h.exchange.getServerTime = async () => {
+      timeline.push('serverTime');
+      return serverTime();
+    };
+    const monitor = live.monitor();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(timeline).toContain('monitor:read:start');
+    const cycle = live.runCycle();
+    await new Promise((resolve) => setImmediate(resolve));
+    // The cycle has not touched the venue while the monitor holds the book.
+    const before = timeline.length;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(timeline.length).toBe(before);
+    expect(timeline.at(-1)).toBe('monitor:read:start');
+    releaseMonitor();
+    expect(await monitor).toBe('UP_TO_DATE');
+    const result = await cycle;
+    expect(result).toMatchObject({ status: 'PROCESSED', cycle: '20261217' });
+    // No overlap: every call of the cycle comes after the monitor finished.
+    const monitorEnd = timeline.indexOf('monitor:read:end');
+    expect(timeline.lastIndexOf('serverTime')).toBeGreaterThan(monitorEnd);
+    expect(h.qty('BTCUSDT')).toBeCloseTo(-0.1, 9);
+    expect(h.qty('ETHUSDT')).toBeCloseTo(1.5, 9);
+    const outcome = h.events('trend_live_cycle_result').at(-1)!;
+    expect(outcome).toMatchObject({ level: 'info' });
+    expect(outcome.context).toMatchObject({ status: 'PROCESSED', cycle: '20261217' });
+    expect(
+      (outcome.context as { waitedForMonitorMs: number }).waitedForMonitorMs,
+    ).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a monitor tick during a cycle is skipped (the cycle maintains the stops itself)', async () => {
+    const h = harness();
+    h.state.paper = paperDay(D1, TARGETS);
+    const live = h.make();
+    const cycle = live.runCycle();
+    expect(await live.monitor()).toBe('BUSY');
+    expect((await cycle).status).toBe('PROCESSED');
+    expect(await live.monitor()).toBe('UP_TO_DATE');
+  });
+
+  it('logs every cycle outcome once at info (PROCESSED, UP_TO_DATE, HALTED)', async () => {
+    const h = harness();
+    h.state.paper = paperDay(D1, TARGETS);
+    const live = h.make();
+    await live.runCycle();
+    await live.runCycle();
+    h.store.saveHalt({ halted: true, reason: 'MAX_DRAWDOWN', atMs: h.clock.t });
+    await live.runCycle();
+    const outcomes = h.events('trend_live_cycle_result');
+    expect(outcomes.map((e) => e.level)).toEqual(['info', 'info', 'info']);
+    expect(outcomes.map((e) => (e.context as { status: string }).status)).toEqual([
+      'PROCESSED',
+      'UP_TO_DATE',
+      'HALTED',
+    ]);
+    expect(outcomes[1].context).toMatchObject({ cycle: '20261216' });
+    expect(outcomes[2].context).toMatchObject({ detail: { reason: 'MAX_DRAWDOWN' } });
+  });
+
   it('refuses hedge mode', async () => {
     const h = harness();
     (h.exchange as any).hedgeMode = true;
