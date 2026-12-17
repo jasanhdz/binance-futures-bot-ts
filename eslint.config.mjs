@@ -68,6 +68,7 @@ export default tseslint.config(
       'src/config/configCheck.ts',
       'src/risk/RiskResetCli.ts',
       'src/ops/*Cli.ts',
+      'src/ops/server-monitor/main.ts',
       // The logger itself.
       'src/observability/FsLogger.ts',
     ],

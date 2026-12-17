@@ -126,6 +126,8 @@ Tabla de enrutado completa:
 | Resumen diario de la combinación H6 (pesos de las patas, coste de reasignación) | bot | reportes | `telegram.notifications.combo_daily_summary` |
 | Resumen semanal de los shadow (`ops:shadow:weekly --telegram`, `scripts/weekly-shadow-summary.sh`) | CLI | reportes | — (`--telegram`) |
 | Monitor mensual de candidatos (`research:monitor:candidates --telegram`, `scripts/monthly-candidate-monitor.sh`) | CLI | reportes | — (`--telegram`) |
+| Avisos del servidor (disco, RAM, carga, pm2, tareas, backups, updates, NTP, `/ready`), reinicio del servidor | monitor del servidor | alertas | `config/server-monitor.yaml` |
+| Informe diario del servidor | monitor del servidor | reportes | `heartbeat.*` de `config/server-monitor.yaml` |
 
 - Si faltan las variables de reportes (o solo hay una de las dos), los reportes van al bot
   de alertas (respaldo). `TELEGRAM_ALLOWED_USER_IDS` no cambia.
@@ -562,6 +564,89 @@ si una estrategia pasa a piloto: hay que respaldarlos.
 - **Restaurar:** detén el bot, copia la instantánea elegida sobre `data/` y `logs/`
   (`rsync -a --delete <snap>/data/ data/` y lo mismo con `logs/`) y arranca. Una copia
   local no protege de un fallo del disco: copia periódicamente `bot-daily/` a otro medio.
+
+## Monitor del servidor
+
+`src/ops/server-monitor/` es un **proceso aparte del bot** ("Berzerker Ubuntu Server"):
+sigue avisando aunque el bot esté caído. Solo lee (ficheros de `/proc` y `/sys`, `statfs`,
+`pm2 jlist`, `timedatectl`, los logs de las tareas, `du` de los backups y `GET /ready`); no
+necesita `sudo` ni claves de Binance. Del fichero de `--env-file` solo usa las variables
+`TELEGRAM_*`.
+
+- **Canal de alertas** (bot "Monitor"): solo lo que requiere atención. Cada aviso se envía
+  una vez (🚨), se recuerda cada `repeat_after_min` (60 min) mientras siga activo (⏳) y se
+  cierra con ✅ "Resuelto". Todos los cambios de una pasada van en un solo mensaje.
+  Además: 🔄 "Servidor reiniciado" (cambió el boot id) y ♻️ cuando un proceso de
+  `pm2.expected_online` se reinicia.
+- **Canal de reportes** (bot "Logs"): informe diario a `heartbeat.time_utc` (08:05 UTC),
+  una línea por área (disco, RAM, carga y temperatura, procesos, tareas, backups, updates,
+  NTP, bot ready, avisos activos). Si el envío falla se reintenta en la pasada siguiente.
+- **Sin Telegram** (faltan `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`) arranca igual y solo
+  registra en el log (`server_monitor_telegram_not_configured`,
+  `server_monitor_message_not_sent`). Nunca registra tokens.
+- **Estado** en `state_file` (`~/.local/state/berzerker-monitor/state.json`): avisos
+  activos, último boot id, reinicios de pm2, día del último informe y la caché de updates y
+  tamaño de backups. Así, reiniciar el monitor no repite los avisos. Borrarlo es inofensivo:
+  en la primera pasada se vuelven a enviar los avisos activos (sin aviso de reinicio).
+
+| Clave del aviso | Condición (default en `config/server-monitor.yaml`) |
+| --------------- | --------------------------------------------------- |
+| `DISK_USED:<ruta>` / `DISK_FREE:<ruta>` / `DISK_INODES:<ruta>` | > 90 % usado, < 20 GB libres o > 90 % de inodos, en `/` y el disco del repo (las rutas del mismo sistema de ficheros se agrupan). `DISK_UNREADABLE` si no se puede leer. |
+| `MEM_AVAILABLE_LOW` / `SWAP_USED_HIGH` | RAM disponible < 10 % o swap usada > 50 %. |
+| `LOAD_HIGH` | Carga por CPU > 2,0 a 1 min o > 1,0 a 5 min, sostenida 10 min. |
+| `CPU_TEMP_HIGH` | Zona térmica más caliente > 85 °C durante 5 min (si hay sensores). |
+| `PM2_UNAVAILABLE` | `pm2 jlist` falla durante 2 min. |
+| `PM2_DOWN:<app>` | Un proceso de `expected_online` (`micro-burst-shadow`) no está `online` (o no existe) durante 3 min. |
+| `PM2_CRASH_LOOP:<app>` | ≥ 3 reinicios en 60 min. |
+| `PM2_JOB_MISSING:<app>` / `PM2_JOB_FAILED:<app>` | Una tarea de `scheduled_jobs` (`candidate-monitor`, `bot-backup`, `weekly-shadow-summary`) no existe en pm2, está `errored` o paró con código ≠ 0. |
+| `JOB_FAILED:<tarea>` / `JOB_STALE:<tarea>` / `JOB_LOG_MISSING:<tarea>` | Según el log propio de cada tarea (`job_logs`): la última ejecución terminó con código ≠ 0 o empezó hace > 3 h sin terminar; la última correcta es más vieja que `max_age_h` (backup 26 h, semanal 8 días, mensual 33 días); o el log no existe. |
+| `SECURITY_UPDATES` / `REBOOT_REQUIRED` | Actualizaciones de seguridad pendientes (`apt-check` o `/var/lib/update-notifier/updates-available`, revisado cada 24 h) o `/var/run/reboot-required`. Se recuerdan cada 24 h, no cada hora. Sin update-notifier instalado el informe dice "sin datos". |
+| `NTP_NOT_SYNCED` | `timedatectl show -p NTPSynchronized` = `no` durante 30 min. |
+| `BOT_NOT_READY` | `GET http://127.0.0.1:8010/ready` no da 200 durante 10 min (incluye los checks que fallan). |
+| `BACKUP_SIZE_HIGH` / `BACKUP_GROWTH_HIGH` | La raíz de backups ocupa > 100 GB o creció > 10 GB en ~24 h (`du -sb` cada 6 h; los enlaces duros cuentan una vez). |
+
+**Comprobación manual** (no envía nada ni escribe estado):
+
+```bash
+npm run build
+node dist/ops/server-monitor/main.js --once --env-file /dev/null --config config/server-monitor.yaml
+# o sin compilar:
+npm run ops:server-monitor -- --once --config config/server-monitor.yaml
+```
+
+Imprime el informe diario y la lista de condiciones detectadas (las que tienen espera se
+marcan con "se avisa si dura N min").
+
+**Instalación con pm2** (es un demonio: `autorestart` activado). Usa rutas absolutas (pm2
+no expande `~`) y `npm run build` antes de arrancarlo y tras cada actualización:
+
+```bash
+pm2 start /home/jasan/Develop/binance-futures-bot-ts/dist/ops/server-monitor/main.js \
+  --name server-monitor --cwd /home/jasan/Develop/binance-futures-bot-ts -- \
+  --config /home/jasan/Develop/binance-futures-bot-ts/config/server-monitor.yaml \
+  --env-file /home/jasan/.config/berzerker/bot-shadow.env
+pm2 save
+pm2 logs server-monitor     # líneas JSON: server_monitor_started, server_monitor_alert_raised...
+```
+
+O con un fichero de procesos aparte (p. ej. `~/server-monitor.config.js`, fuera del repo):
+
+```js
+// pm2 start ~/server-monitor.config.js && pm2 save
+module.exports = { apps: [{
+  name: 'server-monitor',
+  script: '/home/jasan/Develop/binance-futures-bot-ts/dist/ops/server-monitor/main.js',
+  args: '--config /home/jasan/Develop/binance-futures-bot-ts/config/server-monitor.yaml --env-file /home/jasan/.config/berzerker/bot-shadow.env',
+  cwd: '/home/jasan/Develop/binance-futures-bot-ts',
+  autorestart: true, max_restarts: 10, min_uptime: '60s', exp_backoff_restart_delay: 1000,
+  watch: false, time: true,
+}]};
+```
+
+Al arrancar registra `server_monitor_started` con `telegram: {alerts: "configured", ...}` o
+`"log_only"`. Umbrales, rutas de los logs de las tareas y la hora del informe se cambian en
+`config/server-monitor.yaml` (claves desconocidas se rechazan) y requieren
+`pm2 restart server-monitor`.
 
 ## Parada de emergencia
 

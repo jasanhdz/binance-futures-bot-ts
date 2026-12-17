@@ -1,0 +1,78 @@
+# Monitor del servidor ("Berzerker Ubuntu Server"): proceso aparte del bot que avisa por el
+# canal de alertas de Telegram solo cuando algo requiere atención, y manda un informe diario
+# al canal de reportes. Ver docs/RUNBOOK.md, "Monitor del servidor".
+# Rutas: `~` es el home del usuario y `${repo}` el repositorio desde el que corre el monitor.
+label: Berzerker Ubuntu Server
+check_interval_s: 60
+repeat_after_min: 60 # recordatorio mientras un aviso siga activo
+notify_resolved: true
+state_file: ~/.local/state/berzerker-monitor/state.json
+
+disk:
+  paths: ['/', '${repo}'] # las rutas del mismo sistema de ficheros se agrupan
+  max_used_percent: 90
+  min_free_gb: 20
+  max_inode_used_percent: 90
+
+memory:
+  min_available_percent: 10
+  max_swap_used_percent: 50
+
+load:
+  max_per_cpu_1m: 2.0
+  max_per_cpu_5m: 1.0
+  sustained_min: 10 # la carga alta tiene que durar esto antes de avisar
+
+temperature:
+  enabled: true # /sys/class/thermal; si no hay sensores no se comprueba
+  max_celsius: 85
+
+pm2:
+  enabled: true
+  command: pm2
+  expected_online: [micro-burst-shadow]
+  down_grace_min: 3
+  scheduled_jobs: [candidate-monitor, bot-backup, weekly-shadow-summary]
+  crash_loop_restarts: 3
+  crash_loop_window_min: 60
+  notify_restarts: true
+
+# Registros de las tareas programadas: la última ejecución correcta debe ser reciente.
+job_logs:
+  - name: bot-backup
+    path: ~/Develop/archive/backups/bot-daily/backup.log
+    max_age_h: 26 # diario (02:17 UTC)
+  - name: weekly-shadow-summary
+    path: ${repo}/data/reports/weekly/cron.log
+    max_age_h: 192 # lunes 08:00 (8 días de margen)
+  - name: candidate-monitor
+    path: ${repo}/research/data/cache/reports/monitor/cron.log
+    max_age_h: 792 # día 3 de cada mes (33 días)
+job_stuck_after_h: 3
+
+updates:
+  enabled: true
+  check_interval_h: 24
+  max_security: 0
+  repeat_after_h: 24
+
+ntp:
+  enabled: true
+  grace_min: 30
+
+bot_ready:
+  enabled: true
+  url: http://127.0.0.1:8010/ready
+  timeout_ms: 5000
+  not_ready_min: 10
+
+backup:
+  enabled: true
+  root: ~/Develop/archive/backups/bot-daily
+  size_check_interval_h: 6
+  max_total_gb: 100
+  max_growth_gb_per_day: 10
+
+heartbeat:
+  enabled: true
+  time_utc: '08:05'
