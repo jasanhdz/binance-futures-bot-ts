@@ -98,6 +98,22 @@ describe('archive layout', () => {
     ).toThrow();
   });
 
+  it('supports spot kline archives', () => {
+    expect(
+      archivePath({
+        kind: 'klines',
+        symbol: 'BTCUSDT',
+        period: '2020-01',
+        interval: '1h',
+        cadence: 'monthly',
+        market: 'spot',
+      }),
+    ).toBe('data/spot/monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2020-01.zip');
+    expect(() =>
+      archivePath({ kind: 'fundingRate', symbol: 'BTCUSDT', period: '2020-01', market: 'spot' }),
+    ).toThrow();
+  });
+
   it('expands date ranges', () => {
     expect(dayRange('2026-08-30', '2026-09-02')).toEqual([
       '2026-08-30',

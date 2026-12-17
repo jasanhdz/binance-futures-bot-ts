@@ -10,6 +10,7 @@ import {
   dayRange,
   downloadAll,
   isMonthlyKind,
+  type Market,
   monthRange,
 } from './binance-public';
 
@@ -36,6 +37,7 @@ Options:
   --dates <list>         explicit comma-separated days instead of --from/--to
   --interval <i>         kline interval (default 1m)
   --monthly              klines only: fetch monthly archives instead of daily ones
+  --market <m>           futures-um (default) or spot (klines only; data/spot/... archives)
   --cache-dir <dir>      cache root (default research/data/cache/binance-public, gitignored)
   --concurrency <n>      parallel downloads (default 4)
   --dry-run              print the URLs that would be fetched and exit
@@ -44,6 +46,7 @@ Options:
 Examples:
   npm run research:data:download -- --kind aggTrades --symbols ETHUSDT,SOLUSDT --from 2026-08-15 --to 2026-10-13
   npm run research:data:download -- --kind klines --interval 1h --monthly --symbols BTCUSDT --from 2020-01-01 --to 2026-11-30
+  npm run research:data:download -- --kind klines --market spot --interval 1h --monthly --symbols BTCUSDT --from 2020-01-01 --to 2026-11-30
 `;
 
 function buildRefs(argv: readonly string[]): ArchiveRef[] {
@@ -56,6 +59,9 @@ function buildRefs(argv: readonly string[]): ArchiveRef[] {
   const interval = optionValue(argv, '--interval') ?? '1m';
   const monthlyKlines = argv.includes('--monthly');
   if (monthlyKlines && kind !== 'klines') throw new Error('--monthly is only supported for klines');
+  const market = (optionValue(argv, '--market') ?? 'futures-um') as Market;
+  if (market !== 'futures-um' && market !== 'spot') throw new Error(`unknown --market ${market}`);
+  if (market === 'spot' && kind !== 'klines') throw new Error('--market spot supports klines only');
   const monthly = isMonthlyKind(kind) || monthlyKlines;
   const explicit = optionValue(argv, '--dates');
   const from = optionValue(argv, '--from');
@@ -75,7 +81,14 @@ function buildRefs(argv: readonly string[]): ArchiveRef[] {
     for (const period of periods) {
       refs.push(
         kind === 'klines' || kind === 'premiumIndexKlines'
-          ? { kind, symbol, period, interval, ...(monthlyKlines ? { cadence: 'monthly' } : {}) }
+          ? {
+              kind,
+              symbol,
+              period,
+              interval,
+              ...(monthlyKlines ? { cadence: 'monthly' } : {}),
+              ...(market === 'spot' ? { market } : {}),
+            }
           : { kind, symbol, period },
       );
     }
