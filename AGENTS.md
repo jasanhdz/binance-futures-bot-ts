@@ -5,8 +5,7 @@ Spanish: start at [README.md](README.md) and [docs/README.md](docs/README.md).
 
 ## What this is
 
-| `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`. |
-| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
+A TypeScript/Node.js 24 bot for Binance USDT-M futures with two strategies:
 **micro-burst** (short-horizon reactions at support/resistance confirmed by momentum,
 taker flow and the order book; **profitability has not been demonstrated** — the evidence
 is negative after fees, see `docs/strategies/micro-burst.md`, "Evidencia y estado") and
@@ -56,11 +55,8 @@ orders).
 | `src/notifications/` | Telegram. |
 | `src/observability/` | Logger, decision black box, telemetry, diagnostics server (`/health`, `/ready`), health alerts. |
 | `src/shared/`, `src/testing/` | Utilities (`KeyedMutex`, types); test-only helpers. |
-`ops:testnet:force-entry`, `ops:unlock-journals --apply` or `research:audit:account` /
-`research:record:*` unless explicitly asked (they open network connections or touch
-persisted state). Their `--help` is offline; `ops:testnet:report` only reads logs and
-`ops:shadow:trend-report` only reads `data/trend-ensemble/` and the public research cache
-(it downloads only with `--download`).
+| `src/ops/` | Operator CLIs: testnet validation kit (`ops:testnet:force-entry`, `ops:testnet:report`), `ops:unlock-journals`. |
+| `research/` | Offline research CLIs (not in the build; may import `src/`, never the reverse). `research/shadow/` holds `ops:shadow:trend-report`. |
 | `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
