@@ -573,6 +573,12 @@ export class MicroEntryExecutor {
         error: String(error),
       });
     }
+    if (closed && symbolState.get().mode === 'IDLE' && symbolState.get().lastOrderId) {
+      // The entry order is identified and its position was closed by the durable close:
+      // nothing is ambiguous any more. Leaving the flag would block this symbol forever
+      // (MARKET_OPEN_AMBIGUOUS), even after the stop-failure block expires or is reset.
+      symbolState.set({ marketOpenAmbiguous: false, marketOpenClientOrderId: undefined });
+    }
     deps.logger[closed ? 'warn' : 'error'](
       closed ? 'micro_burst_unprotected_position_closed' : 'micro_burst_unprotected_close_pending',
       { symbol: request.symbol, side: request.side, reason, blockedUntil },

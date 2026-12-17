@@ -1093,12 +1093,22 @@ export class DurableStopCoordinator {
               const observed =
                 canceled ?? (triggered ? { ...triggered, status: 'FILLED' as const } : null);
               const last = history[history.length - 1];
+              // A stop the venue refused (-2021) or never acknowledged has no order to
+              // observe: without this the mutation stays pending and blocks every entry
+              // (STOP_MUTATION_PENDING) after the unprotected position was closed.
+              const neverAcknowledged =
+                !observed &&
+                !triggered &&
+                last.event === 'UNKNOWN' &&
+                history.every((entry) => !entry.orderId) &&
+                Date.now() - last.timestampMs >= STOP_ABSENCE_GRACE_MS;
               if (
-                !observed ||
-                !['CANCELED', 'EXPIRED', 'FILLED'].includes(observed.status) ||
-                observed.clientOrderId !== request.clientOrderId ||
-                !observed.orderId ||
-                (last.orderId && last.orderId !== observed.orderId)
+                !neverAcknowledged &&
+                (!observed ||
+                  !['CANCELED', 'EXPIRED', 'FILLED'].includes(observed.status) ||
+                  observed.clientOrderId !== request.clientOrderId ||
+                  !observed.orderId ||
+                  (last.orderId && last.orderId !== observed.orderId))
               )
                 continue;
               const flatObservedAt: number[] = [];
@@ -1121,8 +1131,10 @@ export class DurableStopCoordinator {
                 protocol: 'STOP_RETIREMENT_V1',
                 targetOperationId: id,
                 request,
-                orderId: observed.orderId,
-                status: observed.status as 'CANCELED' | 'EXPIRED' | 'FILLED',
+                ...(observed ? { orderId: observed.orderId } : {}),
+                status: observed
+                  ? (observed.status as 'CANCELED' | 'EXPIRED' | 'FILLED')
+                  : 'ABSENT_NEVER_ACKNOWLEDGED',
                 ...(triggered ? { executedOrderId: triggered.executedOrderId } : {}),
                 lastExitAt: lastExitAt!,
                 flatObservedAt,
@@ -1219,10 +1231,21 @@ export class DurableStopCoordinator {
       entry.metadata?.journalOperationMeaning !== 'STOP_RETIREMENT_NOT_ACCOUNTING' ||
       !['PREPARED', 'CLOSE_PENDING', 'CLOSED'].includes(entry.event) ||
       JSON.stringify(proof.request) !== JSON.stringify(request) ||
-      !['CANCELED', 'EXPIRED', 'FILLED', 'RETIRED_AFTER_CONFIRMED_FLAT'].includes(proof.status) ||
+      ![
+        'CANCELED',
+        'EXPIRED',
+        'FILLED',
+        'RETIRED_AFTER_CONFIRMED_FLAT',
+        'ABSENT_NEVER_ACKNOWLEDGED',
+      ].includes(proof.status) ||
       (proof.status === 'FILLED' &&
         (typeof proof.executedOrderId !== 'string' || !/^[1-9]\d*$/.test(proof.executedOrderId))) ||
+      (proof.status === 'ABSENT_NEVER_ACKNOWLEDGED' &&
+        (proof.orderId !== undefined ||
+          proof.executedOrderId !== undefined ||
+          source.some((entry) => !!entry.orderId))) ||
       (proof.status !== 'RETIRED_AFTER_CONFIRMED_FLAT' &&
+        proof.status !== 'ABSENT_NEVER_ACKNOWLEDGED' &&
         (typeof proof.orderId !== 'string' ||
           !proof.orderId.trim() ||
           (last.orderId && proof.orderId !== last.orderId))) ||

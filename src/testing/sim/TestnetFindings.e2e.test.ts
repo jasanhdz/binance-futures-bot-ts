@@ -77,4 +77,27 @@ describe('e2e testnet 2026-12 regressions', () => {
     await settle(bot.supervise());
     expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
   });
+  it('F8: after a protection-failure close and risk:reset, entries are admitted again', async () => {
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    // The identified entry order was closed: nothing is ambiguous any more.
+    expect(bot.state().marketOpenAmbiguous).not.toBe(true);
+    await settle(bot.reconcile());
+    expect(await settle(bot.open())).toBe(false);
+    expect(denials(bot)).toContain('SYMBOL_BLOCKED_AFTER_STOP_FAILURE');
+    // Operator: npm run risk:reset (clears the symbol block in the ledger).
+    bot.composed.microNetLossLedger!.clearSymbolBlocks({
+      reason: 'testnet session 3',
+      actor: 'operator',
+      nowMs: Date.now(),
+    });
+    await settle(bot.reconcile());
+    expect(bot.trading.runtime.getRuntimeSnapshot().entryMutationBlockedReason).toBeUndefined();
+    expect(await settle(bot.open())).toBe(true);
+    expect(denials(bot)).not.toContain('STOP_MUTATION_PENDING');
+    expect(denials(bot)).not.toContain('ENTRY_MUTATION_PENDING');
+    expect(denials(bot)).not.toContain('MARKET_OPEN_AMBIGUOUS');
+  });
 });
