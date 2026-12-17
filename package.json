@@ -33,7 +33,9 @@
     "research:analyze:baselines": "ts-node -P research/tsconfig.json research/edge/BaselinesCli.ts",
     "research:analyze:horizons": "ts-node -P research/tsconfig.json research/edge/HorizonGridCli.ts",
     "research:simulate:maker": "ts-node -P research/tsconfig.json research/edge/MakerSimulationCli.ts",
-    "research:analyze:returns": "ts-node -P research/tsconfig.json research/edge/ReturnsCsvCli.ts"
+    "research:analyze:returns": "ts-node -P research/tsconfig.json research/edge/ReturnsCsvCli.ts",
+    "research:backtest": "ts-node -P research/tsconfig.json research/backtest/BacktestCli.ts",
+    "research:backtest:trend-study": "ts-node -P research/tsconfig.json research/backtest/TrendStudyCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
