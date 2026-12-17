@@ -348,6 +348,11 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
     return this.clock?.now() ?? Date.now();
   }
 
+  /** Exchange clock used to age evidence sealed with `getServerTime()`. */
+  exchangeNow(): number {
+    return this.nowMs();
+  }
+
   /** Measures the server-time offset now and keeps it fresh in the background. */
   async startClock(): Promise<void> {
     await this.clock.start();

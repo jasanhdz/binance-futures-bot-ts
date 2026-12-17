@@ -40,7 +40,8 @@ export async function sizeMicroBurstLiveEntry(
   intent: StrategyExecutionIntent,
   filters: SymbolFilters,
   readBook: () => OrderBookSnapshot | undefined,
-  now: () => number = Date.now,
+  /** Exchange clock: `observedAtMs` of the risk evidence is server time. */
+  now: () => number = () => exchange.exchangeNow?.() ?? Date.now(),
 ): Promise<MicroBurstLiveSizingResult> {
   const fail = (reason: string): MarginBudgetSizingResult => ({
     valid: false,

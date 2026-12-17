@@ -220,6 +220,12 @@ export interface HistoricalMarketDataPort {
 
 export interface MarketDataPort {
   getServerTime(): Promise<number>;
+  /**
+   * Synchronous exchange clock (local clock + measured server offset). Evidence sealed
+   * with `getServerTime()` must be aged against this clock, never against `Date.now()`:
+   * with the server ahead of the host, a local comparison sees it "in the future".
+   */
+  exchangeNow?(): number;
   getCandles(symbol: string, interval: string, limit: number): Promise<Candle[]>;
   getLastCandle(symbol: string): Promise<Candle | null>;
   getCachedCandles?(symbol: string, interval: string, limit: number): Candle[];

@@ -64,7 +64,13 @@ export interface OrderExecutionConfig {
   captureProtectionIdentity?: (intent: StrategyExecutionIntent) => () => boolean;
   isEntryCurrent?: (intent: StrategyExecutionIntent, quantity: number) => boolean;
   sleep?: (ms: number) => Promise<void>;
+  /** Local clock: durations (unprotected time, watcher deadlines). */
   now?: () => number;
+  /**
+   * Exchange clock for evidence sealed with server time (risk evidence `observedAtMs`).
+   * Defaults to the exchange port's `exchangeNow()`, then the local clock.
+   */
+  exchangeNow?: () => number;
 }
 
 const TERMINAL_UNFILLED = new Set(['EXPIRED', 'CANCELED', 'REJECTED', 'EXPIRED_IN_MATCH']);
@@ -73,6 +79,7 @@ export class OrderExecutionService implements StrategyExecutionPort {
   private readonly ambiguousSymbols = new Set<string>();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  private readonly exchangeNow: () => number;
 
   constructor(
     private readonly exchange: TradingExchangePort,
@@ -81,6 +88,11 @@ export class OrderExecutionService implements StrategyExecutionPort {
   ) {
     this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = config.now ?? Date.now;
+    this.exchangeNow =
+      config.exchangeNow ??
+      (typeof exchange.exchangeNow === 'function'
+        ? () => exchange.exchangeNow!()
+        : (config.now ?? Date.now));
   }
 
   async execute(intent: StrategyExecutionIntent): Promise<StrategyExecutionResult> {
@@ -191,7 +203,8 @@ export class OrderExecutionService implements StrategyExecutionPort {
               beforeSend,
             ),
           () => {
-            const now = this.now();
+            // Risk evidence is sealed with the exchange clock: age it on that clock.
+            const now = this.exchangeNow();
             if (
               !Number.isFinite(evidence.account.observedAtMs) ||
               evidence.account.observedAtMs > now ||
