@@ -44,6 +44,21 @@ export function isHistoricalMarketDataPort(value: unknown): value is HistoricalM
   );
 }
 
+const RETRY_STATUSES: ReadonlySet<string> = new Set(['NOT_READY', 'ERROR']);
+
+/**
+ * Scheduler status of one trend job run (paper book, then the live executor when present).
+ * Retry soon when either side is waiting for data or an ambiguous order; `BUSY` stays
+ * distinct (short bounded retry in the scheduler), never folded into `UP_TO_DATE` (T-1).
+ */
+export function combineTrendRunStatus(paper: string, live: string | undefined): string {
+  if (RETRY_STATUSES.has(paper)) return paper;
+  if (live !== undefined && RETRY_STATUSES.has(live)) return live;
+  if (paper === 'BUSY' || live === 'BUSY') return 'BUSY';
+  if (live === 'PROCESSED') return 'PROCESSED';
+  return paper;
+}
+
 /** Volatility lookback of the frozen sizing (60 daily returns), reused for emergency stops. */
 const EMERGENCY_STOP_VOL_LOOKBACK = ENS_1D_LS.sizing.volLookbackBars;
 
@@ -115,18 +130,16 @@ export function composeTrendEnsembleShadow(input: {
       name: 'trend_ensemble',
       runDue: async () => {
         const paper = await shadow.runDue();
-        if (!executor) return paper;
+        if (!executor)
+          return {
+            status: combineTrendRunStatus(paper.status, undefined),
+            processedDays: paper.processedDays,
+          };
         const result = await executor.runCycle();
-        // Retry soon when either side is waiting for data or an ambiguous order.
-        const retry = ['NOT_READY', 'ERROR'];
-        const status = retry.includes(paper.status)
-          ? paper.status
-          : retry.includes(result.status)
-            ? result.status
-            : result.status === 'PROCESSED'
-              ? 'PROCESSED'
-              : paper.status;
-        return { status, processedDays: paper.processedDays };
+        return {
+          status: combineTrendRunStatus(paper.status, result.status),
+          processedDays: paper.processedDays,
+        };
       },
       cancel: () => shadow.cancel(),
     },

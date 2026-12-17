@@ -9,13 +9,31 @@ import {
   silentTrendLogger,
   syntheticTrendMarket,
 } from '../testing/trendEnsembleFixtures';
-import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
+import { combineTrendRunStatus, composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { FakeBinanceExchange } from '../testing/sim/FakeBinanceExchange';
 import { TREND_LIVE_MAINNET_REFUSAL } from '../config/schema';
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('combineTrendRunStatus', () => {
+  it('keeps BUSY distinct so the scheduler retries it shortly (T-1)', () => {
+    expect(combineTrendRunStatus('UP_TO_DATE', 'BUSY')).toBe('BUSY');
+    expect(combineTrendRunStatus('PROCESSED', 'BUSY')).toBe('BUSY');
+    expect(combineTrendRunStatus('BUSY', undefined)).toBe('BUSY');
+  });
+
+  it('retry statuses win, then PROCESSED, then the paper status', () => {
+    expect(combineTrendRunStatus('NOT_READY', 'PROCESSED')).toBe('NOT_READY');
+    expect(combineTrendRunStatus('UP_TO_DATE', 'ERROR')).toBe('ERROR');
+    expect(combineTrendRunStatus('NOT_READY', 'BUSY')).toBe('NOT_READY');
+    expect(combineTrendRunStatus('UP_TO_DATE', 'PROCESSED')).toBe('PROCESSED');
+    expect(combineTrendRunStatus('PROCESSED', 'UP_TO_DATE')).toBe('PROCESSED');
+    expect(combineTrendRunStatus('UP_TO_DATE', 'HALTED')).toBe('UP_TO_DATE');
+    expect(combineTrendRunStatus('UP_TO_DATE', undefined)).toBe('UP_TO_DATE');
+  });
 });
 
 describe('composeTrendEnsembleShadow', () => {

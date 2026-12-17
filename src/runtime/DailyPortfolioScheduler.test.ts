@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { Logger } from '../observability/Logger';
 import { DAY_MS, DailyPortfolioScheduler, nextDailyRunAt } from './DailyPortfolioScheduler';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
-function harness(statuses: string[]) {
+function harness(statuses: string[], logger: Logger = silent) {
   let now = Date.parse('2026-12-17T10:00:00Z');
   const timers: { at: number; callback: () => void }[] = [];
   let runs = 0;
@@ -19,7 +20,8 @@ function harness(statuses: string[]) {
     },
     delayMs: 120_000,
     retryMs: 300_000,
-    logger: silent,
+    busyRetryMs: 15_000,
+    logger,
     now: () => now,
     setTimer: (callback, ms) => {
       const timer = { at: now + ms, callback };
@@ -75,6 +77,44 @@ describe('DailyPortfolioScheduler', () => {
     expect(h.timers[0].at - h.now()).toBe(300_000);
     await h.advanceToNextTimer();
     expect(h.timers[0].at).toBe(Date.parse('2026-12-18T00:02:00Z'));
+    await h.scheduler.stop();
+  });
+
+  it('retries a BUSY run shortly with a bounded backoff (never waits a whole period)', async () => {
+    const h = harness(['BUSY', 'BUSY', 'BUSY', 'BUSY', 'BUSY', 'BUSY', 'PROCESSED']);
+    h.scheduler.start();
+    await h.scheduler.trigger();
+    const delays: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      delays.push(h.timers[0].at - h.now());
+      await h.advanceToNextTimer();
+    }
+    expect(delays).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 300_000]);
+    expect(h.runs()).toBe(7);
+    // Back on the daily schedule; the backoff restarts after a non-BUSY run.
+    expect(h.timers[0].at).toBe(Date.parse('2026-12-18T00:02:00Z'));
+    await h.scheduler.stop();
+  });
+
+  it('logs every run outcome once at info, with the next run', async () => {
+    const events: { level: string; message: string; context?: unknown }[] = [];
+    const at = (level: string) => (message: string, context?: unknown) =>
+      void events.push({ level, message, context });
+    const logger = { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
+    const h = harness(['UP_TO_DATE', 'BUSY'], logger);
+    h.scheduler.start();
+    await h.scheduler.trigger();
+    await h.advanceToNextTimer();
+    await h.advanceToNextTimer();
+    const results = events.filter((e) => e.message === 'daily_portfolio_job_result');
+    expect(results.map((e) => e.level)).toEqual(['info', 'info', 'info']);
+    expect(results.map((e) => (e.context as { status: string }).status)).toEqual([
+      'UP_TO_DATE',
+      'BUSY',
+      'UP_TO_DATE',
+    ]);
+    expect(results[1].context).toMatchObject({ job: 'test', retry: true });
+    expect((results[1].context as { nextRunAtMs: number }).nextRunAtMs).toBe(h.now());
     await h.scheduler.stop();
   });
 

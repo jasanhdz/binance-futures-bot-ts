@@ -2,13 +2,18 @@
  * Runs a daily portfolio job once per UTC day, `delayMs` after the 00:00 UTC daily close
  * (the bar must be closed and published), plus once at start to catch up days missed
  * while the bot was down. When the job reports that data is not ready (or fails), it is
- * retried every `retryMs` until the next daily close. The job itself is idempotent per
- * day; the scheduler only decides when to call it and never overlaps two runs.
+ * retried every `retryMs` until the next daily close. When it reports `BUSY` (another
+ * operation of the strategy held it), it is retried after `busyRetryMs`, doubling up to
+ * `retryMs` (bounded backoff): a busy run is never dropped until the next period. The job
+ * itself is idempotent per day; the scheduler only decides when to call it and never
+ * overlaps two runs. Every run outcome is logged once (`daily_portfolio_job_result`).
  */
 import type { Logger } from '../observability/Logger';
 
 export const DAY_MS = 86_400_000;
 export const DEFAULT_RETRY_MS = 5 * 60_000;
+export const DEFAULT_BUSY_RETRY_MS = 15_000;
+const RETRY_STATUSES: ReadonlySet<string> = new Set(['NOT_READY', 'ERROR']);
 
 /** Runtime handle of a portfolio strategy (started/stopped by `BotRuntime`). */
 export interface PortfolioStrategyRuntime {
@@ -32,6 +37,8 @@ export interface DailyPortfolioSchedulerOptions {
   readonly delayMs: number;
   readonly logger: Logger;
   readonly retryMs?: number;
+  /** First retry after a `BUSY` run (doubles per consecutive BUSY, capped at `retryMs`). */
+  readonly busyRetryMs?: number;
   /**
    * Period between scheduled runs (default one day). Only the testnet live test mode
    * (`strategies.trend_ensemble.test_rebalance_every_ms`) shortens it.
@@ -54,6 +61,7 @@ export class DailyPortfolioScheduler {
   private stopped = true;
   private nextRunAtMs: number | null = null;
   private lastStatus: string | null = null;
+  private consecutiveBusy = 0;
   private readonly now: () => number;
   private readonly setTimer: (callback: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -105,6 +113,12 @@ export class DailyPortfolioScheduler {
     const run = this.runOnce().finally(() => {
       this.inFlight = undefined;
       this.schedule();
+      this.options.logger.info('daily_portfolio_job_result', {
+        job: this.options.job.name,
+        status: this.lastStatus,
+        retry: this.lastStatus !== null && this.isRetry(this.lastStatus),
+        nextRunAtMs: this.nextRunAtMs,
+      });
     });
     this.inFlight = run;
     return run;
@@ -124,6 +138,10 @@ export class DailyPortfolioScheduler {
     }
   }
 
+  private isRetry(status: string): boolean {
+    return status === 'BUSY' || RETRY_STATUSES.has(status);
+  }
+
   private schedule(): void {
     if (this.stopped) return;
     const now = this.now();
@@ -131,8 +149,18 @@ export class DailyPortfolioScheduler {
       this.options.periodMs && this.options.periodMs !== DAY_MS
         ? nextDailyRunAt(now, 0, this.options.periodMs)
         : nextDailyRunAt(now, this.options.delayMs);
-    const retry = this.lastStatus === 'NOT_READY' || this.lastStatus === 'ERROR';
-    const at = retry ? Math.min(daily, now + (this.options.retryMs ?? DEFAULT_RETRY_MS)) : daily;
+    const retryMs = this.options.retryMs ?? DEFAULT_RETRY_MS;
+    let at = daily;
+    if (this.lastStatus === 'BUSY') {
+      const first = this.options.busyRetryMs ?? DEFAULT_BUSY_RETRY_MS;
+      const backoff = Math.min(retryMs, first * 2 ** Math.min(this.consecutiveBusy, 20));
+      this.consecutiveBusy += 1;
+      at = Math.min(daily, now + backoff);
+    } else {
+      this.consecutiveBusy = 0;
+      if (this.lastStatus !== null && RETRY_STATUSES.has(this.lastStatus))
+        at = Math.min(daily, now + retryMs);
+    }
     this.nextRunAtMs = at;
     if (this.timer !== undefined) this.clearTimer(this.timer);
     this.timer = this.setTimer(
