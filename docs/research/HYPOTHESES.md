@@ -17,6 +17,7 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | H3 | Carry de funding | `NO PASA ETAPA 4` (variante A transversal congelada para v2; filtro y cash-and-carry descartados) | [funding carry v1](reports/2026-12-funding-carry-v1.md) |
 | H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `DESCARTADA` (v1; el flush de open interest queda solo como observación) | [reversión v1](reports/2026-12-reversal-v1.md) |
 | H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
+| H6 | Combinación 50/50 equilibrada por riesgo de `ens-1d-LS` y `xs-7d-r1d` | `PRE-REGISTRADA` (evaluación solo hacia delante, desde 2026-12-18) | [pre-registro combo v1](reports/2026-12-combo-trend-funding-v1-prereg.md) |
 
 Las candidatas congeladas `ens-1d-LS` (H1) y `xs-7d-r1d` (H3) se vuelven a medir cada mes,
 sin reajustes, con el [monitor mensual](MONITORING.md).
@@ -120,6 +121,21 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
   decide si tomarla o con qué tamaño.
 - **Validación:** avanzando en el tiempo, con purga y embargo. Comparar contra la base sin
   modelo y contra un modelo entrenado con etiquetas barajadas.
+
+### H6 — Combinación tendencia + carry de funding (`PRE-REGISTRADA`)
+
+- **Hipótesis:** una combinación 50/50 equilibrada por riesgo de las candidatas congeladas
+  `ens-1d-LS` y `xs-7d-r1d` tiene rendimiento neto positivo fuera de muestra y un drawdown
+  menor que cada una por separado.
+- **Construcción congelada:** pesos diarios inversos a la volatilidad de 60 días pareados
+  de cada pata (datos hasta el día anterior; 50/50 hasta tener 20), rebalanceo diario entre
+  patas con un coste de 8 bps sobre la exposición bruta reasignada. Detalle en el
+  [pre-registro](reports/2026-12-combo-trend-funding-v1-prereg.md).
+- **Evaluación:** solo hacia delante, desde el 2026-12-18, con las carteras de papel
+  (shadow) del bot. Criterios K1–K3 a las 26, 52 y 104 semanas. Potencia baja: es una
+  hipótesis de seguimiento, no dispara ninguna decisión por sí sola.
+- **No es evidencia:** el Sharpe 1,44 de la combinación informativa del monitor mensual es
+  post hoc (mismo periodo con el que se congelaron las candidatas) y no cuenta.
 
 ## Cómo añadir una hipótesis
 
