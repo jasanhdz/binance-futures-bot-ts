@@ -52,6 +52,7 @@ import {
   writeOutput,
 } from './report';
 import { type TrendRule, buyAndHold, matrixStrategy, trendStrategy } from './strategies';
+import { ENS_1D_LS, FIXED_SIZING, PERP_BASE_COSTS, U12, U2 } from './frozenCandidates';
 
 const HELP = `
 Usage: npm run research:backtest:funding-study -- [options]
@@ -79,21 +80,6 @@ benchmarks.csv, funding-regime.csv, correlations.csv, carry-risk.csv, coverage.c
 equity-*.csv, trades-*.csv, summary.md.
 `;
 
-const U12 = [
-  'BTCUSDT',
-  'ETHUSDT',
-  'BNBUSDT',
-  'SOLUSDT',
-  'XRPUSDT',
-  'ADAUSDT',
-  'DOGEUSDT',
-  'LINKUSDT',
-  'LTCUSDT',
-  'AVAXUSDT',
-  'DOTUSDT',
-  'TRXUSDT',
-];
-const U2 = ['BTCUSDT', 'ETHUSDT'];
 const DATA_FROM = '2020-01-01';
 const DATA_TO = '2026-11-30';
 const IS: readonly [string, string] = ['2020-01-01', '2023-12-31'];
@@ -101,36 +87,16 @@ const OOS: readonly [string, string] = ['2024-01-01', '2026-11-30'];
 const OOS_YEARS = ['2024', '2025', '2026'];
 const PRIMARIES = ['xs-7d-r1d', 'cc-7d-20'];
 const BOOTSTRAP = { iterations: 2000, seed: 1 };
-const PERP_FEE = 5;
+const PERP_FEE = PERP_BASE_COSTS.takerFeeBps;
 const SPOT_FEE = 10;
 const CAPITAL_PER_NOTIONAL = 1.5;
 const LIQUIDATION_PROXY = 0.4;
 
 /** The frozen trend candidate (trend study v1), rules in days on 1d bars. */
-const ENS_RULES: readonly TrendRule[] = [
-  { kind: 'tsmom', lookback: 20 },
-  { kind: 'tsmom', lookback: 60 },
-  { kind: 'tsmom', lookback: 120 },
-  { kind: 'donchian', entry: 20, exit: 10 },
-  { kind: 'donchian', entry: 55, exit: 20 },
-  { kind: 'ema', fast: 20, slow: 100 },
-];
+const ENS_RULES: readonly TrendRule[] = ENS_1D_LS.rules;
 const ens = (): Strategy => trendStrategy('ens-1d-LS', ENS_RULES, false);
 
-const TREND_SIZING: Partial<SizingConfig> = {
-  mode: 'volTarget',
-  targetVol: 0.2,
-  volLookbackBars: 60,
-  covarianceEveryBars: 1,
-  portfolioScaling: true,
-  maxGrossLeverage: 2,
-  rebalanceBand: 0.25,
-};
-const FIXED_SIZING: Partial<SizingConfig> = {
-  mode: 'fixed',
-  maxGrossLeverage: 2,
-  rebalanceBand: 0.25,
-};
+const TREND_SIZING: Partial<SizingConfig> = ENS_1D_LS.sizing;
 
 type Family = 'xs' | 'ff' | 'cc';
 
