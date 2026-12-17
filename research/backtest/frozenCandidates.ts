@@ -14,6 +14,10 @@ import {
   HISTORY_ANCHOR_DAY,
   U12 as FROZEN_U12,
 } from '../../src/strategies/trend-ensemble/domain/TrendEnsembleDefinition';
+import {
+  type FundingXsCandidate,
+  XS_7D_R1D as FROZEN_XS_7D_R1D,
+} from '../../src/strategies/funding-xs/domain/FundingXsDefinition';
 
 /** Universe U12 of both studies (chosen in 2026; survivorship bias documented). */
 export const U12: readonly string[] = FROZEN_U12;
@@ -31,12 +35,11 @@ export const OOS_FROM = '2024-01-01';
 export const TREND_RULES = TREND_V1_RULES;
 export const trendSizing: (intervalMs: number) => Partial<SizingConfig> = trendV1Sizing;
 
-/** Fixed-weight sizing of the funding study (`xs` and benchmarks). */
-export const FIXED_SIZING: Partial<SizingConfig> = Object.freeze({
-  mode: 'fixed',
-  maxGrossLeverage: 2,
-  rebalanceBand: 0.25,
-});
+/**
+ * Fixed-weight sizing of the funding study (`xs` and benchmarks). Single source of truth:
+ * the frozen `xs-7d-r1d` in the bot's domain (`src/strategies/funding-xs/domain/`).
+ */
+export const FIXED_SIZING: Partial<SizingConfig> = FROZEN_XS_7D_R1D.sizing;
 
 /** Base perpetual costs of both studies: taker 5 bps + slippage 3 bps per side, real funding. */
 export const PERP_BASE_COSTS: CostConfig = Object.freeze({
@@ -76,32 +79,14 @@ export const ENS_1D_LS: FrozenTrendCandidate = Object.freeze({
   costs: TREND_ENS_1D_LS.costs,
 });
 
-/** Frozen cross-sectional funding carry candidate (funding carry study v1, HA). */
-export interface FrozenXsCandidate {
-  readonly id: 'xs-7d-r1d';
-  readonly study: string;
-  readonly universe: readonly string[];
-  /** Trailing funding window used for the ranking. */
-  readonly lookbackDays: number;
-  /** Strategy evaluated every N daily bars. */
-  readonly rebalanceEvery: number;
-  readonly grossWeight: number;
-  readonly fraction: number;
-  readonly sizing: Partial<SizingConfig>;
-  readonly costs: CostConfig;
-}
+/**
+ * Frozen cross-sectional funding carry candidate (funding carry study v1, HA). Defined once in
+ * the bot's domain (`src/strategies/funding-xs/domain/FundingXsDefinition.ts`), because the
+ * bot runs it in shadow; the funding study, the monitor and the bot share that object.
+ */
+export type FrozenXsCandidate = FundingXsCandidate;
 
-export const XS_7D_R1D: FrozenXsCandidate = Object.freeze({
-  id: 'xs-7d-r1d',
-  study: 'docs/research/reports/2026-12-funding-carry-v1.md',
-  universe: U12,
-  lookbackDays: 7,
-  rebalanceEvery: 1,
-  grossWeight: 1,
-  fraction: 1 / 3,
-  sizing: FIXED_SIZING,
-  costs: PERP_BASE_COSTS,
-});
+export const XS_7D_R1D: FrozenXsCandidate = FROZEN_XS_7D_R1D;
 
 /** Deterministic JSON of a value with sorted object keys (for hashing frozen definitions). */
 export function canonicalJson(value: unknown): string {

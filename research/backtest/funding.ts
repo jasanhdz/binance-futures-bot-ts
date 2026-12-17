@@ -18,8 +18,11 @@
  *   on/off carry (run-shuffled with `randomizedSignals`).
  */
 import { seededRandom } from '../lib/stats';
-import { DAY_MS, HOUR_MS } from './bars';
-import type { FundingHistory, Strategy, StrategyContext, Targets } from './engine';
+import type { Strategy, StrategyContext, Targets } from './engine';
+import {
+  fundingWindowCovered,
+  trailingFundingSum,
+} from '../../src/strategies/funding-xs/domain/FundingCarry';
 
 export const SPOT_SUFFIX = '.SPOT';
 
@@ -28,33 +31,8 @@ export function spotSymbol(base: string): string {
   return `${base}${SPOT_SUFFIX}`;
 }
 
-/**
- * True when the funding history covers the whole trailing window ending at `endMs`
- * (first event no later than one 8h interval after the window start).
- */
-export function fundingWindowCovered(
-  funding: FundingHistory,
-  endMs: number,
-  lookbackDays: number,
-): boolean {
-  return funding.length > 0 && funding.timeMs[0] <= endMs - lookbackDays * DAY_MS + 8 * HOUR_MS;
-}
-
-/** Sum of the funding rates with timestamp in (endMs − lookbackDays, endMs]. */
-export function trailingFundingSum(
-  funding: FundingHistory,
-  endMs: number,
-  lookbackDays: number,
-): number {
-  const startMs = endMs - lookbackDays * DAY_MS;
-  let sum = 0;
-  for (let i = funding.length - 1; i >= 0; i -= 1) {
-    const time = funding.timeMs[i];
-    if (time <= startMs) break;
-    if (time <= endMs) sum += funding.rate[i];
-  }
-  return sum;
-}
+// Trailing-window arithmetic is shared with the bot's frozen `xs-7d-r1d` (single source).
+export { fundingWindowCovered, trailingFundingSum };
 
 /** Trailing funding annualized (sum over the window / days × 365); NaN if not covered. */
 export function trailingFundingAnnual(
