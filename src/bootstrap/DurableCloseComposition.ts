@@ -13,6 +13,8 @@ export function composeDurableCloseCoordinator(
   dataDir: string,
   /** Warned when a stale journal lock left by a dead process is taken over. */
   logger?: Logger,
+  /** Operator alert when a close is refused because the position no longer matches. */
+  alert?: (title: string, body: string) => Promise<void>,
 ): DurableCloseCoordinator {
   const scope = {
     account: 'binance-futures-bot-primary',
@@ -21,6 +23,15 @@ export function composeDurableCloseCoordinator(
   return new DurableCloseCoordinator({
     scope,
     exchange,
+    logger,
+    onIdentityMismatch: (detail) =>
+      void alert?.(
+        'MICRO CLOSE REFUSED: POSITION IDENTITY MISMATCH',
+        `${String(detail.symbol)} ${String(detail.reason)}: the position stays open and ` +
+          `supervision keeps retrying. State qty/entry ${String(detail.stateQty)}/` +
+          `${String(detail.stateEntryPrice)}, exchange ${String(detail.positionQty)}/` +
+          `${String(detail.positionEntryPrice)}. Check the stop on Binance now.`,
+      ).catch(() => undefined),
     journal: () => {
       const data = dataDir;
       const directory = path.join(data, 'runtime');

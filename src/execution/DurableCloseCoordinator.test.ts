@@ -85,9 +85,17 @@ function fixture() {
     }),
     closeSideMarketSafe: vi.fn(),
   };
-  const make = (io = fs, customScope = scope) => {
+  const make = (
+    io = fs,
+    customScope = scope,
+    extra: Pick<
+      ConstructorParameters<typeof DurableCloseCoordinator>[0],
+      'logger' | 'onIdentityMismatch'
+    > = {},
+  ) => {
     let journal!: FileBackedExecutionJournal;
     const coordinator = new DurableCloseCoordinator({
+      ...extra,
       scope: customScope,
       exchange,
       journal: () => (journal = new FileBackedExecutionJournal(file, io)),
@@ -128,6 +136,7 @@ function fixture() {
     setFlat: (v: boolean) => {
       flat = v;
     },
+    isFlat: () => flat,
     hide: () => {
       visible = false;
     },
@@ -344,6 +353,47 @@ describe('managed Micro durable close with real close/cancel journals', () => {
     expect(await first.run()).toBe(false);
     expect(f.exchange.sendMarketCloseOnce).not.toHaveBeenCalled();
     expect(first.coordinator.blockedReason()).toBe('CLOSE_MUTATION_PENDING');
+  });
+
+  it('closes a position whose REST entry price only differs in rounding from the stream (F7)', async () => {
+    const f = fixture();
+    const first = f.make();
+    // Stream ACCOUNT_UPDATE ep 8 dp (persisted) vs positionRisk 9 dp (fresh read).
+    f.store.set({ lastEntryPrice: 1467.04926776 });
+    f.exchange.readFreshActivePosition.mockImplementation(async () =>
+      f.isFlat()
+        ? null
+        : { sideMode: 'BOTH' as const, qtyAbs: 2, entryPrice: 1467.049267759, leverage: 10 },
+    );
+    await first.run();
+    expect(f.exchange.sendMarketCloseOnce).toHaveBeenCalledTimes(1);
+  });
+
+  it('escalates (error log + alert, throttled) instead of silently refusing a mismatched close', async () => {
+    const f = fixture();
+    const logger = { error: vi.fn() };
+    const onIdentityMismatch = vi.fn();
+    const first = f.make(fs, undefined, { logger, onIdentityMismatch });
+    f.exchange.readFreshActivePosition.mockResolvedValue({
+      sideMode: 'BOTH',
+      qtyAbs: 3,
+      entryPrice: 100,
+      leverage: 10,
+    });
+    expect(await first.run()).toBe(false);
+    expect(await first.run()).toBe(false);
+    expect(f.exchange.sendMarketCloseOnce).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      'micro_close_identity_mismatch',
+      expect.objectContaining({
+        symbol: 'ETHUSDT',
+        reason: 'CLOSE_POSITION_IDENTITY_MISMATCH',
+        stateQty: 2,
+        positionQty: 3,
+      }),
+    );
+    expect(onIdentityMismatch).toHaveBeenCalledTimes(1);
   });
 
   it('does not reinterpret a stale exit decision as permission to close a newer parent', async () => {

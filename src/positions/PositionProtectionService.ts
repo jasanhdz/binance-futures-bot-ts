@@ -1,4 +1,5 @@
 import { isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
+import { sameEntryPrice } from '../shared/entryPrice';
 import { type BotState, type Side } from '../shared/types';
 import {
   type PositionInfo,
@@ -139,7 +140,8 @@ export class PositionProtectionService {
     }
     if (
       state.recoveredEntryMutationId &&
-      (position.qtyAbs !== state.lastEntryQty || position.entryPrice !== state.lastEntryPrice)
+      (position.qtyAbs !== state.lastEntryQty ||
+        !sameEntryPrice(position.entryPrice, state.lastEntryPrice))
     ) {
       return { status: 'UNKNOWN', reason: 'MICRO_RECOVERED_POSITION_CHANGED' };
     }
@@ -152,7 +154,7 @@ export class PositionProtectionService {
         state.positionOwner !== 'BOT' ||
         state.mode === 'IDLE' ||
         position.qtyAbs !== state.lastEntryQty ||
-        position.entryPrice !== state.lastEntryPrice ||
+        !sameEntryPrice(position.entryPrice, state.lastEntryPrice) ||
         !samePosition()
       ) {
         return { status: 'UNKNOWN', reason: 'MICRO_STOP_DURABLE_IDENTITY_REQUIRED' };
@@ -201,7 +203,8 @@ export class PositionProtectionService {
           parentOrderId: state.lastOrderId,
           strategyId: state.lastStrategy,
           positionQuantity: position.qtyAbs,
-          entryPrice: position.entryPrice,
+          // Canonical persisted price (the read may round it differently, F7).
+          entryPrice: state.lastEntryPrice!,
           ...(activeStopKey ? { replacementKey: activeStopKey } : {}),
         };
         const protectedNow = await this.deps.stopCoordinator.supervise(
@@ -256,7 +259,7 @@ export class PositionProtectionService {
               !fresh ||
               fresh.sideMode !== position.sideMode ||
               fresh.qtyAbs !== position.qtyAbs ||
-              fresh.entryPrice !== position.entryPrice ||
+              !sameEntryPrice(fresh.entryPrice, position.entryPrice) ||
               !samePosition()
             )
               return {
@@ -312,7 +315,7 @@ export class PositionProtectionService {
               !fresh ||
               fresh.sideMode !== position.sideMode ||
               fresh.qtyAbs !== position.qtyAbs ||
-              fresh.entryPrice !== position.entryPrice ||
+              !sameEntryPrice(fresh.entryPrice, position.entryPrice) ||
               !samePending()
             )
               return { status: 'UNKNOWN', reason: 'MICRO_STOP_RECOVERY_POSITION_UNVERIFIED' };

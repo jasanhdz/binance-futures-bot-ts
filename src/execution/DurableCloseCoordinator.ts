@@ -5,6 +5,8 @@ import {
 } from '../strategies/MicroBurstLegacy';
 import { createHash, randomUUID } from 'node:crypto';
 import type { BotState } from '../shared/types';
+import { sameEntryPrice } from '../shared/entryPrice';
+import type { Logger } from '../observability/Logger';
 import type {
   ExecutionJournal,
   JournalEntry,
@@ -63,6 +65,8 @@ export class DurableCloseCoordinator {
   private recoveryTask?: Promise<void>;
   private readonly scope: OperationScope;
 
+  private readonly mismatchAlertedAt = new Map<string, number>();
+
   constructor(
     private readonly deps: {
       scope: OperationScope;
@@ -73,6 +77,10 @@ export class DurableCloseCoordinator {
           side: 'LONG' | 'SHORT',
         ): Promise<PositionInfo | null>;
       };
+      /** Error log for a close refused because the position no longer matches the trade. */
+      logger?: Pick<Logger, 'error'>;
+      /** Operator alert for the same condition (the position stays open). */
+      onIdentityMismatch?: (detail: Record<string, unknown>) => void;
     },
   ) {
     this.scope = { ...deps.scope };
@@ -290,7 +298,11 @@ export class DurableCloseCoordinator {
         side: state.lastSide!,
         positionSide: position.sideMode,
         quantity: position.qtyAbs,
-        entryPrice: position.entryPrice,
+        // The persisted entry price is canonical; the fresh REST read may round it
+        // differently (checked with sameEntryPrice below).
+        entryPrice: sameEntryPrice(position.entryPrice, state.lastEntryPrice)
+          ? state.lastEntryPrice!
+          : position.entryPrice,
         notBeforeMs: Date.now(),
         parentTradeId: state.lastTradeId!,
         parentOrderId: state.lastOrderId!,
@@ -305,18 +317,21 @@ export class DurableCloseCoordinator {
           }),
         ),
       };
+      if (!this.same(r, store) || this.closing) return false;
       if (
-        !this.same(r, store) ||
         !['BOTH', r.side].includes(r.positionSide) ||
         !Number.isFinite(r.quantity) ||
         r.quantity <= 0 ||
         !Number.isFinite(r.entryPrice) ||
         r.entryPrice <= 0 ||
         r.entryPrice !== state.lastEntryPrice ||
-        r.quantity !== state.lastEntryQty ||
-        this.closing
-      )
+        r.quantity !== state.lastEntryQty
+      ) {
+        // Never a silent no-op: the owned position stays open (possibly without a stop)
+        // until an operator looks. Supervision retries on every pass.
+        this.identityMismatch(symbol, state, position, 'CLOSE_POSITION_IDENTITY_MISMATCH');
         return false;
+      }
       this.pending.set(id, r);
       store.set({
         microProtectionBlocked: true,
@@ -327,15 +342,15 @@ export class DurableCloseCoordinator {
       await this.append(r, 'PREPARED');
       if (!this.same(r, store) || this.closing) return false;
       const fresh = await this.deps.exchange.readFreshActivePosition!(symbol, r.side);
+      if (!this.same(r, store) || this.closing || !fresh) return false;
       if (
-        !this.same(r, store) ||
-        this.closing ||
-        !fresh ||
         fresh.qtyAbs !== r.quantity ||
-        fresh.entryPrice !== r.entryPrice ||
+        !sameEntryPrice(fresh.entryPrice, r.entryPrice) ||
         fresh.sideMode !== r.positionSide
-      )
+      ) {
+        this.identityMismatch(symbol, state, fresh, 'CLOSE_POSITION_CHANGED_BEFORE_SEND');
         return false;
+      }
       try {
         await this.deps.exchange.sendMarketCloseOnce!(wireRequest(r));
       } catch {
@@ -344,6 +359,33 @@ export class DurableCloseCoordinator {
       await this.append(r, 'UNKNOWN');
       return this.observe(r, store, protection);
     });
+  }
+
+  private identityMismatch(
+    symbol: string,
+    state: BotState,
+    position: PositionInfo,
+    reason: string,
+  ): void {
+    const detail = {
+      symbol,
+      reason,
+      tradeId: state.lastTradeId,
+      side: state.lastSide,
+      stateQty: state.lastEntryQty,
+      stateEntryPrice: state.lastEntryPrice,
+      positionQty: position.qtyAbs,
+      positionEntryPrice: position.entryPrice,
+      positionSide: position.sideMode,
+    };
+    // Escalate once per trade/reason, then at most once a minute while it persists.
+    const key = `${state.lastTradeId}:${reason}`;
+    const now = Date.now();
+    const last = this.mismatchAlertedAt.get(key);
+    if (last !== undefined && now - last < 60_000) return;
+    this.mismatchAlertedAt.set(key, now);
+    this.deps.logger?.error('micro_close_identity_mismatch', detail);
+    this.deps.onIdentityMismatch?.(detail);
   }
 
   private track(id: string, work: () => Promise<boolean>): Promise<boolean> {

@@ -24,13 +24,26 @@ import type {
 import type { StateStore } from '../persistence/StateStore';
 import { RuntimeShutdownError } from '../runtime/RuntimeShutdown';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
+import { sameEntryPrice } from '../shared/entryPrice';
+
+/** A never-acknowledged stop is only retired once its last send attempt is this old. */
+export const STOP_ABSENCE_GRACE_MS = 10_000;
 
 interface StopRetirement {
   protocol: 'STOP_RETIREMENT_V1';
   targetOperationId: string;
   request: StopMutationRequest;
   orderId?: string;
-  status: 'CANCELED' | 'EXPIRED' | 'FILLED' | 'RETIRED_AFTER_CONFIRMED_FLAT';
+  /**
+   * ABSENT_NEVER_ACKNOWLEDGED: the send was refused (e.g. -2021) or never acknowledged,
+   * the exact lookups find no such stop, no BOT stop is listed and the side is flat.
+   */
+  status:
+    | 'CANCELED'
+    | 'EXPIRED'
+    | 'FILLED'
+    | 'RETIRED_AFTER_CONFIRMED_FLAT'
+    | 'ABSENT_NEVER_ACKNOWLEDGED';
   externalClose?: MicroHistoricalCloseProof;
   executedOrderId?: string;
   lastExitAt: number;
@@ -440,7 +453,7 @@ export class DurableStopCoordinator {
       !!position &&
       position.sideMode === 'BOTH' &&
       position.qtyAbs === coverage.quantity &&
-      position.entryPrice === coverage.entryPrice
+      sameEntryPrice(position.entryPrice, coverage.entryPrice)
     );
   }
 
@@ -576,7 +589,7 @@ export class DurableStopCoordinator {
       !position ||
       position.sideMode !== 'BOTH' ||
       position.qtyAbs !== state.lastEntryQty ||
-      position.entryPrice !== state.lastEntryPrice ||
+      !sameEntryPrice(position.entryPrice, state.lastEntryPrice) ||
       !Number.isFinite(target) ||
       !Number.isFinite(state.lastStopPrice) ||
       (side === 'LONG' ? target <= state.lastStopPrice! : target >= state.lastStopPrice!)
@@ -844,7 +857,7 @@ export class DurableStopCoordinator {
             !beforeSend ||
             beforeSend.sideMode !== request.positionSide ||
             beforeSend.qtyAbs !== request.positionQuantity ||
-            beforeSend.entryPrice !== request.entryPrice ||
+            !sameEntryPrice(beforeSend.entryPrice, request.entryPrice) ||
             !samePosition() ||
             this.closing
           )
@@ -895,7 +908,7 @@ export class DurableStopCoordinator {
           !position ||
           position.sideMode !== request.positionSide ||
           position.qtyAbs !== request.positionQuantity ||
-          position.entryPrice !== request.entryPrice ||
+          !sameEntryPrice(position.entryPrice, request.entryPrice) ||
           !samePosition()
         )
           return false;

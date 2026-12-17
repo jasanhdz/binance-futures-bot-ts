@@ -205,6 +205,7 @@ function isUnknownOrderError(error: unknown): boolean {
 }
 
 import { WebSocketManager } from '../market-data/WebSocketManager';
+import { sameEntryPrice } from '../shared/entryPrice';
 import type { ReconnectPolicy } from '../market-data/CombinedMarketDataHub';
 import type { RawWebSocket } from '../market-data/MarketDataHub';
 import type {
@@ -1936,7 +1937,7 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       if (
         Math.abs(Number(p.positionAmt)) !== expected.quantity ||
         (expected.side === 'LONG' ? Number(p.positionAmt) <= 0 : Number(p.positionAmt) >= 0) ||
-        Number(p.entryPrice) !== Number(order.avgPrice) ||
+        !sameEntryPrice(Number(p.entryPrice), Number(order.avgPrice)) ||
         !Number.isFinite(Number(p.leverage)) ||
         Number(p.leverage) <= 0 ||
         !Number.isSafeInteger(p.updateTime) ||

@@ -1,5 +1,6 @@
 import { isMicroBurstStrategy, isMicroBurstPolicy } from '../strategies/MicroBurstLegacy';
 import type { BotState } from '../shared/types';
+import { sameEntryPrice } from '../shared/entryPrice';
 import type { DurableEntryRequest, EntryOrderReceipt } from '../execution/DurableEntryCoordinator';
 import type { TradingExchangePort } from '../exchange/Exchange';
 import type { StateStore } from '../persistence/StateStore';
@@ -110,7 +111,7 @@ export class MicroEntryRecoveryService {
         !Number.isFinite(evidence.position.entryPrice) ||
         evidence.position.entryPrice <= 0 ||
         evidence.position.qtyAbs !== request.quantity ||
-        evidence.position.entryPrice !== receipt.avgPrice ||
+        !sameEntryPrice(evidence.position.entryPrice, receipt.avgPrice) ||
         evidence.position.leverage !== intent.leverage ||
         !['BOTH', intent.side].includes(evidence.position.sideMode)
       ) {

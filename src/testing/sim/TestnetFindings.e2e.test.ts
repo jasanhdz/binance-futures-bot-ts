@@ -58,4 +58,23 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(bot.exchange.position(SIM_SYMBOL)).not.toBeNull();
     expect(denials(bot)).toEqual([]);
   });
+  it('F7: stream/REST entry-price rounding does not stop the unprotected close', async () => {
+    const bot = await boot({ restEntryPriceRoundingDelta: 1e-9 });
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    // Closed at once, never left open without a stop.
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    expect(bot.logged('micro_burst_unprotected_position_closed')).toHaveLength(1);
+    expect(bot.logged('micro_close_identity_mismatch')).toHaveLength(0);
+  });
+  it('F7: stream/REST entry-price rounding does not block stop supervision or the policy exit', async () => {
+    const bot = await boot({ restEntryPriceRoundingDelta: 1e-9 });
+    expect(await settle(bot.open())).toBe(true);
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
+    await settle(bot.supervise());
+    expect(bot.state().microProtectionBlocked).not.toBe(true);
+    bot.exchange.setMarkPrice(SIM_SYMBOL, 101.6);
+    await settle(bot.supervise());
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+  });
 });
