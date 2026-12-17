@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Monitor del servidor
+
+- **Nuevo proceso `server-monitor`** (`src/ops/server-monitor/`, `npm run ops:server-monitor`,
+  `node dist/ops/server-monitor/main.js`), independiente del bot: vigila disco e inodos,
+  RAM y swap, carga por CPU, temperatura, procesos y tareas de pm2 (caídas, bucles de
+  reinicio, última ejecución fallida), los logs de backup/resumen semanal/monitor mensual,
+  updates de seguridad y reinicio pendiente, NTP, `GET /ready` del bot y el tamaño de los
+  backups. Avisa por el canal de **alertas** (una vez, recordatorio cada hora, "resuelto";
+  "servidor reiniciado" al cambiar el boot id) y manda un informe diario al de **reportes**.
+  Estado persistido en `~/.local/state/berzerker-monitor/state.json`. Config en
+  `config/server-monitor.yaml`; `--once` imprime una comprobación sin enviar nada. Ver
+  RUNBOOK, "Monitor del servidor".
+
 ## Unreleased — Telegram en dos canales (alertas y reportes)
 
 - **Dos bots:** `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` pasan a ser el canal de

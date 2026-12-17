@@ -424,8 +424,12 @@ describe('committed config files', () => {
 
   it('no committed config combines environment: mainnet with mode: live', () => {
     const dir = path.join(REPO_ROOT, 'config');
-    // Every YAML file, loaded with its extends chain merged (base, overlays, aliases).
-    const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+    // Every bot YAML file, loaded with its extends chain merged (base, overlays, aliases).
+    // server-monitor.yaml configures the separate host monitor (src/ops/server-monitor/).
+    const notBotConfigs = new Set(['server-monitor.yaml']);
+    const files = fs
+      .readdirSync(dir)
+      .filter((name) => /\.ya?ml$/.test(name) && !notBotConfigs.has(name));
     expect(files).toEqual(
       expect.arrayContaining(['base.yaml', 'testnet.yaml', 'mainnet.yaml', 'testnet-live.yaml']),
     );
