@@ -14,6 +14,18 @@ import {
   skewedLocalClock,
 } from '../exchange/TestnetFaultInjection';
 import { createWsWebSocket } from '../market-data/WsWebSocketFactory';
+import { createPublicOnlyExchange } from '../exchange/PublicOnlyExchange';
+import { credentialsFor, hasCredentials, type Secrets } from '../config/secrets';
+import type { BotEnvironment, BotMode } from '../config/schema';
+
+/** Shadow/off with no API credentials for the venue: never attempt signed endpoints. */
+export function accountReadsDisabled(
+  mode: BotMode,
+  secrets: Secrets,
+  environment: BotEnvironment,
+): boolean {
+  return mode !== 'live' && !hasCredentials(credentialsFor(secrets, environment));
+}
 
 /** Sends trade/position notifications to Telegram when `telegram.notifications.trades` is on. */
 class TelegramNotifier implements Notifier {
@@ -71,7 +83,7 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     positionLeverageFallback: config.protection.leverage,
     prewarm: config.bot.mode === 'live',
     userDataStream: {
-      enabled: config.user_data_stream.enabled,
+      enabled: config.bot.mode === 'live' && config.user_data_stream.enabled,
       keepaliveIntervalMs: config.user_data_stream.keepalive_interval_ms,
     },
     accountStateMaxAgeMs: config.execution.account_state_max_age_ms,
@@ -83,20 +95,33 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     },
     ...(faultsActive ? testnetFaultAdapterOptions(faults, logger) : {}),
   });
+  const exchange = faultsActive
+    ? createFaultInjectingExchange(
+        binance,
+        {
+          rejectNextStops: faults.reject_next_stops,
+          delayStopConfirmationMs: faults.delay_stop_confirmation_ms,
+        },
+        logger,
+      )
+    : binance;
+  // Shadow/off without API keys: public market data only, a local paper account for the rest.
+  const keyless = accountReadsDisabled(config.bot.mode, secrets, config.bot.environment);
+  if (keyless)
+    logger.info('account_reads_disabled_no_credentials', {
+      mode: config.bot.mode,
+      environment: config.bot.environment,
+      paperEquityUsdt: config.execution.shadow_paper_equity_usdt,
+    });
   return {
     ctx,
     logger,
     telegram,
-    exchange: faultsActive
-      ? createFaultInjectingExchange(
-          binance,
-          {
-            rejectNextStops: faults.reject_next_stops,
-            delayStopConfirmationMs: faults.delay_stop_confirmation_ms,
-          },
-          logger,
-        )
-      : binance,
+    exchange: keyless
+      ? createPublicOnlyExchange(exchange, {
+          paperEquityUsdt: config.execution.shadow_paper_equity_usdt,
+        })
+      : exchange,
     stateStore: new FsStateStore(STATE_FILE_NAME, undefined, ctx.paths.dataDir),
     notifier: new TelegramNotifier(config.telegram.notifications.trades ? telegram : null, logger),
     settings: new TradingSettings(config, {

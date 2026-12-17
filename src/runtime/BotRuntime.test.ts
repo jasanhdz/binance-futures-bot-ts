@@ -5,6 +5,7 @@ import { DurableEntryCoordinator } from '../execution/DurableEntryCoordinator';
 import { InMemoryExecutionJournal } from '../execution/ExecutionJournal';
 import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import { testLogger } from '../testing/runtimeFixtures';
+import { createPublicOnlyExchange } from '../exchange/PublicOnlyExchange';
 
 function coordinator(overrides: Record<string, unknown> = {}) {
   return {
@@ -79,6 +80,39 @@ function harness(overrides: Partial<Record<keyof BotRuntimeDeps, unknown>> = {})
 }
 
 describe('BotRuntime lifecycle', () => {
+  it('keyless shadow boots on the paper account without signed reads or warnings', async () => {
+    const signed = vi.fn().mockRejectedValue(new Error('You need to pass an API key and secret'));
+    const exchange = createPublicOnlyExchange(
+      {
+        startClock: vi.fn(async () => undefined),
+        getUSDTBalance: signed,
+        getUSDTAccountSnapshot: signed,
+        subscribeToCandles: vi.fn(),
+      },
+      { paperEquityUsdt: 750 },
+    );
+    const { runtime, deps } = harness({ exchange });
+    await runtime.start(false);
+    expect(signed).not.toHaveBeenCalled();
+    expect(deps.reportStartup).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletBalance: 750,
+        account: expect.objectContaining({ walletBalance: 750, equityTotal: 750 }),
+      }),
+    );
+    expect(deps.logger.warn).not.toHaveBeenCalled();
+    await runtime.stop();
+  });
+
+  it('starts and stops the retention sweep with the runtime', async () => {
+    const retention = { start: vi.fn(), stop: vi.fn(async () => undefined) };
+    const { runtime } = harness({ retention });
+    await runtime.start(false);
+    expect(retention.start).toHaveBeenCalledTimes(1);
+    await runtime.stop();
+    expect(retention.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves both coordinator close failures after draining state', async () => {
     const events: string[] = [];
     const entryError = new Error('entry close failed');

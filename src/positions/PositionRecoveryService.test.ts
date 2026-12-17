@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BotState } from '../shared/types';
 import type { StateStore } from '../persistence/StateStore';
 import { PositionRecoveryService } from './PositionRecoveryService';
+import { createPublicOnlyExchange } from '../exchange/PublicOnlyExchange';
 
 function store(initial: Partial<BotState> = {}): StateStore {
   let state = { mode: 'IDLE', ...initial } as BotState;
@@ -47,6 +48,19 @@ function basePorts(overrides: Record<string, unknown> = {}) {
 }
 
 describe('PositionRecoveryService', () => {
+  it('keyless shadow: startup ownership reads stay local and log no failures', async () => {
+    const signed = vi.fn().mockRejectedValue(new Error('You need to pass an API key and secret'));
+    const exchange = createPublicOnlyExchange(
+      { hasOpenPosition: signed, readActivePosition: signed },
+      { paperEquityUsdt: 1_000 },
+    );
+    const fixture = basePorts({ exchange, configSymbols: ['BTCUSDT', 'ETHUSDT'] });
+    await new PositionRecoveryService(fixture.ports).attachOpenExchangePositionsToSymbolState();
+    expect(signed).not.toHaveBeenCalled();
+    expect(fixture.ports.logger.error).not.toHaveBeenCalled();
+    expect(fixture.symbolState.get().mode).toBe('IDLE');
+  });
+
   it.each(['in-flight', 'ambiguous', 'accounting'])(
     'does not adopt or place manual brackets while %s evidence is pending',
     async (pending) => {
