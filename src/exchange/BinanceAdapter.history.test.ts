@@ -6,8 +6,8 @@ const mockClient = vi.hoisted(() => ({
   futuresFundingRate: vi.fn(),
 }));
 
-vi.mock('binance-api-node', () => ({
-  default: vi.fn(() => mockClient),
+vi.mock('./binance/UsdmClient', () => ({
+  createUsdmClient: vi.fn(() => mockClient),
 }));
 
 import { BinanceExchange } from './BinanceAdapter';
