@@ -256,7 +256,7 @@ export class CombinedMarketDataHub {
         if (!route!.intentionallyClosed) this.scheduleReconnect(route!);
       };
     } catch (error) {
-      this.logger.error('market_data_ws_connect_failed', { error: String(error) });
+      this.logger.warn('market_data_ws_connect_failed', { error: String(error) });
       route.socket = undefined;
       route.socketCreatedAtMs = undefined;
       route.openedAtMs = undefined;

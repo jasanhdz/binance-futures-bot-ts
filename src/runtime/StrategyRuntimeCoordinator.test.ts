@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { StrategyRouter } from '../strategies/StrategyRouter';
 import type { MicroBurstStrategyContext } from '../strategies/micro-burst/domain/MicroBurstStrategy';
 import type { MicroBurstRuntime } from '../strategies/micro-burst/application/MicroBurstRuntime';
@@ -24,6 +24,7 @@ interface RuntimeHarness {
   coordinator: StrategyRuntimeCoordinator;
   events: string[];
   factories: StrategyRuntimeCoordinatorFactories;
+  logger: { debug: Mock; info: Mock; warn: Mock; error: Mock };
   setNow(now: number): void;
 }
 
@@ -73,15 +74,11 @@ function runtimeHarness(
     createSharedMarketDataRuntime: vi.fn(() => sharedMarketData),
   };
 
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const coordinator = new StrategyRuntimeCoordinator(
     {
       exchange,
-      logger: {
-        debug: vi.fn(),
-        info: vi.fn(),
-        warn: vi.fn(),
-        error: vi.fn(),
-      },
+      logger,
       clock: { now: () => now },
       dataDir: join(root, 'data'),
       logsDir: join(root, 'logs'),
@@ -101,7 +98,7 @@ function runtimeHarness(
     factories,
   );
 
-  return { coordinator, events, factories, setNow: (value) => (now = value) };
+  return { coordinator, events, factories, logger, setNow: (value) => (now = value) };
 }
 
 describe('StrategyRuntimeCoordinator', () => {
@@ -628,7 +625,7 @@ describe('StrategyRuntimeCoordinator', () => {
   });
 
   it('keeps Micro Burst startup failures isolated from the bot startup', async () => {
-    const { coordinator } = runtimeHarness();
+    const { coordinator, logger } = runtimeHarness();
 
     await expect(
       coordinator.start({
@@ -650,6 +647,18 @@ describe('StrategyRuntimeCoordinator', () => {
       liveExecution: false,
       liveAuthority: false,
     });
+    // The startup failure is the error; the readiness consequence is telemetry.
+    expect(logger.error).toHaveBeenCalledWith('micro_burst_runtime_startup_failed', {
+      error: 'Error: invalid provenance',
+    });
+    expect(logger.error).not.toHaveBeenCalledWith(
+      'MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY',
+      expect.anything(),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY',
+      expect.objectContaining({ ready: false }),
+    );
   });
 
   it('keeps concrete runtime construction in the composition root only', () => {

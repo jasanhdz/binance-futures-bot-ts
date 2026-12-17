@@ -41,7 +41,7 @@ export class MicroBurstReferencePriceProvider {
         this.lastMarkPriceMs = this.clock.now();
       }
     } catch (err) {
-      this.deps.logger.error('MicroBurst reference price poll failed', {
+      this.deps.logger.warn('MicroBurst reference price poll failed', {
         symbol,
         error: String(err),
       });

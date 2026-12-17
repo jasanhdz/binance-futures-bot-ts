@@ -393,7 +393,7 @@ export class StrategyRuntimeCoordinator {
       if (readiness.ready) {
         this.deps.logger.info('MICRO_BURST_PROSPECTIVE_COHORT_READY', { ...readiness });
       } else {
-        this.deps.logger.error('MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY', { ...readiness });
+        this.deps.logger.info('MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY', { ...readiness });
       }
       this.deps.logger.info('micro_burst_runtime_integrated', {
         mode: config.mode,
@@ -429,7 +429,7 @@ export class StrategyRuntimeCoordinator {
             warnings: [],
             symbolBlockers: {},
           };
-      this.deps.logger.error('MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY', {
+      this.deps.logger.warn('MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY', {
         ...this.microBurstReadiness,
       });
     }

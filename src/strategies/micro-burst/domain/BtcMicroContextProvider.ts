@@ -157,7 +157,7 @@ export class BtcMicroContextProvider {
         this.lastAcceleration = returns.acceleration;
       }
     } catch (err) {
-      this.deps.logger.error('BtcMicroContextProvider poll failed', {
+      this.deps.logger.warn('BtcMicroContextProvider poll failed', {
         error: String(err),
       });
     } finally {

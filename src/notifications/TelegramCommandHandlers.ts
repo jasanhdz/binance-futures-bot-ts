@@ -529,7 +529,7 @@ export class TelegramCommandHandlers implements TelegramCommandHandlersPort {
       this.deps.logger?.warn('telegram_risk_reset', { actor, reason: reason.trim(), result });
       return `♻️ ${result}`;
     } catch (error) {
-      this.deps.logger?.error('telegram_risk_reset_failed', { actor, error: String(error) });
+      this.deps.logger?.warn('telegram_risk_reset_failed', { actor, error: String(error) });
       return `♻️ Reset falló: ${String(error)}`;
     }
   }

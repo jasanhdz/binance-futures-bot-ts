@@ -27,14 +27,17 @@ export async function cleanupFailedStartup(input: {
   commands?: { stop(): void } | null;
   service: { stop(): Promise<void> };
   diagnostics: { stop(): Promise<void> };
-  logger: { error(message: string, context?: unknown): void };
+  logger: {
+    warn(message: string, context?: unknown): void;
+    error(message: string, context?: unknown): void;
+  };
 }): Promise<void> {
   input.commands?.stop();
   await input.service.stop().catch((error) => {
     input.logger.error('startup_cleanup_failed', { error: String(error) });
   });
   await input.diagnostics.stop().catch((error) => {
-    input.logger.error('startup_diagnostics_cleanup_failed', { error: String(error) });
+    input.logger.warn('startup_diagnostics_cleanup_failed', { error: String(error) });
   });
 }
 
@@ -96,7 +99,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     void infrastructure.telegram
       .sendAlert(formatStartupBanner(banner))
       .catch((error) =>
-        infrastructure.logger.error('startup_banner_telegram_failed', { error: String(error) }),
+        infrastructure.logger.warn('startup_banner_telegram_failed', { error: String(error) }),
       );
 
   const runtime = composeStrategyRuntime(infrastructure);
@@ -116,7 +119,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     commands?.stop();
     const completed = await stopWithTimeout(runtime.runtime.stop(), infrastructure.logger, signal);
     await diagnostics.stop().catch((error) =>
-      infrastructure.logger.error('market_data_diagnostics_stop_failed', {
+      infrastructure.logger.warn('market_data_diagnostics_stop_failed', {
         error: String(error),
       }),
     );

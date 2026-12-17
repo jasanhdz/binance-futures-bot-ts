@@ -7,6 +7,19 @@
 - Override de `minimatch` (`^11.0.13`) para `nodemon`: corrige los avisos
   GHSA-g3hv-75wg-m249 y GHSA-c859-jr93-m5j4 (dependencia de desarrollo) sin bajar de versión
   `nodemon`.
+- **Niveles de log**: regla documentada en `CONTRIBUTING.md` (`error` = necesita atención
+  humana; es lo que llega a Telegram). Bajan de `error` a `warn`/`info` 16 llamadas que no lo
+  eran: `MICRO_BURST_PROSPECTIVE_COHORT_NOT_READY` (`info` en arranque normal, `warn` tras
+  un fallo de arranque, que ya se registra como `error`), reconexiones de WebSocket
+  (`market_data_ws_connect_failed`, `user_data_ws_connect_failed`), snapshot de order book
+  fallido (se resincroniza), polls de precio de referencia y contexto BTC, fallos de envío a
+  Telegram (`startup_banner_telegram_failed`, `startup_telegram_notification_failed`,
+  `telegram_notification_failed`, `Failed to notify error`), `telegram_risk_reset_failed`
+  (el operador ya recibe la respuesta) y limpiezas del servidor de diagnóstico al apagar.
+- `FsStateStore`, `TelegramService` y `StrategyHistoryLogger` ya no usan `console.*`: reciben
+  el `Logger` inyectado (`state_save_failed` es `error`; los fallos de Telegram,
+  `telegram_send_failed`/`telegram_api_error`, son `warn`). Se eliminan sus excepciones de
+  `no-console` en ESLint.
 
 ## Unreleased — observabilidad de shadow
 

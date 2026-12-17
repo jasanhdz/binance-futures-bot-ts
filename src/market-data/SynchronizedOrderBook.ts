@@ -358,7 +358,7 @@ export class SynchronizedOrderBook implements OrderBookPort {
     } catch (error) {
       if (generation !== this.lifecycleGeneration || !this.diffUnsubscribe) return;
       this.invalidate('UNAVAILABLE', 'snapshot request failed');
-      this.deps.logger.error('market_data_order_book_snapshot_failed', {
+      this.deps.logger.warn('market_data_order_book_snapshot_failed', {
         symbol: this.symbol,
         error: String(error),
       });

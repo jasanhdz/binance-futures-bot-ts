@@ -111,7 +111,7 @@ export class UserDataStream {
     try {
       socket = this.deps.webSocketFactory(`${this.deps.wsBaseUrl.replace(/\/$/, '')}/${key}`);
     } catch (error) {
-      this.deps.logger.error('user_data_ws_connect_failed', { error: String(error) });
+      this.deps.logger.warn('user_data_ws_connect_failed', { error: String(error) });
       this.scheduleReconnect();
       return;
     }

@@ -161,6 +161,6 @@ export async function reportStartup(
     .then(() => deps.notifier.sendMessage(message))
     .catch((error) => {
       // Telegram is operational telemetry, not a prerequisite for trading.
-      logger.error('startup_telegram_notification_failed', { error: String(error) });
+      logger.warn('startup_telegram_notification_failed', { error: String(error) });
     });
 }
