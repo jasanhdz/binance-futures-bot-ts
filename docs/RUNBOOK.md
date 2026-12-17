@@ -45,7 +45,7 @@ Para usar otro YAML, edita `args` en `ecosystem.config.js` o crea un
 
 ## Alternativa: Docker
 
-El `Dockerfile` (multi-stage, `node:22-slim`) ejecuta `dist/main.js` como usuario
+El `Dockerfile` (multi-stage, `node:24-slim`) ejecuta `dist/main.js` como usuario
 `node`, con `data/` y `logs/` como volúmenes y `config/bot.mainnet.yaml` por defecto.
 
 ```bash

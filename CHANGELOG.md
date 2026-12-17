@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — salud, alertas y logging
+
+- **Node 24 LTS**: `.nvmrc`, `engines` (`>=24`), imágenes del `Dockerfile` (`node:24-slim`)
+  y CI (lee `.nvmrc`). `@types/node` ya era 24.
+- Override de `minimatch` (`^11.0.13`) para `nodemon`: corrige los avisos
+  GHSA-g3hv-75wg-m249 y GHSA-c859-jr93-m5j4 (dependencia de desarrollo) sin bajar de versión
+  `nodemon`.
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`

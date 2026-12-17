@@ -3,7 +3,7 @@
 ## Preparar el entorno
 
 ```bash
-nvm use                 # Node 22 (.nvmrc)
+nvm use                 # Node 24 LTS (.nvmrc)
 npm ci
 cp .env.example .env    # opcional: solo para probar contra testnet
 npm run check           # typecheck + lint + formato + tests; debe quedar en verde

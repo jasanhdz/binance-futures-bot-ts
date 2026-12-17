@@ -5,7 +5,7 @@ Spanish: start at [README.md](README.md) and [docs/README.md](docs/README.md).
 
 ## What this is
 
-A TypeScript/Node.js 22 bot for Binance USDT-M futures that runs a single strategy,
+A TypeScript/Node.js 24 bot for Binance USDT-M futures that runs a single strategy,
 **micro-burst** (short-horizon reactions at support/resistance confirmed by momentum,
 taker flow and the order book). **Profitability has not been demonstrated** — the
 evidence is negative after fees (see `docs/strategies/micro-burst.md`, "Evidencia y

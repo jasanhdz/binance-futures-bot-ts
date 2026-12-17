@@ -20,7 +20,7 @@ soportes y resistencias con confirmación de momentum, flujo de agresores y libr
 
 ## Requisitos
 
-- Node.js **22** (versión en [.nvmrc](.nvmrc); `package.json` exige `>=22`). Con nvm:
+- Node.js **24** LTS (versión en [.nvmrc](.nvmrc); `package.json` exige `>=24`). Con nvm:
   `nvm use`.
 - Toolchain de compilación (python3, make, g++) solo si `better-sqlite3` no encuentra
   binario precompilado para tu plataforma.
@@ -30,7 +30,7 @@ soportes y resistencias con confirmación de momentum, flujo de agresores y libr
 ## Inicio rápido
 
 ```bash
-nvm use                      # Node 22
+nvm use                      # Node 24
 npm ci
 cp .env.example .env         # rellena solo los secretos que necesites
 npm run config:check         # valida config/bot.yaml e imprime la config efectiva
