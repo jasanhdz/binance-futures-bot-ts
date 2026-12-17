@@ -85,7 +85,9 @@ export class MicroBurstProspectiveExitRuntime {
       }),
       this.source.onObservation((entryId, observation) => {
         void this.capture.onObservation(entryId, observation).then(() => {
-          if (this.capture.getEntry(entryId)?.completed) this.source.removeEntry?.(entryId);
+          // Completed (or already evicted from the bounded observer): stop publishing it.
+          const entry = this.capture.getEntry(entryId);
+          if (!entry || entry.completed) this.source.removeEntry?.(entryId);
         });
       }),
     );

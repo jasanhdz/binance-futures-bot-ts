@@ -362,4 +362,25 @@ describe('MicroBurst prospective dual exit observer', () => {
     expect(observer.observe('one', observation(2_000, 'LONG', 100.1))).toBe(false);
     expect(observer.getMetrics()).toMatchObject({ capacityDrops: 2, queueDepth: 0, ioErrors: 0 });
   });
+
+  it('evicts the oldest completed entry instead of refusing new entries forever', () => {
+    const observer = new MicroBurstProspectiveExitObserver({ config, maxEntries: 2 });
+    for (let index = 0; index < 50; index++) {
+      const entryId = `episode-${index}`;
+      expect(observer.registerEntry(identity(entryId, 'LONG'))).toBe(true);
+      const horizonAtMs = observer.getEntry(entryId)!.horizonAtMs;
+      expect(observer.finalizeAtHorizon(entryId, horizonAtMs, 'TEST_HORIZON')).toBe(true);
+    }
+    expect(observer.entriesSnapshot()).toHaveLength(2);
+    expect(observer.getEntry('episode-49')?.completed).toBe(true);
+    expect(observer.getEntry('episode-0')).toBeNull();
+    expect(observer.getMetrics().capacityDrops).toBe(0);
+
+    // Active entries are never evicted: with both slots live, a third entry is refused.
+    const live = new MicroBurstProspectiveExitObserver({ config, maxEntries: 2 });
+    expect(live.registerEntry(identity('a', 'LONG'))).toBe(true);
+    expect(live.registerEntry(identity('b', 'LONG'))).toBe(true);
+    expect(live.registerEntry(identity('c', 'LONG'))).toBe(false);
+    expect(live.getEntry('a')).not.toBeNull();
+  });
 });

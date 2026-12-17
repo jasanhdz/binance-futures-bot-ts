@@ -259,7 +259,7 @@ export class MicroBurstProspectiveExitObserver {
       };
       return false;
     }
-    if (this.entries.size >= this.maxEntries) {
+    if (!this.reserveCapacity()) {
       this.metrics = {
         ...this.metrics,
         observationsDiscarded: this.metrics.observationsDiscarded + 1,
@@ -400,8 +400,7 @@ export class MicroBurstProspectiveExitObserver {
       this.metrics = { ...this.metrics, schemaFailures: this.metrics.schemaFailures + 1 };
       return false;
     }
-    if (this.entries.has(snapshot.identity.entryId) || this.entries.size >= this.maxEntries)
-      return false;
+    if (this.entries.has(snapshot.identity.entryId) || !this.reserveCapacity()) return false;
     if (
       snapshot.simulations.CURRENT.decisions.length > this.maxObservationsPerEntry ||
       snapshot.simulations.CANDIDATE.decisions.length > this.maxObservationsPerEntry
@@ -545,6 +544,22 @@ export class MicroBurstProspectiveExitObserver {
     this.metrics = { ...this.metrics, observationsAccepted: this.metrics.observationsAccepted + 1 };
     if (observation.evaluatedAtMs >= entry.horizonAtMs) this.completeEntry(entry);
     return true;
+  }
+
+  /**
+   * Make room for one entry. Completed entries are already persisted and no longer observed,
+   * so the oldest completed one is evicted first; only live (active) entries count against
+   * `maxEntries` for good. Without this, the first `maxEntries` episodes filled the observer
+   * forever and every later entry was a capacity drop.
+   */
+  private reserveCapacity(): boolean {
+    if (this.entries.size < this.maxEntries) return true;
+    for (const [entryId, entry] of this.entries) {
+      if (!entry.completed) continue;
+      this.entries.delete(entryId);
+      return true;
+    }
+    return false;
   }
 
   public getEntry(entryId: string): ProspectiveExitEntrySnapshot | null {
