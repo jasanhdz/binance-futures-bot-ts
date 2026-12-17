@@ -18,6 +18,7 @@ import {
   FORCE_ENTRY_HELP,
   assertForceEntryAllowed,
   parseForceEntryArgs,
+  startRuntimeWithLoop,
 } from './TestnetForceEntryCli';
 
 const config = defaultMicroBurstConfig();
@@ -101,18 +102,54 @@ function harness(
   return { runtime, clock, store, requests, release, logger, advance: (ms: number) => (now += ms) };
 }
 
+describe('forced entry CLI runtime start (testnet 2026-12, F1)', () => {
+  it('returns after initialization while the supervision loop keeps running', async () => {
+    let stopLoop!: () => void;
+    const calls: boolean[] = [];
+    const runtime = {
+      start: vi.fn(async (startLoop = true) => {
+        calls.push(startLoop);
+        // BotRuntime.start(true) only resolves when the loop stops.
+        if (startLoop) await new Promise<void>((resolve) => (stopLoop = resolve));
+      }),
+    };
+    const { loop } = await startRuntimeWithLoop(runtime, vi.fn());
+    expect(calls).toEqual([false, true]);
+    let ended = false;
+    void loop.then(() => (ended = true));
+    await Promise.resolve();
+    expect(ended).toBe(false);
+    stopLoop();
+    await loop;
+    expect(ended).toBe(true);
+  });
+
+  it('reports a loop failure instead of rejecting the forced entry', async () => {
+    const onError = vi.fn();
+    const runtime = {
+      start: vi.fn(async (startLoop = true) => {
+        if (startLoop) throw new Error('loop crashed');
+      }),
+    };
+    const { loop } = await startRuntimeWithLoop(runtime, onError);
+    await loop;
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'loop crashed' }));
+  });
+});
+
 describe('forced entry geometry', () => {
   it('derives the accepted stop range and minimum target from the entry guard config', () => {
     expect(forcedStopBounds(config)).toEqual({ min: 25, max: 65 });
-    // stop 30 bps + 14 bps round-trip cost needs 1.5 * 44 + 14 = 80 bps, plus 5 bps slack.
-    expect(forcedMinTargetBps(30, config)).toBe(85);
+    // stop 30 bps + 5 bps adverse drift + 14 bps round-trip cost needs
+    // 1.5 * (35 + 14) + 14 = 87.5 bps net, plus the 5 bps the drift takes from the room.
+    expect(forcedMinTargetBps(30, config)).toBe(93);
   });
 
   it('places stop/target around the top of book and raises a too-small target', () => {
     const long = forcedEntryGeometry('LONG', book(), 30, 45, config);
-    expect(long).toMatchObject({ entryPrice: 100, targetBps: 85, targetRaised: true });
+    expect(long).toMatchObject({ entryPrice: 100, targetBps: 93, targetRaised: true });
     expect(long.stopPrice).toBeCloseTo(99.7, 10);
-    expect(long.targetPrice).toBeCloseTo(100.85, 10);
+    expect(long.targetPrice).toBeCloseTo(100.93, 10);
     const short = forcedEntryGeometry('SHORT', book(), 40, 200, config);
     expect(short).toMatchObject({ entryPrice: 99.99, targetBps: 200, targetRaised: false });
     expect(short.stopPrice).toBeGreaterThan(99.99);
@@ -160,6 +197,15 @@ describe('forced entry geometry', () => {
     expect(
       validateMicroBurstEntryMarket(intent, 0.5, book(), request.requestedAt + 50, config, true),
     ).toBeUndefined();
+    // The price moved 5 bps against the entry before the guard ran: still accepted (F10).
+    const moved = {
+      ...book(),
+      bidDepth: [{ price: 100.04, qty: 1_000 }],
+      askDepth: [{ price: 100.05, qty: 1_000 }],
+    };
+    expect(
+      validateMicroBurstEntryMarket(intent, 0.5, moved, request.requestedAt + 50, config, true),
+    ).toBeUndefined();
   });
 });
 
@@ -168,7 +214,7 @@ describe('runForcedEntry', () => {
     const h = harness();
     const outcome = await runForcedEntry(
       h.runtime,
-      { symbol: 'BTCUSDT', side: 'LONG', stopBps: 30, targetBps: 90, holdMs: 60_000 },
+      { symbol: 'BTCUSDT', side: 'LONG', stopBps: 30, targetBps: 100, holdMs: 60_000 },
       config,
       h.clock,
     );
@@ -178,7 +224,11 @@ describe('runForcedEntry', () => {
       symbol: 'BTCUSDT',
       side: 'LONG',
       strategyVersion: 'MICRO',
-      diagnostics: { testnetForcedEntry: true, episodeId: expect.stringMatching(/^testnet-/) },
+      // Canonical episode id: the durable entry journal rejects anything else (F2).
+      diagnostics: {
+        testnetForcedEntry: true,
+        episodeId: expect.stringMatching(/^MB-EP-[a-f0-9]{24}$/),
+      },
     });
     expect(h.runtime.closeCoordinator.closeManaged).toHaveBeenCalledTimes(1);
     expect(h.release).toHaveBeenCalledTimes(1);
@@ -186,7 +236,7 @@ describe('runForcedEntry', () => {
     expect(h.clock.now() - NOW).toBeGreaterThanOrEqual(60_000);
     expect(h.logger.warn).toHaveBeenCalledWith(
       'testnet_force_entry_submitted',
-      expect.objectContaining({ stopBps: 30, targetBps: 90, holdMs: 60_000 }),
+      expect.objectContaining({ stopBps: 30, targetBps: 100, holdMs: 60_000 }),
     );
   });
 

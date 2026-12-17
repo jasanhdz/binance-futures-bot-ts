@@ -126,8 +126,11 @@ async function main(argv: readonly string[]): Promise<number> {
   process.on('SIGINT', abort);
   process.on('SIGTERM', abort);
   let code = 1;
+  let loop: Promise<void> | undefined;
   try {
-    await composed.runtime.start();
+    ({ loop } = await startRuntimeWithLoop(composed.runtime, (error) =>
+      infrastructure.logger.error('testnet_force_entry_loop_failed', { error: String(error) }),
+    ));
     const settings = infrastructure.settings;
     const outcome = await runForcedEntry(
       {
@@ -171,6 +174,7 @@ async function main(argv: readonly string[]): Promise<number> {
       console.error('Runtime stop failed:', error);
       code = 1;
     });
+    await loop;
   }
   return code;
 }
@@ -183,3 +187,17 @@ if (require.main === module)
       process.exit(1);
     },
   );
+
+/**
+ * Initializes the runtime (startup reconciliation, producers) and starts the
+ * supervision loop in the background. `runtime.start()` with the loop only returns when
+ * the loop stops, so awaiting it never reached the forced entry (testnet 2026-12, F1).
+ * Resolves once initialization is done; `loop` settles when the supervision loop ends.
+ */
+export async function startRuntimeWithLoop(
+  runtime: { start(startLoop?: boolean): Promise<void> },
+  onLoopError: (error: unknown) => void,
+): Promise<{ loop: Promise<void> }> {
+  await runtime.start(false);
+  return { loop: runtime.start(true).catch(onLoopError) };
+}

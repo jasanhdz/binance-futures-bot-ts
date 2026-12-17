@@ -25,6 +25,7 @@ import type {
 } from '../strategies/micro-burst/domain/MicroBurstTypes';
 import type { MicroBurstInputFreshness } from '../strategies/micro-burst/domain/MicroBurstInputFreshness';
 import { MICRO_RISK_SIZED_POSITION_FRACTION } from '../strategies/micro-burst/domain/MicroBurstContextualRiskPolicy';
+import { createMicroBurstEpisodeId } from '../strategies/micro-burst/domain/MicroBurstIdentity';
 
 /** Slack kept from each guard bound so a few bps of price drift before the send do not flip it. */
 export const FORCED_ENTRY_SAFETY_BPS = 5;
@@ -74,16 +75,25 @@ export function forcedStopBounds(config: GuardConfig): { min: number; max: numbe
   };
 }
 
-/** Smallest target distance with enough gross and net room for `stopBps` (plus slack). */
+/**
+ * Smallest target distance with enough gross and net room (after the estimated
+ * round-trip costs) for `stopBps`, robust to `FORCED_ENTRY_SAFETY_BPS` of adverse price
+ * move between the geometry and the guard: such a move shortens the room AND lengthens
+ * the risk, so the net reward/risk condition needs `(1 + minRewardRisk) × slack`, not
+ * just `slack` (testnet 2026-12, F10: 85 bps for a 30 bps stop gave
+ * MICRO_EXECUTABLE_NET_ROOM_LOST).
+ */
 export function forcedMinTargetBps(stopBps: number, config: GuardConfig): number {
   const cost = config.exitEstimatedRoundTripCostBps;
+  const slack = FORCED_ENTRY_SAFETY_BPS;
+  const risk = stopBps + slack;
   return Math.ceil(
     Math.max(
       config.minRoomBps,
-      config.minRewardRisk * stopBps,
+      config.minRewardRisk * risk,
       config.minRoomBps + cost,
-      config.minRewardRisk * (stopBps + cost) + cost,
-    ) + FORCED_ENTRY_SAFETY_BPS,
+      config.minRewardRisk * (risk + cost) + cost,
+    ) + slack,
   );
 }
 
@@ -288,7 +298,8 @@ export async function runForcedEntry(
     destinationPrice: geometry.targetPrice,
     diagnostics: {
       decisionId: signalId,
-      episodeId: `testnet-forced-${requestedAt}`,
+      // The durable entry journal only accepts canonical micro episode ids (F2).
+      episodeId: createMicroBurstEpisodeId(symbol, options.side, requestedAt, 'TESTNET_FORCED'),
       signalSnapshotAtMs: inputs.freshness.signalAsOfMs,
       inputFreshness: inputs.freshness,
       testnetForcedEntry: true,
