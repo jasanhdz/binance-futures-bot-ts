@@ -12,9 +12,9 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | ID | Hipótesis | Estado | Informe |
 |----|-----------|--------|---------|
 | H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
-| H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `EN CURSO` | trend-following v1 (pendiente) |
-| H2 | Momentum entre activos (cross-sectional) | `PENDIENTE` | — |
-| H3 | Carry de funding | `PENDIENTE` | — |
+| H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `NO PASA ETAPA 4` (candidata congelada para v2) | [trend-following v1](reports/2026-12-trend-following-v1.md) |
+| H2 | Momentum entre activos (cross-sectional) | `EN CURSO` | — |
+| H3 | Carry de funding | `EN CURSO` (variante A, direccional) | — |
 | H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `PENDIENTE` | — |
 | H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
 
@@ -31,7 +31,10 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
   superan el movimiento típico. Cualquier idea de alta frecuencia tiene que demostrar
   primero una ventaja bruta muy superior a los costes.
 
-### H1 — Tendencia por activo (`EN CURSO`)
+### H1 — Tendencia por activo (`NO PASA ETAPA 4`, candidata congelada para v2)
+
+- **Resultado v1:** la celda principal (`ens-1d-LS`, promedio de 6 reglas diarias, comprado y vendido) ganó +75,5% fuera de muestra (2024-01 a 2026-11), con Sharpe neto 0,97 [−0,21; 2,16], drawdown máximo de 23,9% y costes del 19,6% de la ganancia bruta. Supera al 99,5% de los controles al azar y es positiva en los 7 años y con solo BTC+ETH. **Pero el intervalo de confianza de la rentabilidad incluye 0**, así que no cumple el criterio C1 pre-registrado. Las variantes de 4h pierden por costes.
+- **Decisión:** no se implementa todavía. `ens-1d-LS` queda **congelada sin reajustes** y se vuelve a evaluar cada mes con datos nuevos (estudio v2). Con ~3 años fuera de muestra, la potencia estadística es baja: haría falta un Sharpe de ~1,2 o más para excluir el 0.
 
 - **Lógica económica:** los participantes reaccionan tarde a la información y los
   movimientos se retroalimentan (coberturas, liquidaciones, flujos de entrada). Está
