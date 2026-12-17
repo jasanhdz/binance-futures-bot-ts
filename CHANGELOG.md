@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased — ejecución real de trend-ensemble (solo testnet)
+
+- **Modo `live` de trend-ensemble, solo en testnet.** `strategies.trend_ensemble.mode: live`
+  envía órdenes reales del libro de la candidata congelada para un capital asignado
+  explícito (`live_capital_usdt`). El esquema lo **rechaza en mainnet** ("requires owner
+  decision after shadow; see docs/research/PROTOCOL.md stage 7"); la vista de config, la
+  composición y el ejecutor repiten la comprobación. Mainnet sigue en `shadow`. Diseño en
+  [ADR 0008](docs/decisions/0008-trend-live-execution.md) y
+  [trend-ensemble.md](docs/strategies/trend-ensemble.md#ejecución-real-modo-live-solo-testnet).
+- **Ejecución:** planificador puro (banda congelada, filtros del exchange, reduce-only,
+  giros como cierre + apertura, troceo), journal de órdenes con ids deterministas escrito
+  antes de enviar y reconciliación por `clientOrderId` (sin dobles envíos tras un crash),
+  pasadas para fills parciales, ISOLATED 2× por símbolo, stops de emergencia reduce-only a
+  4 volatilidades diarias, seguimiento `trend_ensemble_live_tracking` frente a la cartera
+  de papel, que sigue corriendo.
+- **Riesgo de cartera** (`risk.portfolio.max_drawdown_pct` 25 %, `daily_loss_stop_pct`
+  5 %): kill switch que aplana y para hasta `npm run risk:reset -- --trend`, sin aumentos
+  tras la pérdida diaria, margen disponible, distancia a liquidación. Ver
+  [RISK_POLICY.md](docs/RISK_POLICY.md#riesgo-de-cartera-trend-ensemble-live).
+- **Config:** claves nuevas en `strategies.trend_ensemble` (`live_capital_usdt`,
+  `order_type`, `limit_ioc_max_bps`, `max_order_notional_usdt`, `slice_interval_ms`,
+  `leverage`, `max_symbol_weight`, `emergency_stop_vol_multiple`,
+  `min_liquidation_distance_pct`, `max_rebalance_passes`, `unknown_order_grace_ms`,
+  `monitor_interval_ms`, y solo-testnet `test_rebalance_every_ms`,
+  `test_flip_targets_every_cycle`) y `risk.portfolio`. Overlay nuevo
+  `config/testnet-trend-live.yaml`; `config/testnet-live.yaml` gana un ejemplo comentado
+  (sigue en `off`). Los símbolos del libro live no pueden estar en `universe.symbols`.
+- **Estado nuevo** en `<data_dir>/trend-ensemble/live/` (`state.json`, `orders.jsonl`,
+  `tracking.jsonl`, `halt.json`). Nada cambia en mainnet ni en el estado del shadow.
+- **Puerto nuevo** `PortfolioTradingPort` (adaptador Binance + simulador) y sesiones T1–T7
+  en [TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md#sesiones-trend-ensemble-live).
+
 ## Unreleased — nombres persistidos neutros (layout v2) con migración automática
 
 - **Layout v2:** estado en `data/state/global.json` y `data/state/symbols/<SYMBOL>.json`

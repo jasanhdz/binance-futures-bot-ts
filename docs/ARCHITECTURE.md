@@ -447,8 +447,9 @@ telemetría y trend-ensemble ya tenían nombres neutros y no cambian.
 Micro-burst propone operaciones sueltas con stop; una **estrategia de cartera**
 (`src/strategies/PortfolioStrategy.ts`) decide **pesos objetivo por símbolo** (nocional /
 equity, con signo) una vez por barra, a partir de las barras cerradas de todo su universo.
-Hoy hay una, `TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`), y solo en
-shadow: el ejecutor es una cartera de papel.
+Hoy hay una, `TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`). En shadow el
+ejecutor es una cartera de papel; en `live` (solo testnet, ver abajo) un ejecutor de
+órdenes reales sigue a esa cartera.
 
 ```mermaid
 flowchart LR
@@ -491,9 +492,50 @@ Si el estado guardado no cuadra con la config (otra equity inicial u otros símb
 estrategia se desactiva (`trend_ensemble_disabled`) sin afectar a micro-burst.
 
 **Ciclo de vida.** `TrendEnsembleComposition.ts` la crea si su modo efectivo (techo
-`bot.mode`) es `shadow`; `BotRuntime` la arranca al final del arranque y la para antes que
-micro-burst (la parada cancela una descarga en curso). Su estado aparece en
+`bot.mode`) es `shadow` o `live`; `BotRuntime` la arranca al final del arranque y la para
+antes que micro-burst (la parada cancela una descarga en curso). Su estado aparece en
 `getRuntimeSnapshot().portfolioStrategies` y en el diagnóstico HTTP.
+
+### Ejecución real (`live`, solo testnet)
+
+```mermaid
+flowchart LR
+  SCHED[DailyPortfolioScheduler] --> SHADOW[TrendEnsembleShadow<br/>cartera de papel]
+  SHADOW --> DAYS[(days.jsonl)]
+  SCHED --> LIVE[TrendLiveExecutor]
+  DAYS -->|últimos pesos| LIVE
+  LIVE --> PLAN[TrendRebalancePlanner<br/>dominio puro]
+  LIVE --> RISK[TrendPortfolioRisk<br/>kill switch, pérdida diaria, margen]
+  LIVE --> J[(live/orders.jsonl<br/>INTENT antes de enviar)]
+  LIVE --> PORT[PortfolioTradingPort<br/>BinanceAdapter]
+  MON[monitor cada monitor_interval_ms] --> LIVE
+```
+
+Con `strategies.trend_ensemble.mode: live` (el esquema solo lo acepta con
+`bot.environment: testnet`; la vista de config, la composición y el constructor del
+ejecutor lo vuelven a comprobar), el mismo trabajo diario llama, tras la cartera de papel,
+a `TrendLiveExecutor.runCycle()`:
+
+1. **Reconciliar** cada orden del journal sin resultado (consulta exacta por
+   `clientOrderId`); si alguna sigue ambigua, el ciclo devuelve `NOT_READY` y el
+   programador reintenta en 5 min sin enviar nada.
+2. **Ciclo** = día de decisión de los últimos pesos de papel (o un bucket de
+   `test_rebalance_every_ms` en testnet). Ya ejecutado → `UP_TO_DATE`. Días perdidos: solo
+   el último.
+3. **Cuenta** (REST fresca, modo one-way obligatorio), ISOLATED + 2× una vez por símbolo,
+   equity del libro = capital asignado + variación de la equity de la cuenta, kill switch y
+   pérdida diaria.
+4. **Plan → envío → relectura**, hasta `max_rebalance_passes`: reducciones antes que
+   aperturas, trozos con pausa, comprobación de margen; cada orden se escribe (fsync) en el
+   journal antes de salir. -2019 corta las aperturas del ciclo; 429/418 o un envío ambiguo
+   interrumpen el ciclo sin marcarlo.
+5. **Stops de emergencia** (nuevo antes de cancelar el viejo), distancia a liquidación,
+   registro de seguimiento y ciclo marcado como ejecutado (`COMPLETE` o `INCOMPLETE`).
+
+Entre ciclos, un temporizador llama a `monitor()`: kill switch, pérdida diaria, stops
+disparados o que faltan, distancia a liquidación y, si el libro está parado con posiciones,
+termina de aplanarlo. Los símbolos del libro live no pueden estar en `universe.symbols`
+(el runtime de posiciones de micro-burst los adoptaría). Decisiones: [ADR 0008](decisions/0008-trend-live-execution.md).
 
 ## Black box de decisiones
 

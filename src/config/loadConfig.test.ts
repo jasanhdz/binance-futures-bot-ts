@@ -100,6 +100,7 @@ describe('bot config schema', () => {
     'config/testnet.yaml',
     'config/mainnet.yaml',
     'config/testnet-live.yaml',
+    'config/testnet-trend-live.yaml',
     'config/bot.yaml',
     'config/bot.mainnet.yaml',
     'config/bot.testnet-live.yaml',
@@ -401,7 +402,12 @@ describe('committed config files', () => {
   );
 
   it('every committed overlay extends base.yaml and stays small', () => {
-    for (const name of ['testnet.yaml', 'mainnet.yaml', 'testnet-live.yaml']) {
+    for (const name of [
+      'testnet.yaml',
+      'mainnet.yaml',
+      'testnet-live.yaml',
+      'testnet-trend-live.yaml',
+    ]) {
       const loaded = loadConfig({
         path: path.join(REPO_ROOT, 'config', name),
         secrets: testSecrets(),
@@ -430,6 +436,10 @@ describe('committed config files', () => {
       expect(
         config.bot.environment === 'mainnet' && config.bot.mode === 'live',
         `${name} must not be mainnet + live`,
+      ).toBe(false);
+      expect(
+        config.bot.environment === 'mainnet' && config.strategies.trend_ensemble.mode === 'live',
+        `${name} must not run trend live on mainnet`,
       ).toBe(false);
       if (config.bot.environment === 'mainnet')
         expect(Object.values(config.testnet_faults).every((value) => value === 0)).toBe(true);
@@ -569,15 +579,106 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
         'DOTUSDT',
         'TRXUSDT',
       ],
+      live_capital_usdt: 1_000,
+      order_type: 'market',
+      limit_ioc_max_bps: 10,
+      max_order_notional_usdt: 5_000,
+      slice_interval_ms: 2_000,
+      leverage: 2,
+      max_symbol_weight: 1,
+      emergency_stop_vol_multiple: 4,
+      min_liquidation_distance_pct: 0.2,
+      max_rebalance_passes: 3,
+      unknown_order_grace_ms: 60_000,
+      monitor_interval_ms: 300_000,
+      test_rebalance_every_ms: 0,
+      test_flip_targets_every_cycle: false,
     });
+    expect(config.risk.portfolio).toEqual({ max_drawdown_pct: 0.25, daily_loss_stop_pct: 0.05 });
     expect(config.strategies.micro_burst.mode).toBeUndefined();
   });
 
-  it('rejects mode: live (not supported yet)', () => {
+  it('rejects mode: live on mainnet with the owner-decision message', () => {
     const found = problems(() =>
-      parseBotConfig({ ...base, strategies: { trend_ensemble: { mode: 'live' } } }),
+      parseBotConfig({
+        universe: { symbols: ['SUIUSDT'] },
+        bot: { environment: 'mainnet', mode: 'live' },
+        strategies: { trend_ensemble: { mode: 'live' } },
+      }),
     );
-    expect(found.join('\n')).toMatch(/live is not supported yet/);
+    expect(found.join('\n')).toMatch(
+      /requires owner decision after shadow; see docs\/research\/PROTOCOL\.md stage 7/,
+    );
+    // Even under a shadow ceiling the key itself is refused on mainnet.
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['SUIUSDT'] },
+          bot: { environment: 'mainnet', mode: 'shadow' },
+          strategies: { trend_ensemble: { mode: 'live' } },
+        }),
+      ).join('\n'),
+    ).toMatch(/requires owner decision/);
+  });
+
+  it('accepts mode: live on testnet, effective only under bot.mode live', () => {
+    const live = parseBotConfig({
+      universe: { symbols: ['SUIUSDT'] },
+      bot: { environment: 'testnet', mode: 'live' },
+      strategies: { trend_ensemble: { mode: 'live', live_capital_usdt: 500 } },
+    });
+    expect(trendEnsembleSettings(live)).toMatchObject({
+      mode: 'live',
+      environment: 'testnet',
+      live: { capitalUsdt: 500, leverage: 2, maxDrawdownPct: 0.25 },
+    });
+    const capped = parseBotConfig({
+      universe: { symbols: ['SUIUSDT'] },
+      bot: { environment: 'testnet', mode: 'shadow' },
+      strategies: { trend_ensemble: { mode: 'live' } },
+    });
+    expect(trendEnsembleSettings(capped).mode).toBe('shadow');
+  });
+
+  it('keeps live trend symbols out of the supervised universe', () => {
+    expect(
+      problems(() =>
+        parseBotConfig({
+          universe: { symbols: ['BTCUSDT', 'SUIUSDT'] },
+          bot: { environment: 'testnet', mode: 'live' },
+          strategies: { trend_ensemble: { mode: 'live' } },
+        }),
+      ).join('\n'),
+    ).toMatch(/must not be in universe\.symbols.*BTCUSDT/);
+  });
+
+  it.each([
+    ['test_rebalance_every_ms', 60_000],
+    ['test_flip_targets_every_cycle', true],
+  ])('%s is testnet-only', (key, value) => {
+    expect(
+      problems(() =>
+        parseBotConfig({
+          ...base,
+          bot: { environment: 'mainnet' },
+          strategies: { trend_ensemble: { mode: 'shadow', [key]: value } },
+        }),
+      ).join('\n'),
+    ).toMatch(new RegExp(`${key} is only allowed with bot.environment: testnet`));
+    expect(() =>
+      parseBotConfig({ ...base, strategies: { trend_ensemble: { [key]: value } } }),
+    ).not.toThrow();
+  });
+
+  it('rejects a test period below one minute and live leverage below the 2x gross cap', () => {
+    const found = problems(() =>
+      parseBotConfig({
+        ...base,
+        strategies: { trend_ensemble: { test_rebalance_every_ms: 1_000, leverage: 1 } },
+      }),
+    ).join('\n');
+    expect(found).toMatch(/test_rebalance_every_ms must be 0 or >= 60000/);
+    expect(found).toMatch(/leverage/);
   });
 
   it.each([
@@ -653,6 +754,23 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     expect(load('testnet.yaml').strategies.micro_burst.mode).toBeUndefined();
     expect(load('mainnet.yaml').strategies.micro_burst.mode).toBe('off');
     expect(trendEnsembleSettings(load('testnet-live.yaml')).mode).toBe('off');
+    // Mainnet ships the trend book in SHADOW (live is refused there by the schema).
+    expect(trendEnsembleSettings(load('mainnet.yaml')).mode).toBe('shadow');
+  });
+
+  it('config/testnet-trend-live.yaml runs the trend book LIVE on testnet, micro off, test cycles off', () => {
+    const config = loadConfig({
+      path: path.join(REPO_ROOT, 'config', 'testnet-trend-live.yaml'),
+      secrets: testSecrets(),
+      secretProblems: 'warn',
+    }).config;
+    expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'live' });
+    const trend = trendEnsembleSettings(config);
+    expect(trend).toMatchObject({ mode: 'live', environment: 'testnet' });
+    expect(trend.live).toMatchObject({ capitalUsdt: 2_000, testRebalanceEveryMs: 0 });
+    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: false, mode: 'OFF' });
+    expect(config.universe.symbols.some((s) => trend.symbols.includes(s))).toBe(false);
+    expect(config.runtime.data_dir).toBe('data/testnet-trend-live');
   });
 });
 

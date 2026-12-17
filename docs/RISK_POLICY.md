@@ -140,6 +140,28 @@ que sobrevive a reinicios y lo comparten el bot, `npm run risk:reset` y `/reset_
 Los bloqueos que versiones anteriores guardaban en el estado del símbolo
 (`entryBlockedUntilMs`) se migran al ledger al arrancar.
 
+## Riesgo de cartera (trend-ensemble live)
+
+Solo aplica al libro de órdenes reales de trend-ensemble (`mode: live`, hoy **solo en
+testnet**). No comparte nada con los límites de micro-burst de arriba. Diseño: [ADR
+0008](decisions/0008-trend-live-execution.md).
+
+| Límite | Clave | Efecto |
+| ------ | ----- | ------ |
+| Capital asignado | `strategies.trend_ensemble.live_capital_usdt` | Nocional objetivo = peso × capital; nunca el saldo de la cartera. |
+| Exposición bruta | congelado: 2× | Σ\|peso\| ≤ 2 (si no, se escala y se registra). |
+| Peso por símbolo | `max_symbol_weight` (1) | \|peso\| recortado y registrado. |
+| Margen | ISOLATED, `leverage` (2) | Margen total ≤ capital; antes de abrir se exige margen disponible ≥ nocional de aperturas / apalancamiento × 1,05; si no, solo reducciones ese ciclo (`trend_live_insufficient_balance`). -2019 corta las aperturas del ciclo. |
+| Kill switch | `risk.portfolio.max_drawdown_pct` (25 %) | Drawdown del libro desde su pico ≥ límite → cancela stops, cierra todo reduce-only y latchea `live/halt.json`; nada opera hasta `npm run risk:reset -- --trend --reason "…"`. Tras el reset, el pico se reinicia a la equity actual. |
+| Pérdida diaria | `risk.portfolio.daily_loss_stop_pct` (5 %) | Pérdida desde el inicio del día UTC ≥ límite → sin aumentos ni entradas hasta el día siguiente (cierres y reducciones siguen). |
+| Stop de emergencia | `emergency_stop_vol_multiple` (4) | STOP_MARKET reduce-only por posición a k volatilidades diarias de la marca; se renueva tras cada rebalanceo. |
+| Liquidación | `min_liquidation_distance_pct` (20 %) | Error + alerta si la liquidación está más cerca de la marca. |
+
+**Equity del libro** = capital asignado + (equity de la cuenta − equity de la cuenta al
+arrancar el libro). Por eso la cuenta debe ser **exclusiva** del libro: depósitos,
+retiradas o posiciones manuales en ella falsean el drawdown. Los objetivos se calculan
+sobre el capital fijo; el drawdown, sobre la equity del libro.
+
 ## Cómo resetear
 
 | Acción | Halt del ledger | Bloqueos de símbolo |
@@ -147,6 +169,7 @@ Los bloqueos que versiones anteriores guardaban en el estado del símbolo
 | `npm run risk:reset -- --status` | Solo muestra estado | Lista los activos (símbolo, hasta cuándo, motivo) |
 | `npm run risk:reset -- --reason "<motivo>"` | Lo libera | Los levanta todos |
 | Telegram `/reset_risk <motivo>` | Lo libera | Los levanta todos |
+| `npm run risk:reset -- --trend --reason "<motivo>"` | Libera el kill switch del libro live de trend-ensemble (`<data_dir>/trend-ensemble/live/halt.json`); `--trend --status` solo lo muestra | — |
 
 `risk:reset`:
 

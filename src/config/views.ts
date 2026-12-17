@@ -122,24 +122,72 @@ export function cappedStrategyMode(botMode: BotMode, strategyMode: BotMode | und
   return MODE_RANK[strategyMode] < MODE_RANK[botMode] ? strategyMode : botMode;
 }
 
-/** Trend-ensemble shadow settings (`strategies.trend_ensemble`, capped by `bot.mode`). */
+/** Live (real-order) settings of the trend-ensemble book; only used when `mode` is `live`. */
+export interface TrendLiveSettings {
+  readonly capitalUsdt: number;
+  readonly orderType: 'market' | 'limit_ioc';
+  readonly limitIocMaxBps: number;
+  readonly maxOrderNotionalUsdt: number;
+  readonly sliceIntervalMs: number;
+  readonly leverage: number;
+  readonly maxSymbolWeight: number;
+  /** 0 = emergency stops off. */
+  readonly emergencyStopVolMultiple: number;
+  readonly minLiquidationDistancePct: number;
+  readonly maxRebalancePasses: number;
+  readonly unknownOrderGraceMs: number;
+  readonly monitorIntervalMs: number;
+  /** Kill switch: drawdown from peak of the allocated capital (`risk.portfolio`). */
+  readonly maxDrawdownPct: number;
+  /** Loss since the UTC day start that blocks increases (`risk.portfolio`). */
+  readonly dailyLossStopPct: number;
+  /** Testnet only (schema): live cycle period instead of daily; 0 = daily. */
+  readonly testRebalanceEveryMs: number;
+  readonly testFlipTargetsEveryCycle: boolean;
+}
+
+/** Trend-ensemble settings (`strategies.trend_ensemble`, capped by `bot.mode`). */
 export interface TrendEnsembleSettings {
-  /** Effective mode: `off` when either `bot.mode` or the strategy says off. */
-  readonly mode: 'off' | 'shadow';
-  readonly configuredMode: 'off' | 'shadow';
+  /** Effective mode: `off` when either `bot.mode` or the strategy says off; live needs both. */
+  readonly mode: BotMode;
+  readonly configuredMode: BotMode;
+  readonly environment: BotConfig['bot']['environment'];
   readonly paperEquityUsdt: number;
   readonly rebalanceDelayMs: number;
   readonly symbols: readonly string[];
+  readonly live: TrendLiveSettings;
 }
 
 export function trendEnsembleSettings(config: BotConfig): TrendEnsembleSettings {
   const trend = config.strategies.trend_ensemble;
+  let mode = cappedStrategyMode(config.bot.mode, trend.mode);
+  // Defence in depth (the schema already refuses it): never live outside testnet.
+  if (mode === 'live' && config.bot.environment !== 'testnet') mode = 'shadow';
   return Object.freeze({
-    mode: cappedStrategyMode(config.bot.mode, trend.mode) === 'off' ? 'off' : 'shadow',
+    mode,
     configuredMode: trend.mode,
+    environment: config.bot.environment,
     paperEquityUsdt: trend.paper_equity_usdt,
     rebalanceDelayMs: trend.rebalance_delay_ms,
     symbols: Object.freeze([...trend.symbols]),
+    live: Object.freeze({
+      capitalUsdt: trend.live_capital_usdt,
+      orderType: trend.order_type,
+      limitIocMaxBps: trend.limit_ioc_max_bps,
+      maxOrderNotionalUsdt: trend.max_order_notional_usdt,
+      sliceIntervalMs: trend.slice_interval_ms,
+      leverage: trend.leverage,
+      maxSymbolWeight: trend.max_symbol_weight,
+      emergencyStopVolMultiple: trend.emergency_stop_vol_multiple,
+      minLiquidationDistancePct: trend.min_liquidation_distance_pct,
+      maxRebalancePasses: trend.max_rebalance_passes,
+      unknownOrderGraceMs: trend.unknown_order_grace_ms,
+      monitorIntervalMs: trend.monitor_interval_ms,
+      maxDrawdownPct: config.risk.portfolio.max_drawdown_pct,
+      dailyLossStopPct: config.risk.portfolio.daily_loss_stop_pct,
+      testRebalanceEveryMs: trend.test_rebalance_every_ms,
+      testFlipTargetsEveryCycle: trend.test_flip_targets_every_cycle,
+    }),
   });
 }
 

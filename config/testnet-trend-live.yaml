@@ -1,0 +1,54 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# TESTNET trend-ensemble LIVE validation (fake money)
+# ═══════════════════════════════════════════════════════════════════════════
+# Sends REAL orders to Binance USDT-M TESTNET for the trend-ensemble book: daily
+# targets of the paper book -> sliced market orders, reduce-only closes, ISOLATED
+# 2x, emergency stops, kill switch, live-vs-paper tracking. Micro-burst is off.
+# Guide: docs/TESTNET_VALIDATION.md ("Sesiones trend-ensemble live").
+#
+# SAFETY: `strategies.trend_ensemble.mode: live` is accepted ONLY with
+# `bot.environment: testnet` (schema); on mainnet it is refused until the owner
+# decides after the >= 6-month shadow (docs/research/PROTOCOL.md stage 7).
+#
+#   npm run config:check -- --config config/testnet-trend-live.yaml
+#   npm start -- --config config/testnet-trend-live.yaml
+#   npm run risk:reset -- --config config/testnet-trend-live.yaml --trend --status
+#
+# Needs BINANCE_TESTNET_API_KEY / BINANCE_TESTNET_API_SECRET in .env. The testnet
+# account should be dedicated to this run (book PnL = account equity change).
+# ═══════════════════════════════════════════════════════════════════════════
+extends: base.yaml
+
+bot:
+  name: trend-ensemble-testnet-live
+  environment: testnet
+  mode: live # real orders, but on TESTNET only
+
+universe:
+  # Supervised by the micro-burst position runtime (adoption, brackets): must not share
+  # symbols with the trend book (schema check). SUIUSDT is not in the frozen U12.
+  symbols: [SUIUSDT]
+
+strategies:
+  micro_burst:
+    mode: off
+  trend_ensemble:
+    mode: live
+    live_capital_usdt: 2000 # small, on fake money
+    max_order_notional_usdt: 500 # forces slicing on the larger legs
+    slice_interval_ms: 1000
+    monitor_interval_ms: 60000
+    # Exercise the full cycle without waiting a day (TESTNET ONLY; rejected on mainnet).
+    # 0 = daily after 00:00 UTC. Each test cycle re-trades the latest paper targets.
+    test_rebalance_every_ms: 0 # e.g. 600000: one cycle every 10 min
+    test_flip_targets_every_cycle: false # true: invert targets every other cycle (flips)
+
+runtime:
+  data_dir: data/testnet-trend-live # paper + live state apart from the other runs
+
+logging:
+  to_file: true
+  dir: logs/testnet-trend-live
+
+diagnostics:
+  port: 8012 # differs from 8010 (shadow) and 8011 (testnet-live)

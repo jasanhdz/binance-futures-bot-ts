@@ -5,7 +5,7 @@ Dos fuentes, con papeles distintos:
 | Fuente | Contiene | Versionado |
 | ------ | -------- | ---------- |
 | `.env` (plantilla `.env.example`) | **Solo secretos** e identidades: claves de Binance, token y chat de Telegram. | Nunca. |
-| YAML (`config/base.yaml` + un overlay por entorno: `config/testnet.yaml`, `config/mainnet.yaml`, `config/testnet-live.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
+| YAML (`config/base.yaml` + un overlay por entorno: `config/testnet.yaml`, `config/mainnet.yaml`, `config/testnet-live.yaml`, `config/testnet-trend-live.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
 
 El esquema con tipos, rangos y defaults está en `src/config/schema.ts` (zod). Si una
 clave falta en el YAML se usa su default; si una sección entera falta, también (salvo
@@ -71,7 +71,8 @@ Lo común a todos los entornos vive en **`config/base.yaml`**; cada entorno es u
 | `config/base.yaml` | — | — | Todo lo compartido (riesgo, ejecución, market data, logs, Telegram, alertas, estrategias...). No se usa directamente. |
 | `config/testnet.yaml` | testnet | shadow | Default seguro: solo `bot.environment`/`bot.mode`. |
 | `config/mainnet.yaml` | mainnet | shadow | Entorno, `strategies.micro_burst.mode: off` (micro-burst descartada), `trend_ensemble` en shadow, `protection.*` heredados del antiguo config live. Nunca se versiona en `live`. |
-| `config/testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)): universo y riesgo reducidos, `trend_ensemble: off`, `data_dir`/`logs` y puerto propios, keepalive corto, `testnet_faults`. Único overlay versionado con `mode: live`. |
+| `config/testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)): universo y riesgo reducidos, `trend_ensemble: off`, `data_dir`/`logs` y puerto propios, keepalive corto, `testnet_faults`. Overlay versionado con `mode: live` para micro-burst. |
+| `config/testnet-trend-live.yaml` | testnet | **live** | Validación del libro live de trend-ensemble ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live)): micro-burst `off`, `universe.symbols: [SUIUSDT]`, `trend_ensemble.mode: live` con 2000 USDT, `data_dir`/`logs` propios, diagnóstico en 8012. |
 | `config/bot.yaml`, `config/bot.mainnet.yaml`, `config/bot.testnet-live.yaml` | | | **Alias obsoletos** (solo `extends:` del overlay equivalente). Se mantienen **una versión** para que sigan funcionando los comandos existentes y el proceso pm2 que arrancó con `--config config/bot.mainnet.yaml`. Dan exactamente la misma config y el mismo hash que su overlay. |
 
 Reglas de `extends` (`resolveConfigLayers` en `src/config/loadConfig.ts`):
@@ -193,6 +194,8 @@ Detalle y ejemplo numérico en [RISK_POLICY.md](RISK_POLICY.md).
 | `risk.require_brackets` | booleano | `true` | Las posiciones recuperadas o adoptadas deben llevar SL/TP. | |
 | `risk.fee_reserve_bps` | número > 0 | `14` | Reserva de comisiones ida y vuelta (bps del nocional) usada al dimensionar; debe cubrir el coste estimado y la comisión real ×2. | |
 | `risk.stop_stress_bps` | número ≥ 0 | `10` | Deslizamiento adverso extra supuesto en el stop (bps). | |
+| `risk.portfolio.max_drawdown_pct` | número en (0, 1] | `0.25` | Solo trend-ensemble live: drawdown del libro desde su pico que lo aplana y lo para hasta `risk:reset -- --trend`. | |
+| `risk.portfolio.daily_loss_stop_pct` | número en (0, 1] | `0.05` | Solo trend-ensemble live: pérdida desde el inicio del día UTC que bloquea todo aumento de posición hasta el día siguiente. | |
 
 ### `strategies.micro_burst`
 
@@ -266,7 +269,8 @@ las rutas relativas se resuelven contra `runtime.data_dir`; las absolutas se res
 
 ### `strategies.trend_ensemble`
 
-Cartera de papel de la candidata congelada `ens-1d-LS` (H1), solo shadow. Ver
+Cartera de papel de la candidata congelada `ens-1d-LS` (H1) y, solo en testnet, su libro de
+órdenes reales. Ver
 [strategies/trend-ensemble.md](strategies/trend-ensemble.md). Las reglas, el tamaño por
 volatilidad (20 %), el tope de apalancamiento (2×), la banda de no-operar (25 %) y el
 modelo de costes **no son claves**: están congelados en
@@ -276,13 +280,35 @@ error de arranque (lo comprueba un test).
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `mode` | `off` \| `shadow` | `off` | `shadow`: cartera de papel con datos públicos reales, nunca envía órdenes. **`live` no está soportado** (el esquema lo rechaza). `bot.mode: off` la apaga. | `shadow` |
+| `mode` | `off` \| `shadow` \| `live` | `off` | `shadow`: cartera de papel con datos públicos reales, nunca envía órdenes. `live`: además envía órdenes reales para `live_capital_usdt`; **solo se acepta con `bot.environment: testnet`** (en mainnet: "requires owner decision after shadow; see docs/research/PROTOCOL.md stage 7"), necesita `bot.mode: live` (techo) y que sus símbolos no estén en `universe.symbols`. `bot.mode: off` la apaga. | `shadow` |
 | `paper_equity_usdt` | número > 0 | `10000` | Equity inicial de la cartera de papel. Cambiarlo con estado ya guardado desactiva la estrategia (`STATE_INCOMPATIBLE_WITH_CONFIG`): hace falta otro directorio de estado. | |
 | `rebalance_delay_ms` | entero 30000–21600000 | `120000` | Espera tras el cierre diario de las 00:00 UTC antes de rebalancear (que Binance haya publicado la vela y el funding de las 00:00). | |
 | `symbols` | lista de símbolos de U12, ≥ 1, sin duplicados | U12 | Universo. Por defecto el U12 congelado (BTC ETH BNB SOL XRP ADA DOGE LINK LTC AVAX DOT TRX, USDT). Un subconjunto (p. ej. tras un *delisting*) ya no es la candidata de research y el banner lo avisa. No hace falta que estén en `universe.symbols`. | U12 |
 
+Claves del libro live (se ignoran en `off`/`shadow`):
+
+| Clave | Tipo | Default | Significado |
+| ----- | ---- | ------- | ----------- |
+| `live_capital_usdt` | número > 0 | `1000` | Capital asignado: nocional objetivo = peso × este valor. Cambiarlo con estado live guardado desactiva el libro (`STATE_INCOMPATIBLE_WITH_CONFIG`). |
+| `order_type` | `market` \| `limit_ioc` | `market` | Tipo de orden de rebalanceo. Las de kill switch son siempre de mercado. |
+| `limit_ioc_max_bps` | número > 0 y ≤ 100 | `10` | `limit_ioc`: precio límite = mid ± estos bps. |
+| `max_order_notional_usdt` | número ≥ 10 | `5000` | Patas mayores se trocean (además del `maxQty` del exchange). |
+| `slice_interval_ms` | entero 0–600000 | `2000` | Pausa entre trozos de una pata. |
+| `leverage` | entero 2–3 | `2` | Apalancamiento ISOLATED por símbolo, fijado una vez. ≥ tope bruto congelado (2×): margen ≤ capital. |
+| `max_symbol_weight` | número en (0, 2] | `1` | Tope de cordura de \|peso\| por símbolo; si se recorta se registra `trend_live_targets_capped`. |
+| `emergency_stop_vol_multiple` | número 0–20 | `4` | Stop de emergencia reduce-only a k volatilidades diarias (60 días) de la marca; `0` lo apaga. |
+| `min_liquidation_distance_pct` | número en (0, 1] | `0.2` | Alerta (`trend_live_liquidation_too_close`) si la liquidación está más cerca. |
+| `max_rebalance_passes` | entero 1–10 | `3` | Pasadas plan/envío/relectura por ciclo (fills parciales, EXPIRED). |
+| `unknown_order_grace_ms` | entero 5000–600000 | `60000` | Una orden que Binance no conoce pasado este tiempo se da por no aceptada. |
+| `monitor_interval_ms` | entero 10000–3600000 | `300000` | Comprobaciones entre ciclos (kill switch, stops, liquidación). |
+| `test_rebalance_every_ms` | entero, 0 o ≥ 60000 | `0` | **Solo testnet** (rechazada en mainnet): ciclo live cada N ms en vez de diario. |
+| `test_flip_targets_every_cycle` | booleano | `false` | **Solo testnet**: invierte los pesos en los ciclos impares para probar giros. |
+
 En `config/testnet.yaml` también está en `shadow`, pero con datos de testnet: solo
-sirve de prueba de humo. En `config/testnet-live.yaml` está en `off`.
+sirve de prueba de humo. En `config/testnet-live.yaml` está en `off` (con un ejemplo
+comentado). `config/testnet-trend-live.yaml` la pone en `live` sobre testnet con
+micro-burst en `off`, `universe.symbols: [SUIUSDT]` (fuera del U12), 2000 USDT de capital
+y `data_dir: data/testnet-trend-live`.
 
 ### `protection`
 

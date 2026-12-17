@@ -13,3 +13,4 @@ historia).
 | [0005](0005-folder-per-responsibility.md) | Una carpeta por responsabilidad en `src/` | Aceptada (dic 2026) |
 | [0006](0006-user-data-stream-with-rest-reconciliation.md) | User-data stream para el camino caliente, REST como fuente de verdad | Aceptada (dic 2026) |
 | [0007](0007-own-binance-client.md) | Cliente REST USD-M propio en lugar de `binance-api-node` | Aceptada (dic 2026) |
+| [0008](0008-trend-live-execution.md) | Ejecución real de trend-ensemble (ISOLATED 2×, journal propio, stops de emergencia), solo en testnet hasta decisión del dueño | Aceptada (dic 2026) |

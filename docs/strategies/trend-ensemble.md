@@ -2,8 +2,10 @@
 
 > **Estado: etapa 6 del [protocolo](../research/PROTOCOL.md) — shadow en mainnet durante al
 > menos 6 meses.** Corre en el bot con una **cartera de papel**: datos de mercado reales,
-> ninguna orden. No hay modo `live` (el esquema lo rechaza). Pasar a un piloto con dinero
-> requiere cumplir los criterios de abajo y una decisión explícita del dueño.
+> ninguna orden. Existe un modo `live` con órdenes reales, pero el esquema **solo lo acepta
+> en testnet** (dinero falso, para validar la ejecución); en mainnet lo rechaza hasta que el
+> dueño decida tras el shadow (etapa 7). Pasar a un piloto con dinero requiere cumplir los
+> criterios de abajo y esa decisión explícita.
 
 ## Qué hace, en pocas palabras
 
@@ -71,9 +73,11 @@ sobreajuste que el protocolo prohíbe (regla 8). Por eso:
   caída de 9 días y una hora que falta) y por el motor de research, y exige pesos y curva
   de equity idénticos (diferencia medida: 0).
 
-Lo único configurable es operativo: `mode` (`off`/`shadow`), la equity de papel, la espera
-tras el cierre y, solo para casos de fuerza mayor (un *delisting*), un subconjunto del U12;
-ver [CONFIGURATION.md](../CONFIGURATION.md#strategiestrend_ensemble).
+Lo único configurable es operativo: `mode` (`off`/`shadow`/`live`, este último solo en
+testnet), la equity de papel, la espera tras el cierre, los parámetros de ejecución del
+libro live (capital asignado, troceo, stops de emergencia) y, solo para casos de fuerza
+mayor (un *delisting*), un subconjunto del U12; ver
+[CONFIGURATION.md](../CONFIGURATION.md#strategiestrend_ensemble).
 
 ## Evidencia
 
@@ -147,11 +151,52 @@ Sharpe significativo. Todos, no alguno:
 | S3 | **Rendimiento coherente con el backtest:** el Sharpe realizado del periodo no está por debajo del percentil 5 de los Sharpe de ventanas de 6 meses del backtest 2020–2026 (o, equivalente, su IC 95 % se solapa con el IC OOS [−0,21; 2,16]); drawdown máximo < 35 % (C3 del estudio); costes < 30 % del bruto si el bruto es positivo (C5). |
 | S4 | **Ejecución coherente:** rotación anual y exposición bruta media dentro de ±50 % de las del backtest OOS (45× y 0,59×); funding con el signo esperado según la posición. |
 | S5 | **Sin incidentes operativos:** ningún `trend_ensemble_disabled`, ningún día rebalanceado dos veces, ningún `trend_ensemble_data_fallback` sin explicar, y el monitor mensual sin cambios en la huella ni en los resultados de referencia. |
-| S6 | Antes del piloto: diseño escrito de la ejecución real (órdenes, tamaño mínimo por símbolo, margen y liquidación con 2× bruto, límites de riesgo propios en [RISK_POLICY.md](../RISK_POLICY.md)) y validación en testnet, como exige la etapa 7. |
+| S6 | Antes del piloto: diseño escrito de la ejecución real (órdenes, tamaño mínimo por símbolo, margen y liquidación con 2× bruto, límites de riesgo propios en [RISK_POLICY.md](../RISK_POLICY.md)) y validación en testnet, como exige la etapa 7. **Diseño hecho** (sección siguiente y [ADR 0008](../decisions/0008-trend-live-execution.md)); falta la validación en testnet. |
 
 Si S2 o S5 fallan, se corrige la implementación o los datos y **el reloj de 6 meses vuelve
 a empezar**. Si S3 falla, la candidata no pasa a piloto (no se reajusta: sería una
 hipótesis nueva).
+
+## Ejecución real (modo `live`, solo testnet)
+
+Construida para el piloto, **no habilitada en mainnet**. Diseño completo y motivos en el
+[ADR 0008](../decisions/0008-trend-live-execution.md); límites en
+[RISK_POLICY.md](../RISK_POLICY.md#riesgo-de-cartera-trend-ensemble-live).
+
+- **Qué ejecuta:** los mismos pesos que la cartera de papel (que sigue corriendo en
+  paralelo y es la referencia), multiplicados por un **capital asignado explícito**
+  (`live_capital_usdt`), nunca por el saldo de la cartera. Sin interés compuesto: el dueño
+  sube o baja el capital a mano.
+- **Cuándo:** en el mismo trabajo diario, justo después de la cartera de papel. Tras una
+  caída solo se ejecutan los objetivos del último día (las posiciones son absolutas).
+- **Cómo:** planificador puro con la banda congelada del 25 %, pasos y mínimos del
+  exchange (las patas por debajo del nocional mínimo se omiten; las reducciones son
+  reduce-only y no tienen mínimo), giros como cierre reduce-only + apertura, troceo por
+  `max_order_notional_usdt` con `slice_interval_ms` entre trozos. Primero reducciones
+  (liberan margen), luego aperturas. Órdenes de mercado (o `limit_ioc` a mid ± bps).
+  Hasta `max_rebalance_passes` pasadas para completar fills parciales o expirados.
+- **Sin dobles envíos:** cada orden se escribe en el journal antes de enviarse, con un id
+  determinista (`te-20261217-BTCUSDT-o001`); tras un timeout o un reinicio se consulta por
+  ese id antes de enviar nada. Una orden que Binance sigue sin conocer pasado
+  `unknown_order_grace_ms` se da por no aceptada.
+- **Margen:** ISOLATED y 2× por símbolo, fijados una vez: con el tope bruto de 2×, el
+  margen total nunca supera el capital asignado.
+- **Protección:** stop de emergencia reduce-only por posición a 4 volatilidades diarias,
+  kill switch por drawdown (aplana y para hasta `risk:reset -- --trend`), stop de pérdida
+  diaria (sin aumentos), comprobación de margen y alerta de distancia a liquidación.
+- **Seguimiento:** `trend_ensemble_live_tracking` por ciclo: equity live frente a papel,
+  peso live frente a papel por símbolo y coste de los fills frente al precio de papel (bps).
+
+### Requisitos previos del piloto (todos)
+
+1. S1–S6 cumplidos y decisión escrita del dueño (etapa 7).
+2. Sesiones trend live de [TESTNET_VALIDATION.md](../TESTNET_VALIDATION.md#sesiones-trend-ensemble-live)
+   en PASS.
+3. Subcuenta de Binance **dedicada** al libro, en modo one-way, sin otras posiciones ni
+   transferencias durante el piloto, con saldo ≥ `live_capital_usdt` (margen ISOLATED 2×).
+4. Capital pequeño (p. ej. 1–2 % de lo que se escalaría) y `risk.portfolio` revisado.
+5. Un cambio revisado que levante la puerta de mainnet (esquema, vista, composición y
+   ejecutor, con sus tests) — nunca editando solo el YAML.
 
 ## Ficheros
 
@@ -159,8 +204,12 @@ hipótesis nueva).
 | --- | ----- |
 | Definición congelada, señales, tamaño, velas, cartera de papel | `src/strategies/trend-ensemble/domain/` |
 | Datos públicos, estado durable, ejecutor shadow | `src/strategies/trend-ensemble/application/` |
+| Planificador de rebalanceo y riesgo de cartera (live, puros) | `src/strategies/trend-ensemble/domain/TrendRebalancePlanner.ts`, `TrendPortfolioRisk.ts` |
+| Ejecutor live, journal de órdenes | `src/strategies/trend-ensemble/application/TrendLiveExecutor.ts`, `TrendLiveStore.ts` |
+| Puerto de órdenes de cartera | `src/exchange/Exchange.ts` (`PortfolioTradingPort`) |
+| Tests e2e del live con el simulador | `src/testing/sim/TrendLive.e2e.test.ts` |
 | Programador diario | `src/runtime/DailyPortfolioScheduler.ts` |
 | Cableado | `src/bootstrap/TrendEnsembleComposition.ts` |
 | Test de paridad con research | `research/backtest/trendEnsembleParity.test.ts` |
 | Informe de shadow | `research/shadow/` (`npm run ops:shadow:trend-report`) |
-| Estado en ejecución | `data/trend-ensemble/` ([RUNBOOK](../RUNBOOK.md#shadow-de-trend-ensemble)) |
+| Estado en ejecución | `data/trend-ensemble/` ([RUNBOOK](../RUNBOOK.md#shadow-de-trend-ensemble)); live en `data/<…>/trend-ensemble/live/` |

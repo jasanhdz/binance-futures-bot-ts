@@ -10,6 +10,8 @@ import {
   syntheticTrendMarket,
 } from '../testing/trendEnsembleFixtures';
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
+import { FakeBinanceExchange } from '../testing/sim/FakeBinanceExchange';
+import { TREND_LIVE_MAINNET_REFUSAL } from '../config/schema';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -64,5 +66,66 @@ describe('composeTrendEnsembleShadow', () => {
       scheduler: { job: 'trend_ensemble' },
     });
     await runtime.stop();
+  });
+
+  describe('live (testnet only)', () => {
+    const liveConfig = () =>
+      testConfig({
+        bot: { environment: 'testnet', mode: 'live' },
+        universe: { symbols: ['SUIUSDT'] },
+        strategies: { trend_ensemble: { mode: 'live' }, micro_burst: { mode: 'off' } },
+      });
+    const livePort = () => {
+      const fake = new FakeBinanceExchange({ symbols: { BTCUSDT: { price: 50_000 } } });
+      return Object.assign(Object.create(fake) as FakeBinanceExchange, {
+        getKlinesRange: port.getKlinesRange.bind(port),
+        getFundingRateHistory: port.getFundingRateHistory.bind(port),
+      });
+    };
+
+    it('composes the live executor next to the paper book, with a monitor timer', async () => {
+      const dataDir = mkdtempSync(path.join(tmpdir(), 'trend-compose-live-'));
+      dirs.push(dataDir);
+      const timers: number[] = [];
+      const runtime = composeTrendEnsembleShadow({
+        settings: trendEnsembleSettings(liveConfig()),
+        exchange: livePort(),
+        dataDir,
+        logger: silentTrendLogger,
+        setInterval: (_callback, ms) => timers.push(ms),
+        clearInterval: () => {},
+      })!;
+      expect(runtime.mode).toBe('live');
+      runtime.start();
+      expect(timers).toEqual([300_000]);
+      expect(runtime.snapshot()).toMatchObject({
+        mode: 'live',
+        live: { environment: 'testnet', capitalUsdt: 1_000, halted: false },
+      });
+      await runtime.stop();
+    });
+
+    it('needs the portfolio trading port', () => {
+      expect(() =>
+        composeTrendEnsembleShadow({
+          settings: trendEnsembleSettings(liveConfig()),
+          exchange: port,
+          dataDir: '/nonexistent',
+          logger: silentTrendLogger,
+        }),
+      ).toThrow(/TREND_ENSEMBLE_LIVE_PORT_MISSING/);
+    });
+
+    it('refuses live settings that claim mainnet (third gate after schema and view)', () => {
+      const settings = { ...trendEnsembleSettings(liveConfig()), environment: 'mainnet' as const };
+      expect(() =>
+        composeTrendEnsembleShadow({
+          settings,
+          exchange: livePort(),
+          dataDir: '/nonexistent',
+          logger: silentTrendLogger,
+        }),
+      ).toThrow(TREND_LIVE_MAINNET_REFUSAL);
+    });
   });
 });

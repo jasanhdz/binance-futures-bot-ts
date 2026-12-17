@@ -3,6 +3,11 @@
  *                                         per-symbol block left by a protective-stop failure.
  * `npm run risk:reset -- --status`        shows the ledger state (halt + active symbol
  *                                         blocks) without changing it.
+ * `npm run risk:reset -- --trend --reason "why"`  clears the trend-ensemble LIVE kill-switch
+ *                                         latch (`<data_dir>/trend-ensemble/live/halt.json`);
+ *                                         with `--status` it only shows it. The book resumes
+ *                                         at its next cycle with the peak re-based to the
+ *                                         current equity.
  *
  * Options:
  *   --config <path>   YAML config (selects testnet/mainnet). Default config/testnet.yaml.
@@ -30,6 +35,50 @@ import {
   microNetLossLedgerPath,
 } from '../bootstrap/MicroNetLossComposition';
 import type { SymbolEntryBlock } from './SymbolEntryBlocks';
+import { trendEnsembleDir } from '../bootstrap/TrendEnsembleComposition';
+import {
+  TrendLiveStore,
+  trendLiveDir,
+  type TrendHalt,
+} from '../strategies/trend-ensemble/application/TrendLiveStore';
+
+export interface TrendRiskResetOutcome {
+  haltFile: string;
+  action: 'STATUS' | 'RESET' | 'NOT_HALTED';
+  before: TrendHalt;
+  after: TrendHalt;
+}
+
+/** Clears (or shows) the trend-ensemble live kill-switch latch. */
+export function runTrendRiskReset(options: {
+  dataDir: string;
+  reason?: string;
+  actor: string;
+  statusOnly: boolean;
+  now?: () => number;
+}): TrendRiskResetOutcome {
+  const store = new TrendLiveStore(trendLiveDir(trendEnsembleDir(options.dataDir)));
+  const before = store.loadHalt();
+  if (options.statusOnly || !before.halted)
+    return {
+      haltFile: store.haltFile,
+      action: options.statusOnly ? 'STATUS' : 'NOT_HALTED',
+      before,
+      after: before,
+    };
+  if (!options.reason?.trim()) throw new Error('A reason is required: --reason "<why>"');
+  const after: TrendHalt = {
+    halted: false,
+    reason: before.reason,
+    atMs: before.atMs,
+    detail: before.detail,
+    resetAtMs: (options.now ?? Date.now)(),
+    resetReason: options.reason,
+    resetActor: options.actor,
+  };
+  store.saveHalt(after);
+  return { haltFile: store.haltFile, action: 'RESET', before, after };
+}
 
 export interface RiskResetOptions {
   databasePath: string;
@@ -166,31 +215,45 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   try {
     const { config } = loadConfig({ path: resolveConfigPath(argv) });
-    const envFile = readFlag(argv, '--env-file');
-    const secrets = loadSecrets(envFile ? { envFile } : {});
-    const databasePath = locateLedger({
-      explicitPath: readFlag(argv, '--db'),
-      apiKey: credentialsFor(secrets, config.bot.environment).apiKey,
-      environment: config.bot.environment,
-      dataDir: runtimePaths(config).dataDir,
-    });
-    const outcome = runRiskReset({
-      databasePath,
-      reason: readFlag(argv, '--reason'),
-      actor: readFlag(argv, '--actor') ?? `cli:${os.userInfo().username}`,
-      statusOnly: argv.includes('--status'),
-    });
-    console.log(`ledger: ${outcome.databasePath}`);
-    console.log(`before: ${describe(outcome.before)}`);
-    console.log(`symbol blocks: ${describeBlocks(outcome.symbolBlocks)}`);
-    if (outcome.action === 'RESET') {
-      console.log(`after:  ${describe(outcome.after)}`);
-      if (outcome.before.halted && !outcome.after.halted) console.log('Halt cleared.');
-      if (outcome.clearedSymbols.length)
-        console.log(`Symbols unblocked: ${outcome.clearedSymbols.join(', ')}`);
+    if (argv.includes('--trend')) {
+      const outcome = runTrendRiskReset({
+        dataDir: runtimePaths(config).dataDir,
+        reason: readFlag(argv, '--reason'),
+        actor: readFlag(argv, '--actor') ?? `cli:${os.userInfo().username}`,
+        statusOnly: argv.includes('--status'),
+      });
+      console.log(`trend halt: ${outcome.haltFile}`);
+      console.log(`before: ${JSON.stringify(outcome.before)}`);
+      if (outcome.action === 'RESET') console.log('Trend kill switch cleared.');
+      if (outcome.action === 'NOT_HALTED')
+        console.log('Nothing to reset: the trend book is not halted.');
+    } else {
+      const envFile = readFlag(argv, '--env-file');
+      const secrets = loadSecrets(envFile ? { envFile } : {});
+      const databasePath = locateLedger({
+        explicitPath: readFlag(argv, '--db'),
+        apiKey: credentialsFor(secrets, config.bot.environment).apiKey,
+        environment: config.bot.environment,
+        dataDir: runtimePaths(config).dataDir,
+      });
+      const outcome = runRiskReset({
+        databasePath,
+        reason: readFlag(argv, '--reason'),
+        actor: readFlag(argv, '--actor') ?? `cli:${os.userInfo().username}`,
+        statusOnly: argv.includes('--status'),
+      });
+      console.log(`ledger: ${outcome.databasePath}`);
+      console.log(`before: ${describe(outcome.before)}`);
+      console.log(`symbol blocks: ${describeBlocks(outcome.symbolBlocks)}`);
+      if (outcome.action === 'RESET') {
+        console.log(`after:  ${describe(outcome.after)}`);
+        if (outcome.before.halted && !outcome.after.halted) console.log('Halt cleared.');
+        if (outcome.clearedSymbols.length)
+          console.log(`Symbols unblocked: ${outcome.clearedSymbols.join(', ')}`);
+      }
+      if (outcome.action === 'NOT_HALTED')
+        console.log('Nothing to reset: the ledger is not halted and no symbol is blocked.');
     }
-    if (outcome.action === 'NOT_HALTED')
-      console.log('Nothing to reset: the ledger is not halted and no symbol is blocked.');
   } catch (error) {
     console.error(`risk:reset failed: ${(error as Error).message}`);
     process.exitCode = 1;

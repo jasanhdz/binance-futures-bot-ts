@@ -348,6 +348,73 @@ Rellena una fila por punto (copia esta tabla a tus notas).
 Cuando todo esté en PASS: todos los `testnet_faults` a 0, bot parado, y en la web del
 testnet ninguna posición ni orden abierta.
 
+## Sesiones trend-ensemble live
+
+Validan el libro de órdenes reales de trend-ensemble (criterio S6 antes del piloto) con
+`config/testnet-trend-live.yaml`: testnet, micro-burst en `off`, 2000 USDT de capital,
+`universe.symbols: [SUIUSDT]`. Requisitos: claves de testnet en `.env`, **cuenta de testnet
+en modo one-way, sin posiciones ni órdenes** (el PnL del libro se mide por la equity de la
+cuenta) y saldo ≥ 2000 USDT. El primer arranque descarga ~7 años de velas 1h del testnet
+(varios minutos) y la cartera de papel empieza en el último cierre: sus pesos son los
+objetivos del libro live. Comprobación previa:
+
+```bash
+npm run build
+node dist/main.js --check --env-file /dev/null --config config/testnet-trend-live.yaml
+#   → "Strategy trend-ensemble: LIVE (TESTNET) - real orders for 2000 USDT allocated ..."
+```
+
+**T1 — Ciclo completo desde plano.** Arranca (`npm start -- --config config/testnet-trend-live.yaml`)
+y espera `trend_live_rebalanced`. Comprueba: `trend_live_symbol_configured` por símbolo
+(ISOLATED, 2×); `trend_live_plan` con pesos × 2000; órdenes `te-<día>-<SÍMBOLO>-o001…`
+troceadas a ≤ 500 USDT; `order_params_formatted` sin exponentes; `status: COMPLETE`; un
+stop `te-sl-…` por posición en la web; `trend_ensemble_live_tracking`. Reinicia el bot:
+debe registrar `UP_TO_DATE` y no enviar nada.
+
+**T2 — Ciclos de prueba y giros.** Para el bot, pon `test_rebalance_every_ms: 600000` y
+`test_flip_targets_every_cycle: true` en el overlay (solo testnet) y arranca. Cada 10 min un
+ciclo `T…`; en los impares los pesos se invierten: cierres reduce-only (`-c…`) seguidos de
+aperturas (`-o…`), stops renovados al otro lado. Deja pasar 3–4 ciclos.
+
+**T3 — Reinicio a mitad de ciclo.** Con T2 activo, mata el proceso (`kill -9`) justo
+después de un `order_params_formatted` y antes de `trend_live_rebalanced`. Al arrancar:
+`trend_live_order` con `via: LOOKUP` para el id pendiente (o
+`trend_live_order_never_accepted`), y **ningún id repetido** en la web (historial de
+órdenes).
+
+**T4 — Stop de emergencia.** Con posiciones abiertas, baja
+`emergency_stop_vol_multiple` a `0.5` y reinicia con un ciclo de prueba: stops muy cerca;
+espera a que uno se dispare (o fuerza el precio con una orden manual grande en un símbolo
+poco líquido). El monitor (cada 60 s) registra `trend_live_emergency_stop_triggered` y
+avisa por Telegram; el ciclo siguiente vuelve a plan.
+
+**T5 — Kill switch.** Pon `risk.portfolio.max_drawdown_pct: 0.01` en el overlay y
+arranca con posiciones: en cuanto el libro pierda 1 % → `trend_live_kill_switch`,
+`trend_live_flattened` con `residual: []`, sin stops `te-sl-` en la web, `halt.json`
+latcheado y ciclos `HALTED`. Luego `npm run risk:reset -- --config config/testnet-trend-live.yaml --trend --reason "T5"`
+→ `trend_live_halt_reset_applied` y vuelve a operar. Restaura el 0.25.
+
+**T6 — Margen insuficiente.** Sube `live_capital_usdt` muy por encima del saldo del
+testnet **en un `data_dir` nuevo** (el capital no se puede cambiar con estado guardado) y
+arranca: `trend_live_insufficient_balance` (o `trend_live_margin_insufficient` por -2019),
+solo reducciones, ciclo `INCOMPLETE`, sin bucle de reintentos.
+
+**T7 — Límite IOC.** `order_type: limit_ioc` en un ciclo de prueba: órdenes LIMIT IOC a
+mid ± 10 bps; las que no casan quedan `EXPIRED` y la pasada siguiente las reintenta.
+
+Al terminar: todos los `test_*` a sus valores por defecto, bot parado, posiciones
+cerradas y ningún stop `te-sl-` en la web. Anota cada sesión en la lista:
+
+| # | Sesión | Resultado | Fecha | Notas |
+| - | ------ | --------- | ----- | ----- |
+| T1 | Ciclo completo desde plano + idempotencia | | | |
+| T2 | Ciclos de prueba y giros | | | |
+| T3 | kill -9 a mitad de ciclo, sin dobles envíos | | | |
+| T4 | Stop de emergencia disparado y detectado | | | |
+| T5 | Kill switch + `risk:reset -- --trend` | | | |
+| T6 | Margen insuficiente / -2019 | | | |
+| T7 | `limit_ioc` | | | |
+
 ## Qué hacer si falla
 
 | # | Síntoma | Qué revisar |

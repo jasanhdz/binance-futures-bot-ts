@@ -13,6 +13,14 @@ import {
   type RecoverableEntryPosition,
   type MicroBurstEntryRiskEvidence,
   type IdentifiedStopRequest,
+  type PortfolioAccountSnapshot,
+  type PortfolioOrderRequest,
+  type PortfolioOrderResult,
+  type PortfolioOrderStatus,
+  type PortfolioStopRequest,
+  type PortfolioStopState,
+  type PortfolioSymbolRules,
+  type PortfolioTradingPort,
 } from './Exchange';
 import { type Candle, type Side } from '../shared/types';
 import type { BinanceConnection } from '../config/views';
@@ -244,7 +252,7 @@ export interface BinanceExchangeOptions {
   userDataSocketFactory?: (url: string) => RawWebSocket;
 }
 
-export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
+export class BinanceExchange implements Exchange, HistoricalMarketDataPort, PortfolioTradingPort {
   /** Server-time offset; every signed request is stamped with `clock.now()`. */
   readonly clock: ServerClock = new ServerClock({
     fetchServerTime: () => this.fetchServerTimeForClock(),
@@ -3302,6 +3310,313 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       noteRateLimitFromError(err);
       throw err;
     }
+  }
+
+  // ── portfolio port (trend-ensemble live book) ──────────────────────────────
+  // Fresh REST reads, one transport attempt per mutation, exact identities. Never used by
+  // micro-burst; ids are prefixed `te-` (orders) / `te-sl-` (algo stops).
+
+  async readPortfolioAccount(symbols: readonly string[]): Promise<PortfolioAccountSnapshot> {
+    const [info, rows, hedge] = await Promise.all([
+      this.enqueue(() => this.cli.futuresAccountInfo(), 5, 'portfolio_account'),
+      this.enqueue(() => this.cli.futuresPositionRisk({}), 5, 'portfolio_position_risk'),
+      this.isHedgeMode(),
+    ]);
+    if (hedge === 'UNKNOWN') throw new Error('PORTFOLIO_POSITION_MODE_UNKNOWN');
+    if (!Array.isArray(rows)) throw new Error('PORTFOLIO_POSITION_SNAPSHOT_INVALID');
+    const wallet = this.finiteNumber(info.totalWalletBalance);
+    const available = this.finiteNumber(info.availableBalance);
+    const unrealized = this.finiteNumber(info.totalUnrealizedProfit);
+    const margin = this.finiteNumber(info.totalMarginBalance);
+    const equity =
+      margin ??
+      (wallet !== undefined && unrealized !== undefined ? wallet + unrealized : undefined);
+    if (wallet === undefined || available === undefined || equity === undefined)
+      throw new Error('PORTFOLIO_ACCOUNT_SNAPSHOT_INVALID');
+    const positions = [];
+    for (const symbol of symbols) {
+      const symbolRows = rows.filter((row) => row.symbol === symbol);
+      if (symbolRows.length > 1 || symbolRows.some((row) => row.positionSide !== 'BOTH'))
+        throw new Error(`PORTFOLIO_POSITION_NOT_ONE_WAY:${symbol}`);
+      const row = symbolRows[0];
+      const quantity = row ? Number(row.positionAmt) : 0;
+      const markPrice =
+        row && Number(row.markPrice) > 0 ? Number(row.markPrice) : await this.getMarkPrice(symbol);
+      if (!Number.isFinite(quantity) || !(markPrice > 0))
+        throw new Error(`PORTFOLIO_POSITION_INVALID:${symbol}`);
+      const liquidation = row ? Number(row.liquidationPrice) : 0;
+      positions.push({
+        symbol,
+        quantity,
+        entryPrice: row ? Number(row.entryPrice) : 0,
+        markPrice,
+        liquidationPrice: quantity !== 0 && liquidation > 0 ? liquidation : null,
+        leverage: row ? Number(row.leverage) : (this.leverageCache?.get(symbol)?.leverage ?? NaN),
+        marginType: (String(row?.marginType ?? 'cross').toLowerCase() === 'isolated'
+          ? 'isolated'
+          : 'cross') as 'isolated' | 'cross',
+        unrealizedPnl: row ? Number(row.unRealizedProfit) || 0 : 0,
+      });
+    }
+    return {
+      observedAtMs: this.nowMs(),
+      positionMode: hedge ? 'HEDGE' : 'ONE_WAY',
+      walletBalance: wallet,
+      availableBalance: available,
+      equity,
+      positions,
+    };
+  }
+
+  async readPortfolioSymbolRules(symbol: string): Promise<PortfolioSymbolRules> {
+    const info = await this.getExchangeInfoSnapshot();
+    const entry = info?.symbols?.find?.((x: any) => x.symbol === symbol);
+    if (!entry || !Array.isArray(entry.filters))
+      throw new Error(`PORTFOLIO_SYMBOL_UNKNOWN:${symbol}`);
+    const filter = (type: string) => entry.filters.find((f: any) => f?.filterType === type);
+    const lot = filter('LOT_SIZE');
+    const market = filter('MARKET_LOT_SIZE') ?? lot;
+    const tick = filter('PRICE_FILTER')?.tickSize;
+    const minNotional = Number(filter('MIN_NOTIONAL')?.notional);
+    if (
+      !lot ||
+      !market ||
+      !(Number(market.stepSize) > 0) ||
+      !(Number(tick) > 0) ||
+      !(minNotional > 0)
+    )
+      throw new Error(`PORTFOLIO_SYMBOL_FILTERS_MISSING:${symbol}`);
+    return {
+      symbol,
+      stepSize: String(market.stepSize),
+      minQty: Number(market.minQty),
+      maxQty: Number(market.maxQty),
+      limitStepSize: String(lot.stepSize),
+      limitMaxQty: Number(lot.maxQty),
+      minNotional,
+      tickSize: String(tick),
+    };
+  }
+
+  async readBookTop(symbol: string): Promise<{ bid: number; ask: number }> {
+    const book = await this.enqueue(
+      () => this.cli.futuresBook({ symbol, limit: 5 }),
+      2,
+      'portfolio_book',
+    );
+    const bid = Number(book.bids?.[0]?.price);
+    const ask = Number(book.asks?.[0]?.price);
+    if (!(bid > 0) || !(ask > 0) || ask < bid) throw new Error(`PORTFOLIO_BOOK_INVALID:${symbol}`);
+    return { bid, ask };
+  }
+
+  async submitPortfolioOrderOnce(request: PortfolioOrderRequest): Promise<PortfolioOrderResult> {
+    if (
+      !/^te-[A-Za-z0-9-]{1,33}$/.test(request.clientOrderId) ||
+      !/^[A-Z0-9]+$/.test(request.symbol) ||
+      !['BUY', 'SELL'].includes(request.side) ||
+      !(Number.isFinite(request.quantity) && request.quantity > 0) ||
+      (request.type === 'LIMIT_IOC' && !(Number(request.price) > 0))
+    )
+      throw new Error('PORTFOLIO_ORDER_INVALID');
+    if (await this.mutationHedgeMode()) throw new Error('PORTFOLIO_ORDER_REQUIRES_ONE_WAY_MODE');
+    await this.readPortfolioSymbolRules(request.symbol); // loads the steps used to format
+    const limit = request.type === 'LIMIT_IOC';
+    const quantity = this.formatQuantity(request.symbol, request.quantity, !limit);
+    const params = {
+      symbol: request.symbol,
+      side: request.side,
+      type: limit ? ('LIMIT' as const) : ('MARKET' as const),
+      quantity,
+      ...(limit
+        ? { price: this.formatPrice(request.symbol, request.price!), timeInForce: 'IOC' }
+        : {}),
+      ...(request.reduceOnly ? { reduceOnly: 'true' as const } : {}),
+      newClientOrderId: request.clientOrderId,
+      newOrderRespType: 'RESULT' as const,
+    };
+    this.log.info('order_params_formatted', {
+      kind: limit ? 'PORTFOLIO_LIMIT_IOC' : 'PORTFOLIO_MARKET',
+      symbol: request.symbol,
+      quantity,
+      ...(limit ? { price: params.price } : {}),
+      reduceOnly: request.reduceOnly,
+      clientOrderId: request.clientOrderId,
+    });
+    this.accountState?.markDirty(request.symbol, this.nowMs());
+    try {
+      const res = await this.enqueue(
+        () => this.cli.futuresOrder(params),
+        DEFAULT_REQUEST_WEIGHT,
+        'portfolio_order_mutation',
+        'order',
+      );
+      if (res.clientOrderId !== request.clientOrderId || res.symbol !== request.symbol)
+        throw Object.assign(new Error('PORTFOLIO_ORDER_ACK_IDENTITY_MISMATCH'), { status: 500 });
+      return await this.portfolioOrderResult(res);
+    } catch (error) {
+      noteRateLimitFromError(error);
+      throw error;
+    } finally {
+      // Even a lost ACK may have changed the account.
+      this.invalidateAccountInfo();
+    }
+  }
+
+  async readPortfolioOrder(
+    symbol: string,
+    clientOrderId: string,
+  ): Promise<PortfolioOrderResult | null> {
+    try {
+      const order = await this.enqueue(
+        () => this.cli.futuresGetOrder({ symbol, origClientOrderId: clientOrderId }),
+        1,
+        'portfolio_order_lookup',
+      );
+      if (order.symbol !== symbol || order.clientOrderId !== clientOrderId)
+        throw new Error('PORTFOLIO_ORDER_LOOKUP_IDENTITY_MISMATCH');
+      return await this.portfolioOrderResult(order);
+    } catch (error) {
+      noteRateLimitFromError(error);
+      if (isUnknownOrderError(error)) return null;
+      throw error;
+    }
+  }
+
+  private async portfolioOrderResult(res: FuturesOrderResult): Promise<PortfolioOrderResult> {
+    const executedQty = Number(res.executedQty);
+    let avgPrice = Number(res.avgPrice);
+    if (!(avgPrice > 0) && executedQty > 0)
+      avgPrice = await this.resultFillPrice(res.symbol, res, executedQty);
+    const statuses: PortfolioOrderStatus[] = [
+      'NEW',
+      'PARTIALLY_FILLED',
+      'FILLED',
+      'CANCELED',
+      'EXPIRED',
+      'REJECTED',
+    ];
+    const status = String(res.status) === 'EXPIRED_IN_MATCH' ? 'EXPIRED' : String(res.status);
+    if (!statuses.includes(status as PortfolioOrderStatus) || !Number.isFinite(executedQty))
+      throw Object.assign(new Error(`PORTFOLIO_ORDER_STATUS_UNKNOWN:${res.status}`), {
+        status: 500,
+      });
+    return {
+      clientOrderId: res.clientOrderId,
+      orderId: String(res.orderId),
+      symbol: res.symbol,
+      side: res.side,
+      status: status as PortfolioOrderStatus,
+      origQty: Number(res.origQty),
+      executedQty,
+      avgPrice: avgPrice > 0 ? avgPrice : 0,
+      reduceOnly: isTrueish(res.reduceOnly),
+      updateTimeMs: Number(res.updateTime) || 0,
+    };
+  }
+
+  async placePortfolioStopOnce(request: PortfolioStopRequest): Promise<PortfolioStopState> {
+    if (
+      !/^te-sl-[A-Za-z0-9-]{1,30}$/.test(request.clientOrderId) ||
+      !(request.quantity > 0) ||
+      !(request.triggerPrice > 0)
+    )
+      throw new Error('PORTFOLIO_STOP_INVALID');
+    await this.readPortfolioSymbolRules(request.symbol);
+    const params = {
+      symbol: request.symbol,
+      side: request.side,
+      positionSide: 'BOTH',
+      algoType: 'CONDITIONAL',
+      type: 'STOP_MARKET',
+      triggerPrice: this.formatPrice(request.symbol, request.triggerPrice),
+      workingType: 'MARK_PRICE',
+      quantity: this.formatQuantity(request.symbol, request.quantity),
+      reduceOnly: 'true',
+      clientAlgoId: request.clientOrderId,
+    };
+    this.logOrderParams(
+      'STOP_MARKET',
+      request.symbol,
+      { triggerPrice: params.triggerPrice, quantity: params.quantity },
+      request.clientOrderId,
+    );
+    const receipt = await this.enqueue(
+      () => this.placeAlgoOrderRaw(params),
+      DEFAULT_REQUEST_WEIGHT,
+      'portfolio_algo_mutation',
+      'order',
+    );
+    if (receipt?.clientAlgoId !== request.clientOrderId || !/^\d+$/.test(String(receipt?.algoId)))
+      throw Object.assign(new Error('PORTFOLIO_STOP_ACK_IDENTITY'), { status: 500 });
+    return this.portfolioStopState({ ...receipt, algoStatus: receipt.algoStatus ?? 'NEW' });
+  }
+
+  async listPortfolioStops(symbol: string, prefix: string): Promise<PortfolioStopState[]> {
+    const orders = await this.enqueue(
+      () =>
+        this.signedRaw(
+          'GET',
+          '/fapi/v1/openAlgoOrders',
+          { symbol },
+          {
+            retry: true,
+            label: 'open algo orders failed',
+          },
+        ),
+      1,
+      'portfolio_open_algo',
+    );
+    if (!Array.isArray(orders)) throw new Error('PORTFOLIO_OPEN_ALGO_INVALID');
+    return orders
+      .filter((o: any) => o?.symbol === symbol && String(o.clientAlgoId ?? '').startsWith(prefix))
+      .map((o: any) => this.portfolioStopState(o));
+  }
+
+  async readPortfolioStop(
+    symbol: string,
+    clientOrderId: string,
+  ): Promise<PortfolioStopState | null> {
+    try {
+      const order = await this.enqueue(
+        () => this.placeAlgoOrderRaw({ clientAlgoId: clientOrderId }, 'GET'),
+        1,
+        'portfolio_algo_lookup',
+      );
+      if (!order || order.clientAlgoId !== clientOrderId || order.symbol !== symbol) return null;
+      return this.portfolioStopState(order);
+    } catch (error) {
+      noteRateLimitFromError(error);
+      if (isUnknownOrderError(error)) return null;
+      throw error;
+    }
+  }
+
+  async cancelPortfolioStop(symbol: string, algoId: string): Promise<void> {
+    await this.cancelAlgoOrderRaw(symbol, algoId);
+  }
+
+  private portfolioStopState(order: any): PortfolioStopState {
+    const raw = String(order.algoStatus ?? 'NEW');
+    const status: PortfolioStopState['status'] =
+      raw === 'NEW'
+        ? 'NEW'
+        : raw === 'TRIGGERING' || raw === 'TRIGGERED'
+          ? 'TRIGGERED'
+          : raw === 'FINISHED'
+            ? 'FINISHED'
+            : raw === 'EXPIRED'
+              ? 'EXPIRED'
+              : 'CANCELED';
+    return {
+      symbol: String(order.symbol),
+      clientOrderId: String(order.clientAlgoId),
+      algoId: String(order.algoId),
+      side: order.side === 'BUY' ? 'BUY' : 'SELL',
+      quantity: Number(order.quantity ?? order.origQty ?? 0),
+      triggerPrice: Number(order.triggerPrice),
+      status,
+    };
   }
 
   async readLiquidationPrice(symbol: string, side: Side) {

@@ -378,7 +378,10 @@ export class BotRuntime {
     });
     if (tasks.stopping) return;
     for (const portfolio of deps.portfolioStrategies ?? []) {
-      deps.logger.info('portfolio_strategy_started', { strategy: portfolio.name, mode: 'shadow' });
+      deps.logger.info('portfolio_strategy_started', {
+        strategy: portfolio.name,
+        mode: portfolio.mode,
+      });
       portfolio.start();
     }
     this.markProgress('RUNNING', 'LOOP_READY');

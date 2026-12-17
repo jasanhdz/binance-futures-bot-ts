@@ -36,6 +36,13 @@ export interface StartupBannerFields {
     paperEquityUsdt: number;
     symbols: string[];
     frozenUniverse: boolean;
+    /** Live book (mode live, testnet only). */
+    environment?: string;
+    liveCapitalUsdt?: number;
+    liveLeverage?: number;
+    maxDrawdownPct?: number;
+    emergencyStopVolMultiple?: number;
+    testRebalanceEveryMs?: number;
   };
 }
 
@@ -76,6 +83,12 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
         symbols: [...trend.symbols],
         frozenUniverse:
           trend.symbols.length === U12.length && U12.every((s) => trend.symbols.includes(s)),
+        environment: trend.environment,
+        liveCapitalUsdt: trend.live.capitalUsdt,
+        liveLeverage: trend.live.leverage,
+        maxDrawdownPct: trend.live.maxDrawdownPct,
+        emergencyStopVolMultiple: trend.live.emergencyStopVolMultiple,
+        testRebalanceEveryMs: trend.live.testRebalanceEveryMs,
       };
     })(),
   };
@@ -125,14 +138,26 @@ function strategyLines(fields: StartupBannerFields): string[] {
           : ' (strategies.micro_burst.mode)'),
     );
   const trend = fields.trendEnsemble;
-  if (trend)
+  if (!trend) return lines;
+  const frozen =
+    `frozen ${trend.candidateId} ${trend.definitionHash}, ${trend.symbols.length} symbols` +
+    (trend.frozenUniverse ? ' (U12)' : ' (SUBSET of U12: not comparable with research)');
+  if (trend.mode === 'off') lines.push('Strategy trend-ensemble: OFF');
+  else if (trend.mode === 'live')
     lines.push(
-      trend.mode === 'off'
-        ? 'Strategy trend-ensemble: OFF'
-        : `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
-            `frozen ${trend.candidateId} ${trend.definitionHash}, ${trend.symbols.length} symbols` +
-            (trend.frozenUniverse ? ' (U12)' : ' (SUBSET of U12: not comparable with research)') +
-            ', daily after 00:00 UTC',
+      `Strategy trend-ensemble: LIVE (${(trend.environment ?? '?').toUpperCase()}) - real orders for ` +
+        `${trend.liveCapitalUsdt} USDT allocated, ISOLATED ${trend.liveLeverage}x, kill switch at ` +
+        `${((trend.maxDrawdownPct ?? 0) * 100).toFixed(0)}% drawdown, emergency stops ` +
+        (trend.emergencyStopVolMultiple ? `${trend.emergencyStopVolMultiple} daily vols` : 'OFF') +
+        `; paper parity book ${trend.paperEquityUsdt} USDT, ${frozen}, ` +
+        (trend.testRebalanceEveryMs
+          ? `TEST CYCLE every ${trend.testRebalanceEveryMs / 1000}s`
+          : 'daily after 00:00 UTC'),
+    );
+  else
+    lines.push(
+      `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
+        `${frozen}, daily after 00:00 UTC`,
     );
   return lines;
 }
