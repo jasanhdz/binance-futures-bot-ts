@@ -84,6 +84,7 @@ import { createMicroBurstIdentity } from '../strategies/micro-burst/domain/Micro
 import { createMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import { BotRuntime, LIQUIDITY_STRESS_FRESHNESS_WINDOW_MS } from '../runtime/BotRuntime';
 import { RuntimeTasks } from '../runtime/RuntimeTasks';
+import type { PortfolioStrategyRuntime } from '../runtime/DailyPortfolioScheduler';
 import { SupervisionLoop } from '../runtime/SupervisionLoop';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
 import { reportStartup } from '../runtime/StartupReport';
@@ -102,6 +103,8 @@ export interface TradingRuntimeDeps {
   strategyLossStateRegistry?: StrategyLossStateRegistry;
   microNetLossLedger?: MicroBurstNetLossLedger;
   microBurstProspectiveExit?: MicroBurstProspectiveExitEventBus;
+  /** Daily portfolio strategies (trend-ensemble shadow), started/stopped by `BotRuntime`. */
+  portfolioStrategies?: readonly PortfolioStrategyRuntime[];
 }
 
 export interface TradingRuntimeConfig {
@@ -541,6 +544,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     exchange,
     logger,
     settings,
+    portfolioStrategies: deps.portfolioStrategies,
     symbols: config.symbols,
     tradingMode,
     coordinators: {

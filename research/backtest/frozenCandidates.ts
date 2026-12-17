@@ -10,26 +10,17 @@
 import type { CostConfig, SizingConfig } from './engine';
 import type { TrendRule } from './strategies';
 import { ENS_1D_LS as TREND_ENS_1D_LS, TREND_V1_RULES, trendV1Sizing } from './trendCandidate';
+import {
+  HISTORY_ANCHOR_DAY,
+  U12 as FROZEN_U12,
+} from '../../src/strategies/trend-ensemble/domain/TrendEnsembleDefinition';
 
 /** Universe U12 of both studies (chosen in 2026; survivorship bias documented). */
-export const U12: readonly string[] = Object.freeze([
-  'BTCUSDT',
-  'ETHUSDT',
-  'BNBUSDT',
-  'SOLUSDT',
-  'XRPUSDT',
-  'ADAUSDT',
-  'DOGEUSDT',
-  'LINKUSDT',
-  'LTCUSDT',
-  'AVAXUSDT',
-  'DOTUSDT',
-  'TRXUSDT',
-]);
+export const U12: readonly string[] = FROZEN_U12;
 export const U2: readonly string[] = Object.freeze(['BTCUSDT', 'ETHUSDT']);
 
 /** Study periods (pre-registered). */
-export const DATA_FROM = '2020-01-01';
+export const DATA_FROM = HISTORY_ANCHOR_DAY;
 export const IS_PERIOD: readonly [string, string] = Object.freeze(['2020-01-01', '2023-12-31']);
 export const OOS_FROM = '2024-01-01';
 

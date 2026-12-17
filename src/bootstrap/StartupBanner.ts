@@ -1,6 +1,12 @@
 import path from 'node:path';
 import { REPO_ROOT } from '../config/secrets';
 import { activeTestnetFaults } from '../config/schema';
+import { cappedStrategyMode, trendEnsembleSettings } from '../config/views';
+import {
+  ENS_1D_LS,
+  U12,
+  candidateFingerprint,
+} from '../strategies/trend-ensemble/domain/TrendEnsembleDefinition';
 import type { AppContext } from './AppContext';
 
 export interface StartupBannerFields {
@@ -19,6 +25,17 @@ export interface StartupBannerFields {
   commit: string;
   /** Active `testnet_faults` as `key=value` (empty when fault injection is off). */
   testnetFaults?: string[];
+  /** Effective micro-burst mode (after the `bot.mode` ceiling) and whether it follows it. */
+  microBurst?: { mode: string; followsBotMode: boolean };
+  /** Trend-ensemble paper portfolio (effective mode). */
+  trendEnsemble?: {
+    mode: string;
+    candidateId: string;
+    definitionHash: string;
+    paperEquityUsdt: number;
+    symbols: string[];
+    frozenUniverse: boolean;
+  };
 }
 
 export function startupBannerFields(ctx: AppContext): StartupBannerFields {
@@ -41,6 +58,22 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
     testnetFaults: activeTestnetFaults(config.testnet_faults).map(
       (key) => `${key}=${config.testnet_faults[key]}`,
     ),
+    microBurst: {
+      mode: cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode),
+      followsBotMode: config.strategies.micro_burst.mode === undefined,
+    },
+    trendEnsemble: (() => {
+      const trend = trendEnsembleSettings(config);
+      return {
+        mode: trend.mode,
+        candidateId: ENS_1D_LS.id,
+        definitionHash: candidateFingerprint(ENS_1D_LS),
+        paperEquityUsdt: trend.paperEquityUsdt,
+        symbols: [...trend.symbols],
+        frozenUniverse:
+          trend.symbols.length === U12.length && U12.every((s) => trend.symbols.includes(s)),
+      };
+    })(),
   };
 }
 
@@ -66,6 +99,7 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     `Environment: ${fields.environment.toUpperCase()}`,
     `Mode: ${modeLine}`,
     `Symbols (${fields.symbols.length}): ${fields.symbols.join(', ')}`,
+    ...strategyLines(fields),
     `Risk: ${(fields.perTradePct * 100).toFixed(2)}% equity per trade, max ${fields.maxLeverage}x, ` +
       `${fields.maxOpenPositions} open position(s), max ${fields.maxTradesPerDay} trades/day, ` +
       `daily loss stop ${(fields.dailyLossStopPct * 100).toFixed(1)}%, halt after ${fields.maxConsecutiveNetLosses} net losses`,
@@ -73,4 +107,26 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     `Commit: ${fields.commit}`,
     ...(faults.length ? [`⚠️ TESTNET FAULTS ACTIVE: ${faults.join(', ')}`] : []),
   ].join('\n');
+}
+
+function strategyLines(fields: StartupBannerFields): string[] {
+  const lines: string[] = [];
+  if (fields.microBurst)
+    lines.push(
+      `Strategy micro-burst: ${fields.microBurst.mode.toUpperCase()}` +
+        (fields.microBurst.followsBotMode
+          ? ' (follows bot.mode)'
+          : ' (strategies.micro_burst.mode)'),
+    );
+  const trend = fields.trendEnsemble;
+  if (trend)
+    lines.push(
+      trend.mode === 'off'
+        ? 'Strategy trend-ensemble: OFF'
+        : `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
+            `frozen ${trend.candidateId} ${trend.definitionHash}, ${trend.symbols.length} symbols` +
+            (trend.frozenUniverse ? ' (U12)' : ' (SUBSET of U12: not comparable with research)') +
+            ', daily after 00:00 UTC',
+    );
+  return lines;
 }

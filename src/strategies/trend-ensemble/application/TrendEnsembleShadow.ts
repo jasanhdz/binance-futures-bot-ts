@@ -1,0 +1,444 @@
+/**
+ * Shadow (paper) executor of the frozen trend ensemble. Never sends orders: it only reads
+ * public market data through `HistoricalMarketDataPort` and keeps a paper portfolio.
+ *
+ * Each call to `runDue` processes every daily close not processed yet, in order:
+ *
+ *   for each day X (decision at the close of X, 00:00 UTC of X+1):
+ *     1. settle X  — funding events in (open_X, close_X] on the quantity held during X,
+ *                    priced at close_X; mark to market at close_X → equity of day X;
+ *     2. decide    — frozen targets from the daily bars up to X (`TrendEnsembleStrategy`);
+ *     3. execute   — fill at the open of X+1 with fees + slippage and the no-trade band.
+ *
+ * That is the research backtester's timeline exactly (`research/backtest/engine.ts`), so
+ * the equity curve can be compared day by day. The open of X+1 is the panel's open when
+ * X+1 is already a final day (catch-up after downtime), otherwise the open of the first
+ * 1h kline of X+1, read right after the close (recorded with its timestamp).
+ *
+ * Idempotent per day: a day is committed (journal, then state) only after it is fully
+ * computed, and `lastProcessedDayMs` never moves backwards. A day whose data is not
+ * published yet (missing hour of the close, next open, or the 00:00 funding event) is
+ * retried later; after `dataGraceMs` past the close the missing values follow research's
+ * forward-fill rule and a warning is logged.
+ */
+import type { HistoricalMarketDataPort } from '../../../market-data/MarketData';
+import type { Logger } from '../../../observability/Logger';
+import { type Bar, DAY_MS, buildPanel } from '../domain/TrendBars';
+import { ENS_1D_LS, type TrendCandidate } from '../domain/TrendEnsembleDefinition';
+import type { TrendEnsembleStrategy } from '../domain/TrendEnsembleStrategy';
+import {
+  type FundingEvent,
+  emptyPaperBook,
+  executeAtOpen,
+  settleBar,
+} from '../domain/TrendPaperBook';
+import { type TrendMarketDataSource, isoDay } from './TrendMarketDataSource';
+import {
+  type ExecutionPriceSource,
+  TREND_STATE_VERSION,
+  type TrendDayRecord,
+  type TrendPaperState,
+  type TrendPaperStore,
+} from './TrendPaperStore';
+
+export const DEFAULT_DATA_GRACE_MS = 6 * 3_600_000;
+
+export type TrendRunStatus = 'PROCESSED' | 'UP_TO_DATE' | 'NOT_READY' | 'DISABLED' | 'BUSY';
+
+export interface TrendRunResult {
+  readonly status: TrendRunStatus;
+  readonly processedDays: readonly string[];
+  readonly detail?: Record<string, unknown>;
+}
+
+export interface TrendEnsembleShadowOptions {
+  readonly strategy: TrendEnsembleStrategy;
+  readonly source: TrendMarketDataSource;
+  readonly store: TrendPaperStore;
+  readonly clock: Pick<HistoricalMarketDataPort, 'getServerTime'>;
+  readonly symbols: readonly string[];
+  readonly paperEquityUsdt: number;
+  readonly rebalanceDelayMs: number;
+  readonly logger: Logger;
+  readonly candidate?: TrendCandidate;
+  /** Daily summary sender (Telegram); absent = log only. */
+  readonly notify?: (text: string) => Promise<void>;
+  readonly dataGraceMs?: number;
+  readonly now?: () => number;
+}
+
+export class TrendEnsembleShadow {
+  private state: TrendPaperState | undefined;
+  private disabledReason: string | undefined;
+  private running = false;
+  private lastRun: { atMs: number; status: TrendRunStatus; detail?: unknown } | undefined;
+  private lastTargets: Record<string, number> | undefined;
+  private readonly candidate: TrendCandidate;
+  private readonly now: () => number;
+
+  constructor(private readonly options: TrendEnsembleShadowOptions) {
+    this.candidate = options.candidate ?? ENS_1D_LS;
+    this.now = options.now ?? Date.now;
+    try {
+      this.state = options.store.loadState();
+    } catch (error) {
+      this.disable('STATE_UNREADABLE', { error: String(error) });
+    }
+    if (this.state) this.checkCompatible(this.state);
+    if (this.state) {
+      const days = options.store.loadDays(this.state);
+      this.lastTargets = days[days.length - 1]?.targets.weights;
+    }
+  }
+
+  private disable(reason: string, detail: Record<string, unknown> = {}): void {
+    this.disabledReason = reason;
+    this.options.logger.error('trend_ensemble_disabled', {
+      reason,
+      dir: this.options.store.dir,
+      ...detail,
+    });
+  }
+
+  private checkCompatible(state: TrendPaperState): void {
+    const problems: string[] = [];
+    if (state.definitionHash !== this.options.strategy.definitionHash)
+      problems.push(
+        `definitionHash ${state.definitionHash} != ${this.options.strategy.definitionHash}`,
+      );
+    if (state.symbols.join(',') !== this.options.symbols.join(','))
+      problems.push(`symbols ${state.symbols.join(',')} != ${this.options.symbols.join(',')}`);
+    if (state.paperEquityUsdt !== this.options.paperEquityUsdt)
+      problems.push(
+        `paper_equity_usdt ${state.paperEquityUsdt} != ${this.options.paperEquityUsdt}`,
+      );
+    // A different portfolio needs a new state directory: never mix two books in one curve.
+    if (problems.length) this.disable('STATE_INCOMPATIBLE_WITH_CONFIG', { problems });
+  }
+
+  /** Shutdown: aborts a data sync in progress (nothing half-processed is committed). */
+  cancel(): void {
+    this.options.source.cancel();
+  }
+
+  /** Processes every due daily close (catch-up included). Never throws on missing data. */
+  async runDue(): Promise<TrendRunResult> {
+    if (this.disabledReason)
+      return this.finish({
+        status: 'DISABLED',
+        processedDays: [],
+        detail: { reason: this.disabledReason },
+      });
+    if (this.running) return { status: 'BUSY', processedDays: [] };
+    this.running = true;
+    try {
+      return this.finish(await this.process());
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private finish(result: TrendRunResult): TrendRunResult {
+    this.lastRun = { atMs: this.now(), status: result.status, detail: result.detail };
+    return result;
+  }
+
+  private async process(): Promise<TrendRunResult> {
+    const { source, symbols, logger } = this.options;
+    const serverNow = await this.options.clock.getServerTime();
+    const decisionDay =
+      Math.floor((serverNow - this.options.rebalanceDelayMs) / DAY_MS) * DAY_MS - DAY_MS;
+    const state = this.state;
+    if (state && state.lastProcessedDayMs >= decisionDay)
+      return { status: 'UP_TO_DATE', processedDays: [] };
+    const firstDay = state?.firstDecisionDayMs ?? decisionDay;
+    const fromDay = state ? state.lastProcessedDayMs + DAY_MS : decisionDay;
+    const closeD = decisionDay + DAY_MS;
+
+    await source.syncBars();
+    await source.syncFunding(firstDay);
+
+    const graceExpired = serverNow >= closeD + (this.options.dataGraceMs ?? DEFAULT_DATA_GRACE_MS);
+    const listed = symbols.filter((symbol) => source.hasHistory(symbol));
+    const lagging = {
+      bars: listed.filter((symbol) => source.barsThroughMs(symbol) < closeD),
+      nextOpen: listed.filter((symbol) => !source.nextOpen(symbol, closeD)),
+      funding: listed.filter((symbol) => (source.lastFundingTimeMs(symbol) ?? -Infinity) < closeD),
+    };
+    const anyLagging = lagging.bars.length + lagging.nextOpen.length + lagging.funding.length > 0;
+    if (anyLagging && !graceExpired) {
+      logger.info('trend_ensemble_data_not_ready', { day: isoDay(decisionDay), ...lagging });
+      return {
+        status: 'NOT_READY',
+        processedDays: [],
+        detail: { day: isoDay(decisionDay), ...lagging },
+      };
+    }
+    if (anyLagging)
+      logger.warn('trend_ensemble_data_fallback', {
+        day: isoDay(decisionDay),
+        rule: 'missing values follow the research forward-fill',
+        ...lagging,
+      });
+
+    const bars: Record<string, Bar[]> = {};
+    for (const symbol of symbols) bars[symbol] = source.dailyBars(symbol);
+    const panel = buildPanel(bars, DAY_MS);
+    const n = panel.openTimeMs.length;
+    if (n === 0 || panel.openTimeMs[n - 1] < decisionDay) {
+      logger.warn('trend_ensemble_data_not_ready', {
+        day: isoDay(decisionDay),
+        reason: 'NO_BAR_FOR_DECISION_DAY',
+        lastBarDay: n ? isoDay(panel.openTimeMs[n - 1]) : null,
+      });
+      return {
+        status: 'NOT_READY',
+        processedDays: [],
+        detail: { reason: 'NO_BAR_FOR_DECISION_DAY' },
+      };
+    }
+    const targets = this.options.strategy.computeTargetSeries(fromDay + DAY_MS, closeD, panel);
+
+    const processed: string[] = [];
+    let current: TrendPaperState =
+      state ??
+      ({
+        version: TREND_STATE_VERSION,
+        strategy: 'TREND_ENSEMBLE',
+        candidateId: this.candidate.id,
+        definitionHash: this.options.strategy.definitionHash,
+        symbols: [...symbols],
+        paperEquityUsdt: this.options.paperEquityUsdt,
+        firstDecisionDayMs: firstDay,
+        lastProcessedDayMs: firstDay - DAY_MS,
+        book: emptyPaperBook(symbols, this.options.paperEquityUsdt),
+        totals: { fees: 0, slippage: 0, funding: 0, tradedNotional: 0, fills: 0 },
+        peakEquity: this.options.paperEquityUsdt,
+        lastEquity: this.options.paperEquityUsdt,
+        updatedAtMs: this.now(),
+      } satisfies TrendPaperState);
+    if (!state)
+      logger.info('trend_ensemble_paper_started', {
+        firstDecisionDay: isoDay(firstDay),
+        paperEquityUsdt: this.options.paperEquityUsdt,
+        definitionHash: this.options.strategy.definitionHash,
+        symbols,
+      });
+
+    for (const target of targets) {
+      const t = target.index;
+      const dayOpenMs = panel.openTimeMs[t];
+      const book = structuredClone(current.book);
+
+      // 1. Settle the day (funding + mark) — the first day has no position yet.
+      const closes: Record<string, number> = {};
+      const funding: Record<string, FundingEvent[]> = {};
+      for (const symbol of symbols) {
+        closes[symbol] = panel.series[symbol].close[t];
+        funding[symbol] = source.fundingEvents(symbol, dayOpenMs, dayOpenMs + DAY_MS);
+      }
+      const settlement =
+        dayOpenMs > firstDay
+          ? settleBar(book, symbols, closes, funding, this.candidate.costs.fundingMultiplier)
+          : { equity: book.cash, grossExposure: 0, netExposure: 0, funding: [], fundingPaid: 0 };
+
+      // 2. Targets were computed above from bars ≤ t. 3. Execute at the next open.
+      const prices: Record<string, number> = {};
+      const priceSources: Record<string, ExecutionPriceSource | null> = {};
+      const observedAtMs: Record<string, number | null> = {};
+      for (const symbol of symbols) {
+        const series = panel.series[symbol];
+        observedAtMs[symbol] = null;
+        if (t + 1 < n) {
+          prices[symbol] = series.open[t + 1];
+          priceSources[symbol] = Number.isFinite(prices[symbol]) ? 'PANEL_OPEN' : null;
+          continue;
+        }
+        const live =
+          series.firstIndex <= t ? source.nextOpen(symbol, dayOpenMs + DAY_MS) : undefined;
+        if (live) {
+          prices[symbol] = live.open;
+          priceSources[symbol] = 'NEXT_DAY_KLINE_OPEN';
+          observedAtMs[symbol] = live.observedAtMs;
+        } else if (series.firstIndex <= t) {
+          // Grace expired without a next-day kline: research forward-fills the day.
+          prices[symbol] = series.close[t];
+          priceSources[symbol] = 'FORWARD_FILL';
+        } else {
+          prices[symbol] = Number.NaN;
+          priceSources[symbol] = null;
+        }
+      }
+      const execution = executeAtOpen(
+        book,
+        symbols,
+        prices,
+        target.weights,
+        this.candidate.costs,
+        this.candidate.sizing.rebalanceBand,
+      );
+
+      const equity = settlement.equity;
+      const dailyReturn = dayOpenMs > firstDay ? equity / current.lastEquity - 1 : 0;
+      const peakEquity = Math.max(current.peakEquity, equity);
+      const drawdown = equity / peakEquity - 1;
+      const record: TrendDayRecord = {
+        version: TREND_STATE_VERSION,
+        day: isoDay(dayOpenMs),
+        dayOpenMs,
+        closeTimeMs: dayOpenMs + DAY_MS,
+        equity,
+        dailyReturn,
+        drawdown,
+        grossExposure: settlement.grossExposure,
+        netExposure: settlement.netExposure,
+        funding: [...settlement.funding],
+        fundingPaid: settlement.fundingPaid,
+        targets: {
+          signals: { ...target.signals },
+          weights: { ...target.weights },
+          grossExposure: target.grossExposure,
+        },
+        execution: {
+          timeMs: dayOpenMs + DAY_MS,
+          prices: Object.fromEntries(
+            symbols.map((s) => [s, Number.isFinite(prices[s]) ? prices[s] : null]),
+          ),
+          priceSources,
+          observedAtMs,
+          equityAtOpen: execution.equityAtOpen,
+          fills: [...execution.fills],
+          heldInBand: [...execution.heldInBand],
+          unpriced: [...execution.unpriced],
+          fees: execution.fees,
+          slippage: execution.slippage,
+          tradedNotional: execution.tradedNotional,
+        },
+        positionsAfter: { ...book.quantity },
+        cashAfter: book.cash,
+        processedAtMs: this.now(),
+      };
+      const next: TrendPaperState = {
+        ...current,
+        lastProcessedDayMs: dayOpenMs,
+        book,
+        totals: {
+          fees: current.totals.fees + execution.fees,
+          slippage: current.totals.slippage + execution.slippage,
+          funding: current.totals.funding + settlement.fundingPaid,
+          tradedNotional: current.totals.tradedNotional + execution.tradedNotional,
+          fills: current.totals.fills + execution.fills.length,
+        },
+        peakEquity,
+        lastEquity: equity,
+        updatedAtMs: this.now(),
+      };
+      this.options.store.commitDay(record, next);
+      current = next;
+      this.state = next;
+      this.lastTargets = record.targets.weights;
+      processed.push(record.day);
+      this.logDay(record, current);
+    }
+    if (processed.length) await this.sendSummary(current, processed);
+    return { status: processed.length ? 'PROCESSED' : 'UP_TO_DATE', processedDays: processed };
+  }
+
+  private logDay(record: TrendDayRecord, state: TrendPaperState): void {
+    const { logger } = this.options;
+    const base = { strategy: 'TREND_ENSEMBLE', mode: 'shadow', day: record.day };
+    logger.info('trend_ensemble_targets_computed', {
+      ...base,
+      decisionTimeMs: record.closeTimeMs,
+      signals: record.targets.signals,
+      weights: record.targets.weights,
+      grossExposure: record.targets.grossExposure,
+    });
+    if (record.funding.length)
+      logger.info('trend_ensemble_funding_accrued', {
+        ...base,
+        events: record.funding,
+        fundingPaid: record.fundingPaid,
+      });
+    logger.info('trend_ensemble_rebalanced', {
+      ...base,
+      executionTimeMs: record.execution.timeMs,
+      prices: record.execution.prices,
+      priceSources: record.execution.priceSources,
+      observedAtMs: record.execution.observedAtMs,
+      equityAtOpen: record.execution.equityAtOpen,
+      fills: record.execution.fills,
+      heldInBand: record.execution.heldInBand,
+      fees: record.execution.fees,
+      slippage: record.execution.slippage,
+      tradedNotional: record.execution.tradedNotional,
+    });
+    logger.info('trend_ensemble_daily_summary', {
+      ...base,
+      equity: record.equity,
+      dailyReturn: record.dailyReturn,
+      cumulativeReturn: record.equity / state.paperEquityUsdt - 1,
+      drawdown: record.drawdown,
+      grossExposure: record.grossExposure,
+      netExposure: record.netExposure,
+      targetGrossExposure: record.targets.grossExposure,
+      weights: record.targets.weights,
+      totals: state.totals,
+    });
+  }
+
+  private async sendSummary(state: TrendPaperState, processed: readonly string[]): Promise<void> {
+    if (!this.options.notify) return;
+    const days = this.options.store.loadDays(state);
+    const last = days[days.length - 1];
+    if (!last) return;
+    const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
+    const weights = Object.entries(last.targets.weights)
+      .filter(([, weight]) => weight !== 0)
+      .map(([symbol, weight]) => `${symbol.replace(/USDT$/, '')} ${(weight * 100).toFixed(0)}%`)
+      .join(', ');
+    const text = [
+      `📈 trend-ensemble SHADOW ${last.day}${processed.length > 1 ? ` (+${processed.length - 1} catch-up)` : ''}`,
+      `Equity ${last.equity.toFixed(2)} USDT (${pct(last.equity / state.paperEquityUsdt - 1)} since ${isoDay(state.firstDecisionDayMs)}), day ${pct(last.dailyReturn)}, DD ${pct(last.drawdown)}`,
+      `Gross ${last.targets.grossExposure.toFixed(2)}x · fills ${last.execution.fills.length} · costs ${(last.execution.fees + last.execution.slippage).toFixed(2)} · funding ${last.fundingPaid.toFixed(2)}`,
+      `Targets: ${weights || 'flat'}`,
+    ].join('\n');
+    try {
+      await this.options.notify(text);
+    } catch (error) {
+      this.options.logger.warn('trend_ensemble_summary_notify_failed', { error: String(error) });
+    }
+  }
+
+  /** Runtime/diagnostics view of the paper portfolio. */
+  snapshot(): Record<string, unknown> {
+    const state = this.state;
+    const positions: Record<string, { quantity: number; notional: number | null }> = {};
+    if (state)
+      for (const symbol of state.symbols) {
+        const quantity = state.book.quantity[symbol];
+        if (quantity === 0) continue;
+        const mark = state.book.lastMark[symbol];
+        positions[symbol] = { quantity, notional: mark === null ? null : quantity * mark };
+      }
+    return {
+      strategy: 'TREND_ENSEMBLE',
+      mode: 'shadow',
+      candidateId: this.candidate.id,
+      definitionHash: this.options.strategy.definitionHash,
+      symbols: [...this.options.symbols],
+      paperEquityUsdt: this.options.paperEquityUsdt,
+      disabledReason: this.disabledReason ?? null,
+      lastRun: this.lastRun ?? null,
+      firstDecisionDay: state ? isoDay(state.firstDecisionDayMs) : null,
+      lastProcessedDay: state ? isoDay(state.lastProcessedDayMs) : null,
+      equity: state?.lastEquity ?? null,
+      peakEquity: state?.peakEquity ?? null,
+      drawdown: state ? state.lastEquity / state.peakEquity - 1 : null,
+      cash: state?.book.cash ?? null,
+      positions,
+      lastTargets: this.lastTargets ?? null,
+      totals: state?.totals ?? null,
+    };
+  }
+}

@@ -2,7 +2,7 @@
  * Pure mappings from the YAML-shaped `BotConfig` to the shapes each runtime
  * component consumes. No I/O, no globals: call them at the composition root.
  */
-import type { BotConfig, MicroExitPolicyKey } from './schema';
+import type { BotConfig, BotMode, MicroExitPolicyKey } from './schema';
 import type { Secrets } from './secrets';
 import type { ProtectionConfig } from '../positions/ProtectionConfig';
 import { DEFAULT_GUARDIAN_CONFIG, type GuardianConfig } from '../positions/ProfitGuardian';
@@ -111,8 +111,41 @@ const EXIT_POLICY_FIELD: Record<MicroExitPolicyKey, keyof MicroBurstConfig> = {
   exit_protection_min_distance_bps: 'exitProtectionMinDistanceBps',
 };
 
+const MODE_RANK: Readonly<Record<BotMode, number>> = { off: 0, shadow: 1, live: 2 };
+
 /**
- * Micro-burst runtime config. `bot.mode` is the single on/off/live switch;
+ * Effective mode of a strategy: `bot.mode` is a ceiling (off < shadow < live) and the
+ * strategy's own `mode` can only lower it. Omitted strategy mode = `bot.mode`.
+ */
+export function cappedStrategyMode(botMode: BotMode, strategyMode: BotMode | undefined): BotMode {
+  if (strategyMode === undefined) return botMode;
+  return MODE_RANK[strategyMode] < MODE_RANK[botMode] ? strategyMode : botMode;
+}
+
+/** Trend-ensemble shadow settings (`strategies.trend_ensemble`, capped by `bot.mode`). */
+export interface TrendEnsembleSettings {
+  /** Effective mode: `off` when either `bot.mode` or the strategy says off. */
+  readonly mode: 'off' | 'shadow';
+  readonly configuredMode: 'off' | 'shadow';
+  readonly paperEquityUsdt: number;
+  readonly rebalanceDelayMs: number;
+  readonly symbols: readonly string[];
+}
+
+export function trendEnsembleSettings(config: BotConfig): TrendEnsembleSettings {
+  const trend = config.strategies.trend_ensemble;
+  return Object.freeze({
+    mode: cappedStrategyMode(config.bot.mode, trend.mode) === 'off' ? 'off' : 'shadow',
+    configuredMode: trend.mode,
+    paperEquityUsdt: trend.paper_equity_usdt,
+    rebalanceDelayMs: trend.rebalance_delay_ms,
+    symbols: Object.freeze([...trend.symbols]),
+  });
+}
+
+/**
+ * Micro-burst runtime config. `bot.mode` is the ceiling and `strategies.micro_burst.mode`
+ * (optional) can lower it;
  * micro-burst trades every universe symbol unless a symbol override disables it.
  * Throws when the strategy's own validators reject the combination.
  */
@@ -160,7 +193,7 @@ export function microBurstRuntimeConfig(config: BotConfig): MicroBurstRuntimeCon
 
   const pv = micro.prospective_validation;
   const archive = micro.market_archive;
-  const mode = config.bot.mode;
+  const mode = cappedStrategyMode(config.bot.mode, micro.mode);
   return {
     enabled: mode !== 'off',
     mode: mode === 'live' ? 'LIVE' : mode === 'shadow' ? 'SHADOW' : 'OFF',

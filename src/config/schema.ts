@@ -18,6 +18,7 @@ import {
   DEFAULT_BOOK_MAX_LEVELS_PER_SIDE,
   MIN_BOOK_MAX_LEVELS_PER_SIDE,
 } from '../market-data/MarketData';
+import { U12 } from '../strategies/trend-ensemble/domain/TrendEnsembleDefinition';
 
 const pct = (label: string) =>
   z
@@ -174,6 +175,11 @@ export const MicroBurstMarketArchiveSchema = z
 
 export const MicroBurstSchema = z
   .object({
+    /**
+     * Strategy switch under the `bot.mode` ceiling (off < shadow < live): the effective mode
+     * is the lower of the two. Omitted = follow `bot.mode` (historical behaviour).
+     */
+    mode: z.enum(['off', 'shadow', 'live']).optional(),
     /** Per-symbol tweaks. Every universe symbol is traded unless overridden with enabled: false. */
     symbol_overrides: z.record(symbol, MicroBurstSymbolOverrideSchema).prefault({}),
     exit_policy: MicroBurstExitPolicySchema.prefault({}),
@@ -182,9 +188,60 @@ export const MicroBurstSchema = z
   })
   .strict();
 
+// ─── strategies.trend_ensemble ──────────────────────────────────────────────
+/**
+ * Frozen trend-following ensemble `ens-1d-LS` (H1), shadow only: a paper portfolio that
+ * rebalances once a day after the 00:00 UTC close, with public data and no orders. Its
+ * rules, sizing, leverage cap and band are frozen in
+ * src/strategies/trend-ensemble/domain/TrendEnsembleDefinition.ts and are NOT keys here
+ * (`.strict()` rejects them). See docs/strategies/trend-ensemble.md.
+ */
+/** U12 of the frozen candidate (single source: the strategy's domain definition). */
+export const TREND_ENSEMBLE_FROZEN_UNIVERSE: readonly string[] = U12;
+
+export const TrendEnsembleSchema = z
+  .object({
+    /**
+     * off    - not scheduled.
+     * shadow - paper portfolio on real public data; never sends orders.
+     * `live` is not supported yet (rejected). `bot.mode` is a ceiling: bot off → off.
+     */
+    mode: z
+      .enum(['off', 'shadow'], {
+        error: 'strategies.trend_ensemble.mode must be off or shadow (live is not supported yet)',
+      })
+      .default('off'),
+    /** Starting equity of the paper portfolio (USDT). Changing it needs a new state dir. */
+    paper_equity_usdt: z.number().positive().default(10_000),
+    /** Wait after the 00:00 UTC daily close before rebalancing (klines/funding published). */
+    rebalance_delay_ms: z.number().int().min(30_000).max(21_600_000).default(120_000),
+    /** Universe: the frozen U12 (or a subset of it, e.g. after a delisting). */
+    symbols: z
+      .array(symbol)
+      .min(1, 'strategies.trend_ensemble.symbols must list at least one symbol')
+      .default([...TREND_ENSEMBLE_FROZEN_UNIVERSE]),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (new Set(value.symbols).size !== value.symbols.length)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['symbols'],
+        message: 'strategies.trend_ensemble.symbols contains duplicates',
+      });
+    for (const name of value.symbols)
+      if (!TREND_ENSEMBLE_FROZEN_UNIVERSE.includes(name))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['symbols'],
+          message: `${name} is not in the frozen U12 universe of ens-1d-LS`,
+        });
+  });
+
 export const StrategiesSchema = z
   .object({
     micro_burst: MicroBurstSchema.prefault({}),
+    trend_ensemble: TrendEnsembleSchema.prefault({}),
   })
   .strict();
 
@@ -327,6 +384,8 @@ export const TelegramSchema = z
         trades: z.boolean().default(true),
         /** Logged errors (deduplicated). */
         system_errors: z.boolean().default(true),
+        /** Daily summary of the trend-ensemble paper portfolio (when it runs). */
+        trend_daily_summary: z.boolean().default(true),
       })
       .strict()
       .prefault({}),

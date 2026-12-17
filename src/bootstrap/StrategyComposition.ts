@@ -1,4 +1,4 @@
-import { decisionBlackBoxSettings } from '../config/views';
+import { decisionBlackBoxSettings, trendEnsembleSettings } from '../config/views';
 import { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
 import { credentialsFor } from '../config/secrets';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
@@ -7,6 +7,7 @@ import { composeDurableStopCoordinator } from './DurableStopComposition';
 import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
+import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 
 /** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
@@ -39,6 +40,18 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     config.risk.max_consecutive_losses,
   );
 
+  const telegram = infrastructure.telegram;
+  const trendEnsemble = composeTrendEnsembleShadow({
+    settings: trendEnsembleSettings(config),
+    exchange,
+    dataDir,
+    logger,
+    notify:
+      telegram && config.telegram.notifications.trend_daily_summary
+        ? (text) => telegram.sendAlert(text)
+        : undefined,
+  });
+
   const trading = composeTradingRuntime(
     {
       exchange,
@@ -58,6 +71,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
       closeCoordinator: composeDurableCloseCoordinator(exchange, isTestnet, dataDir, logger),
       microNetLossLedger,
       microBurstProspectiveExit,
+      portfolioStrategies: trendEnsemble ? [trendEnsemble] : [],
     },
     runtimeConfig,
   );
@@ -69,5 +83,6 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     lossStates,
     microBurstProspectiveExit,
     microNetLossLedger,
+    trendEnsemble,
   };
 }

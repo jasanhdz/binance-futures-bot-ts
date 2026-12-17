@@ -83,6 +83,45 @@
   `telegram_send_failed`/`telegram_api_error`, son `warn`). Se eliminan sus excepciones de
   `no-console` en ESLint.
 
+## Unreleased — trend-ensemble en shadow (H1, etapa 6)
+
+- **Nueva estrategia `trend_ensemble`** (solo shadow): la candidata congelada `ens-1d-LS`
+  (6 reglas de tendencia diarias, largo/corto, tamaño por volatilidad al 20 %, máx. 2×
+  bruto, banda del 25 %, U12) corre en el bot con una **cartera de papel**: datos públicos
+  reales, ninguna orden. Rebalancea a las 00:00 UTC + `rebalance_delay_ms`, ejecuta a la
+  apertura siguiente con comisión 5 bps + deslizamiento 3 bps, paga el funding real y
+  recupera días perdidos tras una caída (un día nunca se rebalancea dos veces). Estado en
+  `data/trend-ensemble/` (nuevo; `state.json`, `days.jsonl`, `market/`). Ver
+  [docs/strategies/trend-ensemble.md](docs/strategies/trend-ensemble.md).
+- **Fuente única de la candidata:** reglas, señales, tamaño, banda, velas diarias y modelo
+  de costes se movieron de `research/backtest/` a `src/strategies/trend-ensemble/domain/`;
+  research los importa de ahí. Las huellas fijadas no cambian y
+  `research:monitor:candidates --as-of 2026-11` reproduce byte a byte (+75,5 %, Sharpe
+  0,97). Test de paridad bot = research con datos reales
+  (`research/backtest/trendEnsembleParity.test.ts`).
+- **Config nueva:** sección `strategies.trend_ensemble` (`mode: off | shadow`, `live`
+  rechazado; `paper_equity_usdt` 10000; `rebalance_delay_ms` 120000; `symbols` dentro del
+  U12). Los parámetros congelados no son claves. `shadow` en `config/bot.yaml` y
+  `config/bot.mainnet.yaml`, `off` en `config/bot.testnet-live.yaml`. Default del esquema:
+  `off`.
+- **`strategies.micro_burst.mode`** (opcional, `off | shadow | live`): apaga o baja micro
+  sin tocar trend-ensemble. `bot.mode` es el techo de ambas. Sin la clave, micro sigue a
+  `bot.mode` como siempre (sin cambio de comportamiento).
+- `telegram.notifications.trend_daily_summary` (true): resumen diario de la cartera de
+  papel.
+- Logs `trend_ensemble_targets_computed`, `trend_ensemble_rebalanced`,
+  `trend_ensemble_funding_accrued`, `trend_ensemble_daily_summary` (y
+  `trend_ensemble_data_not_ready` / `_data_fallback` / `_disabled`). El banner muestra las
+  dos estrategias; el snapshot del runtime y `/diagnostics/market-data` incluyen
+  `portfolioStrategies.trend_ensemble`.
+- Puerto `HistoricalMarketDataPort` (velas por rango y funding histórico, públicos) en el
+  exchange; el exchange sin claves los reenvía.
+- **`npm run ops:shadow:trend-report`**: rendimiento de papel (rentabilidad, Sharpe con IC,
+  drawdown, rotación, costes, funding) y seguimiento frente al motor de research con los
+  archivos públicos; marca divergencias (código 2). Offline salvo `--download`.
+- Primer arranque con trend-ensemble: descarga una vez ~7 años de velas 1h de 12
+  símbolos (~8–10 min, 1 s entre páginas) a `data/trend-ensemble/market/`.
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`

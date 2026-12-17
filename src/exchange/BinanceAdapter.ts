@@ -226,6 +226,9 @@ import type { RawWebSocket } from '../market-data/MarketDataHub';
 import type {
   BinanceDepthDiffEvent,
   BinanceDepthSnapshot,
+  FundingRateEvent,
+  HistoricalKline,
+  HistoricalMarketDataPort,
   LiveCandleUpdate,
 } from '../market-data/MarketData';
 
@@ -256,7 +259,7 @@ export interface BinanceExchangeOptions {
   userDataSocketFactory?: (url: string) => RawWebSocket;
 }
 
-export class BinanceExchange implements Exchange {
+export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
   /** Server-time offset; every signed request is stamped with `clock.now()`. */
   readonly clock: ServerClock = new ServerClock({
     fetchServerTime: () => this.fetchServerTimeForClock(),
@@ -712,6 +715,56 @@ export class BinanceExchange implements Exchange {
     const snapshot: FundingSnapshot = { rate, nextFundingTime };
     this.fundingCache.set(symbol, { snapshot, ts: now });
     return snapshot;
+  }
+
+  /** Public klines from `startTimeMs` (inclusive), oldest first; includes the forming one. */
+  async getKlinesRange(
+    symbol: string,
+    interval: string,
+    startTimeMs: number,
+    limit: number,
+  ): Promise<HistoricalKline[]> {
+    // Binance weight of /fapi/v1/klines grows with the limit (1/2/5/10).
+    const weight = limit < 100 ? 1 : limit < 500 ? 2 : limit <= 1000 ? 5 : 10;
+    const raw = await this.runIndependentRead(
+      () =>
+        this.cli.futuresCandles({
+          symbol,
+          interval: interval as any,
+          startTime: startTimeMs,
+          limit,
+        }),
+      weight,
+      'klines_range',
+      'normal',
+    );
+    return raw.map((c) => ({
+      openTime: Number(c.openTime),
+      closeTime: Number(c.closeTime),
+      open: Number(c.open),
+      high: Number(c.high),
+      low: Number(c.low),
+      close: Number(c.close),
+      volume: Number(c.volume),
+    }));
+  }
+
+  /** Public funding history from `startTimeMs` (inclusive), oldest first. */
+  async getFundingRateHistory(
+    symbol: string,
+    startTimeMs: number,
+    limit: number,
+  ): Promise<FundingRateEvent[]> {
+    const data = await this.runIndependentRead(
+      () => this.cli.futuresFundingRate({ symbol, startTime: startTimeMs, limit }),
+      DEFAULT_REQUEST_WEIGHT,
+      'funding_rate_history',
+      'normal',
+    );
+    return (Array.isArray(data) ? data : []).map((entry) => ({
+      fundingTime: Number(entry.fundingTime),
+      fundingRate: Number(entry.fundingRate),
+    }));
   }
 
   async getBasisSnapshot(symbol: string): Promise<BasisSnapshot> {

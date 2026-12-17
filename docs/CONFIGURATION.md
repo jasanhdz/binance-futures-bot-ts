@@ -88,6 +88,8 @@ combina `environment: mainnet` con `mode: live`.
     `exit_structural_lock_progress` en (0, 1));
   - `testnet_faults` con cualquier valor distinto de 0 y `bot.environment: mainnet` →
     error;
+  - `strategies.trend_ensemble.mode: live` → error (no soportado);
+    `strategies.trend_ensemble.symbols` solo del U12 congelado y sin duplicados;
   - `mode: live` sin claves del entorno → error (warning en `config:check`/`--check`).
 - Los errores se listan todos juntos; el proceso sale con código 1.
 
@@ -121,7 +123,7 @@ Columnas: tipo y rango aceptado, default del esquema, significado, y valor en
 | ----- | ---- | ------- | ----------- | ------- |
 | `bot.name` | string no vacío | `micro-burst` | Etiqueta en logs y banner. | |
 | `bot.environment` | `testnet` \| `mainnet` | `testnet` | Venue de Binance. | `mainnet` |
-| `bot.mode` | `off` \| `shadow` \| `live` | `shadow` | `off`: no evalúa (sí supervisa posiciones); `shadow`: evalúa y registra, nunca envía órdenes; `live`: envía órdenes reales. | |
+| `bot.mode` | `off` \| `shadow` \| `live` | `shadow` | `off`: no evalúa (sí supervisa posiciones); `shadow`: evalúa y registra, nunca envía órdenes; `live`: envía órdenes reales. Es el **techo** de cada estrategia (`off` < `shadow` < `live`): el `mode` de una estrategia solo puede bajarlo. | |
 
 ### `universe`
 
@@ -157,6 +159,7 @@ configurables**: están en `defaultMicroBurstConfig()` (`MicroBurstTypes.ts`).
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
+| `mode` | `off` \| `shadow` \| `live`, opcional | (sigue a `bot.mode`) | Interruptor propio de micro-burst bajo el techo de `bot.mode`: el modo efectivo es el menor de los dos. Sin la clave, micro-burst hace lo de siempre (sigue a `bot.mode`). Sirve para apagar micro (`off`) sin tocar trend-ensemble. | (omitida) |
 | `symbol_overrides` | mapa símbolo → objeto | `{}` | Ajustes por símbolo; cada símbolo debe estar en `universe.symbols`. | |
 | `symbol_overrides.<SYM>.enabled` | booleano | `true` | `false`: el símbolo se supervisa pero micro-burst no lo evalúa ni opera. | |
 | `symbol_overrides.<SYM>.btc_conflict_threshold_bps` | número > 0, opcional | (30) | Umbral de conflicto con BTC para ese símbolo. | |
@@ -217,6 +220,26 @@ las rutas relativas se resuelven contra `runtime.data_dir`; las absolutas se res
 | `max_active_segment_bytes` | entero > 0, opcional | — | Rotación por bytes. | |
 | `max_active_segment_duration_ms` | entero > 0, opcional | — | Rotación por tiempo. | |
 | `durability_flush_interval_ms` | entero > 0, opcional | — | Intervalo de flush durable. | |
+
+### `strategies.trend_ensemble`
+
+Cartera de papel de la candidata congelada `ens-1d-LS` (H1), solo shadow. Ver
+[strategies/trend-ensemble.md](strategies/trend-ensemble.md). Las reglas, el tamaño por
+volatilidad (20 %), el tope de apalancamiento (2×), la banda de no-operar (25 %) y el
+modelo de costes **no son claves**: están congelados en
+`src/strategies/trend-ensemble/domain/TrendEnsembleDefinition.ts` (huella
+`f6ae7b1b09934df4`). Como la sección es `.strict()`, intentar fijarlos desde el YAML es un
+error de arranque (lo comprueba un test).
+
+| Clave | Tipo | Default | Significado | mainnet |
+| ----- | ---- | ------- | ----------- | ------- |
+| `mode` | `off` \| `shadow` | `off` | `shadow`: cartera de papel con datos públicos reales, nunca envía órdenes. **`live` no está soportado** (el esquema lo rechaza). `bot.mode: off` la apaga. | `shadow` |
+| `paper_equity_usdt` | número > 0 | `10000` | Equity inicial de la cartera de papel. Cambiarlo con estado ya guardado desactiva la estrategia (`STATE_INCOMPATIBLE_WITH_CONFIG`): hace falta otro directorio de estado. | |
+| `rebalance_delay_ms` | entero 30000–21600000 | `120000` | Espera tras el cierre diario de las 00:00 UTC antes de rebalancear (que Binance haya publicado la vela y el funding de las 00:00). | |
+| `symbols` | lista de símbolos de U12, ≥ 1, sin duplicados | U12 | Universo. Por defecto el U12 congelado (BTC ETH BNB SOL XRP ADA DOGE LINK LTC AVAX DOT TRX, USDT). Un subconjunto (p. ej. tras un *delisting*) ya no es la candidata de research y el banner lo avisa. No hace falta que estén en `universe.symbols`. | U12 |
+
+En `config/bot.yaml` (testnet) también está en `shadow`, pero con datos de testnet: solo
+sirve de prueba de humo. En `config/bot.testnet-live.yaml` está en `off`.
 
 ### `protection`
 
@@ -307,6 +330,7 @@ lectura (nunca envía órdenes).
 | `telegram.notifications.startup` | booleano | `true` | Banner de arranque. | |
 | `telegram.notifications.trades` | booleano | `true` | Entradas, salidas y posiciones. | |
 | `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados). | |
+| `telegram.notifications.trend_daily_summary` | booleano | `true` | Resumen diario de la cartera de papel de trend-ensemble (equity, retorno, drawdown, pesos), si la estrategia corre. | |
 | `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
 | `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
 

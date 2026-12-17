@@ -20,6 +20,7 @@ the Binance read-only credentials of `research:audit:account`, loaded through
 | `edge/`    | Strategy-agnostic edge tooling on public trades: breakeven/paths, control baselines, maker simulation, horizon grid, CSV returns.                                |
 | `backtest/` | Generic multi-symbol candle backtester (next-bar execution, fees/slippage/funding, vol targeting, leverage cap, controls, walk-forward) and the pre-registered studies. |
 | `monitor/` | Monthly re-run of the frozen candidates on new public data (no retuning); report, history and optional Telegram summary. |
+| `shadow/`  | `npm run ops:shadow:trend-report`: evaluation of the bot's trend-ensemble shadow (paper performance + tracking against this engine on the public archives). |
 | `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
 | `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
 | `bench/`   | Offline synthetic market-data replay benchmark (order book, aggTrade buffer, micro context build, outcome tracker) and a `.cpuprofile` summarizer. |
@@ -90,7 +91,7 @@ funding events and a strategy `(history up to bar t) → targets`; targets are e
 the next bar open, and the strategy API cannot reach later bars (tested). Any future
 candle strategy can reuse it through `Strategy` / `perSymbol` in `backtest/strategies.ts`.
 Studies: [trend-following v1](../docs/research/reports/2026-12-trend-following-v1.md), [cross-sectional momentum v1](../docs/research/reports/2026-12-xsmom-v1.md), [funding carry v1](../docs/research/reports/2026-12-funding-carry-v1.md), [trend spot-history v1](../docs/research/reports/2026-12-trend-spot-history-v1.md), [reversal v1](../docs/research/reports/2026-12-reversal-v1.md).
-The frozen trend candidate is defined once in `backtest/trendCandidate.ts` (re-exported with the funding candidate by `backtest/frozenCandidates.ts`); the monitor (`monitor/`, cron wrapper `scripts/monthly-candidate-monitor.sh`) is documented in [MONITORING.md](../docs/research/MONITORING.md).
+The frozen trend candidate is defined once in the bot's domain, `src/strategies/trend-ensemble/domain/` (rules, signals, sizing, daily bars), because the bot runs it in shadow; `backtest/trendCandidate.ts`, `strategies.ts`, `bars.ts` and `engine.ts` import it from there (research may import `src/`, never the reverse) and `backtest/frozenCandidates.ts` re-exports it with the funding candidate. `backtest/trendEnsembleParity.test.ts` checks that the bot's shadow executor and this engine produce identical targets and equity (set `TREND_PARITY_CACHE_DIR` to the public cache to repeat it on U12). The monitor (`monitor/`, cron wrapper `scripts/monthly-candidate-monitor.sh`) is documented in [MONITORING.md](../docs/research/MONITORING.md).
 
 Signals are JSONL of `{id, source, symbol, ts, side, entryRef?, stopPrice?, targetPrice?,
 stopBps?, targetBps?, levelPrice?}`; any future strategy that writes this shape can reuse

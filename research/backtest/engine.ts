@@ -20,9 +20,25 @@
  */
 import type { FundingEvent } from '../lib/costs';
 import type { Panel } from './bars';
-import { DAY_MS } from './bars';
+import {
+  type CostConfig,
+  DEFAULT_COSTS,
+  type SizingConfig,
+} from '../../src/strategies/trend-ensemble/domain/TrendEnsembleDefinition';
+import {
+  HARD_MAX_GROSS_LEVERAGE,
+  type RiskEstimate,
+  applyVolTarget,
+  barsPerYear,
+  capGrossLeverage,
+  estimateRisk as estimatePanelRisk,
+  rebalanceDecision,
+  roundFundingTime,
+} from '../../src/strategies/trend-ensemble/domain/TrendSizing';
 
-export const HARD_MAX_GROSS_LEVERAGE = 3;
+// Cost model, sizing (vol target, gross cap, no-trade band) and their constants are shared
+// with the bot's paper portfolio of the frozen trend candidate (single source of truth).
+export { type CostConfig, DEFAULT_COSTS, HARD_MAX_GROSS_LEVERAGE, type SizingConfig, barsPerYear };
 
 /** Read-only history of one symbol from its first listed bar up to the current bar t. */
 export interface SymbolHistory {
@@ -66,50 +82,6 @@ export type StrategyStep = (context: StrategyContext) => Targets;
 export interface Strategy {
   readonly name: string;
   create(symbols: readonly string[]): StrategyStep;
-}
-
-export interface CostConfig {
-  /** Taker fee per side, bps of traded notional (no rebates). */
-  readonly takerFeeBps: number;
-  /** Adverse slippage per side, bps of traded notional. */
-  readonly slippageBps: number;
-  /** Extra slippage = coef × trailing per-bar volatility (bps). 0 disables it. */
-  readonly slippageVolCoef: number;
-  /** Multiplier on funding cash flows (1 = actual, 0 = ignore funding). */
-  readonly fundingMultiplier: number;
-  /** Per-symbol taker fee overrides (bps), e.g. a spot leg priced at spot fees. */
-  readonly takerFeeBpsBySymbol?: Readonly<Record<string, number>>;
-}
-
-export const DEFAULT_COSTS: CostConfig = Object.freeze({
-  takerFeeBps: 5,
-  slippageBps: 3,
-  slippageVolCoef: 0,
-  fundingMultiplier: 1,
-});
-
-export interface SizingConfig {
-  /**
-   * `fixed`: targets are portfolio weights (notional / equity).
-   * `volTarget`: targets are signals; weight_i = signal_i · targetVol / σ_i / N, then
-   * (optionally) scaled so the portfolio's trailing volatility equals `targetVol`.
-   */
-  readonly mode: 'fixed' | 'volTarget';
-  /** Annualized volatility target (0.2 = 20 %). */
-  readonly targetVol: number;
-  /** Trailing bars used to estimate volatility and covariance. */
-  readonly volLookbackBars: number;
-  /** Scale inverse-vol weights to the portfolio target using the trailing covariance. */
-  readonly portfolioScaling: boolean;
-  /** Cap on Σ|weight|; never above `HARD_MAX_GROSS_LEVERAGE`. */
-  readonly maxGrossLeverage: number;
-  /** Recompute the covariance every N bars (1 = every bar). */
-  readonly covarianceEveryBars: number;
-  /**
-   * No-trade band: an existing same-sign position is resized only when
-   * |target − current| > band · |current|. Entries, exits and flips always trade.
-   */
-  readonly rebalanceBand: number;
 }
 
 export const DEFAULT_SIZING: SizingConfig = Object.freeze({
@@ -228,16 +200,6 @@ function resolveSizing(partial: Partial<SizingConfig> | undefined): SizingConfig
   return sizing;
 }
 
-/** Bars per year for an interval (crypto trades 365 days a year). */
-export function barsPerYear(intervalMs: number): number {
-  return (365 * DAY_MS) / intervalMs;
-}
-
-function roundFundingTime(timeMs: number): number {
-  // Archive timestamps sometimes carry a few ms of jitter after the hour.
-  return Math.round(timeMs / 60_000) * 60_000;
-}
-
 export function runBacktest(config: BacktestConfig): BacktestResult {
   const { panel } = config;
   const costs = { ...DEFAULT_COSTS, ...config.costs };
@@ -306,41 +268,19 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
   let cachedVol: Record<string, number> = {};
   let cachedCov: Record<string, Record<string, number>> = {};
 
+  const firstIndexBySymbol: Record<string, number> = {};
+  for (const symbol of symbols) firstIndexBySymbol[symbol] = panel.series[symbol].firstIndex;
   const estimateRisk = (t: number): void => {
-    const lookback = sizing.volLookbackBars;
-    const eligible = symbols.filter((symbol) => {
-      const first = panel.series[symbol].firstIndex;
-      return t - lookback >= first;
-    });
-    const means: Record<string, number> = {};
-    for (const symbol of eligible) {
-      const r = returns[symbol];
-      let sum = 0;
-      for (let k = t - lookback + 1; k <= t; k += 1) sum += r[k];
-      means[symbol] = sum / lookback;
-    }
-    const vol: Record<string, number> = {};
-    const cov: Record<string, Record<string, number>> = {};
-    for (let a = 0; a < eligible.length; a += 1) {
-      const sa = eligible[a];
-      cov[sa] = cov[sa] ?? {};
-      for (let b = a; b < eligible.length; b += 1) {
-        const sb = eligible[b];
-        const ra = returns[sa];
-        const rb = returns[sb];
-        let sum = 0;
-        for (let k = t - lookback + 1; k <= t; k += 1) {
-          sum += (ra[k] - means[sa]) * (rb[k] - means[sb]);
-        }
-        const value = (sum / (lookback - 1)) * perYear;
-        cov[sa][sb] = value;
-        cov[sb] = cov[sb] ?? {};
-        cov[sb][sa] = value;
-      }
-      vol[sa] = Math.sqrt(cov[sa][sa]);
-    }
-    cachedVol = vol;
-    cachedCov = cov;
+    const risk: RiskEstimate = estimatePanelRisk(
+      symbols,
+      returns,
+      firstIndexBySymbol,
+      t,
+      sizing.volLookbackBars,
+      perYear,
+    );
+    cachedVol = risk.vol;
+    cachedCov = risk.cov;
     covarianceIndex = t;
   };
 
@@ -355,32 +295,10 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
     } else {
       if (t - covarianceIndex >= sizing.covarianceEveryBars) estimateRisk(t);
       const eligible = Object.keys(cachedVol).filter((symbol) => cachedVol[symbol] > 0);
-      const count = eligible.length;
-      if (count === 0) return result;
-      for (const symbol of eligible) {
-        const value = raw[symbol];
-        if (!Number.isFinite(value) || value === 0) continue;
-        const signal = Math.max(-1, Math.min(1, value));
-        result[symbol] = (signal * sizing.targetVol) / cachedVol[symbol] / count;
-      }
-      if (sizing.portfolioScaling) {
-        const active = eligible.filter((symbol) => result[symbol] !== 0);
-        let variance = 0;
-        for (const a of active) {
-          for (const b of active) variance += result[a] * result[b] * cachedCov[a][b];
-        }
-        if (variance > 0) {
-          const scale = sizing.targetVol / Math.sqrt(variance);
-          for (const symbol of active) result[symbol] *= scale;
-        }
-      }
+      if (eligible.length === 0) return result;
+      applyVolTarget(result, raw, { vol: cachedVol, cov: cachedCov }, sizing);
     }
-    let gross = 0;
-    for (const symbol of symbols) gross += Math.abs(result[symbol]);
-    if (gross > sizing.maxGrossLeverage) {
-      const scale = sizing.maxGrossLeverage / gross;
-      for (const symbol of symbols) result[symbol] *= scale;
-    }
+    capGrossLeverage(result, symbols, sizing.maxGrossLeverage);
     return result;
   };
 
@@ -492,15 +410,8 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
         weights[symbol][t] = weight;
         const current = q * price;
         const target = weight * equityAtOpen;
-        const flips = current !== 0 && target !== 0 && Math.sign(current) !== Math.sign(target);
-        const enters = current === 0 && target !== 0;
-        const exits = current !== 0 && target === 0;
-        const resize =
-          current !== 0 &&
-          target !== 0 &&
-          !flips &&
-          Math.abs(target - current) > sizing.rebalanceBand * Math.abs(current);
-        if (!(flips || enters || exits || resize)) continue;
+        const { flips, exits, trade } = rebalanceDecision(current, target, sizing.rebalanceBand);
+        if (!trade) continue;
         const delta = target / price - q;
         if (delta === 0) continue;
         const traded = Math.abs(delta) * price;

@@ -78,10 +78,22 @@ lógico por commit; los cambios de formato van aparte.
 
 ## Añadir una estrategia nueva
 
-Hoy el runtime está especializado en micro-burst (`MicroEntryExecutor`,
-`StrategyRuntimeCoordinator`, `PositionSupervisor` conocen micro-burst). Añadir otra
-estrategia es un cambio de arquitectura: abre primero una propuesta (issue o ADR en
-`docs/decisions/`). Pasos orientativos:
+Hay dos tipos de estrategia:
+
+- **De entrada** (como micro-burst): propone operaciones sueltas con stop. El runtime de
+  ejecución live está especializado en micro-burst (`MicroEntryExecutor`,
+  `StrategyRuntimeCoordinator`, `PositionSupervisor`); añadir otra es un cambio de
+  arquitectura: abre primero una propuesta (issue o ADR en `docs/decisions/`) y sigue los
+  pasos de abajo.
+- **De cartera** (como trend-ensemble): devuelve pesos objetivo por símbolo una vez por
+  barra (`src/strategies/PortfolioStrategy.ts`). Se programa con
+  `src/runtime/DailyPortfolioScheduler.ts` y hoy solo existe un ejecutor de papel
+  (shadow); el modelo a copiar es `src/strategies/trend-ensemble/` y su cableado en
+  `src/bootstrap/TrendEnsembleComposition.ts`. Si viene de research, el dominio vive en
+  `src/` y research lo importa (nunca al revés), con un test de paridad bot = research
+  (ver `research/backtest/trendEnsembleParity.test.ts`).
+
+Pasos orientativos para una estrategia de entrada:
 
 1. **Investigación primero.** Que cumpla el proceso de [docs/RESEARCH.md](docs/RESEARCH.md)
    en shadow/replay antes de pensar en live.

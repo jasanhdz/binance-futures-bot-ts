@@ -77,6 +77,7 @@ docker stop -t 30 micro-burst-bot
 | Journals | `data/runtime/{entry,stop,close}-mutations-*.jsonl` (+ `.lock` mientras corre) |
 | Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
 | Black box | `data/strategy-blackbox/` |
+| Shadow de trend-ensemble | `data/trend-ensemble/` (`state.json`, `days.jsonl`, `market/`) |
 | Diagnóstico de mercado | `curl http://127.0.0.1:8010/diagnostics/market-data` |
 | Salud | `curl -i http://127.0.0.1:8010/health` y `curl -i http://127.0.0.1:8010/ready` |
 | Contador de arranques | `data/boot-history.json` (marcas de tiempo de los últimos arranques) |
@@ -157,6 +158,72 @@ Sin claves API para el entorno, shadow/off arranca con el exchange solo público
 `position_external_position_ownership_read_failed`, `startup_wallet_balance_unavailable` ni
 `entry_account_snapshot_unavailable`. El balance que se muestra es el de papel
 (`execution.shadow_paper_equity_usdt`).
+
+## Shadow de trend-ensemble
+
+La cartera de papel de `ens-1d-LS` ([estrategia](strategies/trend-ensemble.md)) corre
+dentro del mismo proceso que micro-burst cuando `strategies.trend_ensemble.mode: shadow`
+y `bot.mode` no es `off`. Nunca envía órdenes y no necesita claves (solo datos públicos).
+
+**Desplegar o actualizar** (el proceso de pm2 del shadow de mainnet se llama
+`micro-burst-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
+--env-file /dev/null`):
+
+```bash
+git pull                     # o el commit a desplegar
+npm ci && npm run check
+npm run build
+node dist/main.js --check --env-file /dev/null --config config/bot.mainnet.yaml
+#   → debe mostrar "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
+pm2 restart micro-burst-shadow
+pm2 logs micro-burst-shadow --lines 200 | grep trend_ensemble
+```
+
+**Primer arranque.** Descarga una vez ~7 años de velas 1h de los 12 símbolos (~480
+páginas, 1 s entre páginas: unos 8–10 min) y las guarda en `data/trend-ensemble/market/`;
+después solo pide las horas nuevas. La cartera empieza en el último cierre diario
+(`trend_ensemble_paper_started`) con `paper_equity_usdt`, y rebalancea por primera vez a
+la apertura siguiente.
+
+**Qué mirar cada día** (líneas del log, todas con `strategy: TREND_ENSEMBLE`):
+
+| Evento | Cuándo | Qué comprobar |
+| ------ | ------ | ------------- |
+| `trend_ensemble_targets_computed` | Tras cada cierre diario | Pesos por símbolo; exposición bruta ≤ 2. |
+| `trend_ensemble_rebalanced` | Justo después | Fills de papel al precio de apertura (`priceSources`: `NEXT_DAY_KLINE_OPEN` en directo, `PANEL_OPEN` al recuperar días, `FORWARD_FILL` si faltaron datos), comisiones y deslizamiento. |
+| `trend_ensemble_funding_accrued` | Si había posición | Funding pagado (+) o cobrado (−) por evento real. |
+| `trend_ensemble_daily_summary` | Cada día | Equity, retorno del día, drawdown, exposición, pesos. |
+| `trend_ensemble_data_not_ready` | 00:02–06:00 UTC | Binance aún no publicó la vela/funding: se reintenta cada 5 min. Normal si es puntual. |
+| `trend_ensemble_data_fallback` | ≥ 6 h tras el cierre | Faltó un dato y se aplicó el relleno de research (ver [estrategia](strategies/trend-ensemble.md#datos-que-faltan)). Revisar. |
+| `trend_ensemble_disabled` | Al arrancar | El estado guardado no cuadra con la config (otro `paper_equity_usdt`, otros símbolos) o no se puede leer. La estrategia queda parada; micro-burst sigue. |
+| `daily_portfolio_job_failed` | — | Error de red u otro; se reintenta cada 5 min. |
+
+También: Telegram envía el resumen diario si `telegram.notifications.trend_daily_summary`
+está activo, y `curl http://127.0.0.1:8010/diagnostics/market-data` incluye
+`portfolioStrategies.trend_ensemble` (equity, posiciones, últimos pesos, próximo run).
+
+**Caídas.** Al volver, el bot procesa los días perdidos en orden (cada día una sola vez,
+con la apertura real del día siguiente). No hay que hacer nada.
+
+**Informe de evaluación** (offline; lee `data/trend-ensemble/` y la caché pública de
+research):
+
+```bash
+npm run ops:shadow:trend-report -- --data-dir data                 # todo el shadow
+npm run ops:shadow:trend-report -- --since 2027-01-01 --out /tmp/trend.md
+npm run ops:shadow:trend-report -- --download   # baja antes los archivos públicos que falten
+```
+
+Muestra rentabilidad, Sharpe (con IC a partir de 60 días), drawdown, rotación, costes y
+funding, junto a la referencia del backtest, y **el seguimiento frente a research**: vuelve
+a correr el motor de research con los mismos días y los archivos públicos de
+data.binance.vision. Debe dar diferencia ~0; si marca `DIVERGENCIA` (código de salida 2)
+es un problema de implementación o de datos, no de mercado: guardar el informe y revisar
+antes de seguir. Los días que data.binance.vision aún no publicó salen como "sin datos
+públicos todavía".
+
+**Empezar de cero** (p. ej. cambiar `paper_equity_usdt`): parar el bot y **mover** (no
+borrar) `data/trend-ensemble/` a otro nombre; al arrancar empieza una cartera nueva.
 
 ## Validación en testnet
 

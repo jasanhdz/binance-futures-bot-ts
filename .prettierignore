@@ -16,3 +16,5 @@ CONTRIBUTING.md
 CHANGELOG.md
 .claude/
 research/data/cache/
+# Generated market-data fixtures (kept compact).
+research/backtest/fixtures/*.json
