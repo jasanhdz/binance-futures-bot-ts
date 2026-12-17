@@ -83,6 +83,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | `npm run ops:shadow:trend-report -- [--data-dir data] [--since YYYY-MM-DD]` | Evaluación del shadow de trend-ensemble (rendimiento de papel y seguimiento frente a research), offline. Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#shadow-de-trend-ensemble). |
 | `npm run check` | Typecheck + lint + formato + tests (lo mismo que CI, salvo build y validaciones). |
 | `npm test` / `npm run test:watch` | Tests (vitest, offline). |
+| `npm run test:stress -- [--rounds N] [--parallel P] [rutas]` | Caza de tests intermitentes: repite suites (por defecto las e2e del simulador) en paralelo y con orden aleatorio. Solo local. |
 | `npm run typecheck`, `npm run lint`, `npm run lint:fix`, `npm run format`, `npm run format:check` | Calidad de código por separado. |
 | `npm run research:*` | Herramientas offline de investigación. Ver [docs/RESEARCH.md](docs/RESEARCH.md) y [research/README.md](research/README.md). |
 

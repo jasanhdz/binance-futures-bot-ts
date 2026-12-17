@@ -148,7 +148,12 @@ operación (entrada, stop, salida, cierre, reconciliación, ledger, halts).
   para arrancar otra instancia sobre el mismo directorio.
 - **Tiempo:** `useSimClock()` instala temporizadores falsos (`setTimeout`, `setInterval`,
   `Date` y `performance.now`); `settle(promesa)` avanza el reloj a pasos dejando pasar la
-  E/S real, y `elapse(ms)` deja correr el tiempo simulado. No uses `sleep` reales.
+  E/S real, y `elapse(ms)` deja correr el tiempo simulado. No uses `sleep` reales. El
+  reloj solo avanza cuando no queda E/S de ficheros en vuelo y lo mueve un único ayudante
+  a la vez (`settle(bot.reconcile())` no lo avanza dos veces), así que la línea temporal
+  simulada es idéntica en cada ejecución, aunque la máquina vaya cargada. Dos
+  observaciones del mismo símbolo en el mismo milisegundo simulado cuentan como una: si
+  el test necesita una observación nueva, avanza el tiempo antes (`elapse`).
 - Las aserciones van sobre efectos observables: estado del exchange
   (`position`, `workingStops`, `trades`, `calls`), estado del símbolo (`state()`), ledger
   (`composed.microNetLossLedger.snapshot()`), historial en `logsDir` y eventos de log
@@ -168,6 +173,10 @@ await settle(bot.stop());
 
 Ver `src/testing/sim/ExecutionLifecycle.e2e.test.ts` para los escenarios existentes. La
 suite completa tarda ~2 s; mantén cada escenario por debajo de un segundo real.
+
+Para cazar tests intermitentes: `npm run test:stress` ejecuta las suites e2e varias veces
+en paralelo y con orden aleatorio (`-- --rounds 10 --parallel 6 <rutas>` para otras
+suites). vitest corre con `retry: 0`: un test intermitente se arregla, no se reintenta.
 
 ## Checklist de PR
 

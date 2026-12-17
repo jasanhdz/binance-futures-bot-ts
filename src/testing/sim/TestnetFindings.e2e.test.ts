@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeBinanceExchange, type FakeBinanceExchangeOptions } from './FakeBinanceExchange';
 import {
   SIM_SYMBOL,
+  elapse,
   settle,
   startSimulatedBot,
   useSimClock,
@@ -87,6 +88,9 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
     await settle(bot.supervise());
     expect(bot.state().microProtectionBlocked).not.toBe(true);
+    // The next observation comes one supervision tick later: the exit policy ignores an
+    // observation that does not advance past the previous one (nonAdvancingObservation).
+    await elapse(2_000);
     bot.exchange.setMarkPrice(SIM_SYMBOL, 101.6);
     await settle(bot.supervise());
     expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();

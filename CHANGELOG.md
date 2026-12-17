@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — suite de tests sin intermitencias
+
+- **Simulador e2e determinista:** el reloj falso solo avanza sin E/S de ficheros en vuelo
+  y con un único ayudante moviéndolo; `bot.supervise()` espera el lock del símbolo en vez
+  de sondearlo. El test F7 de salida por política enviaba dos observaciones en el mismo
+  milisegundo simulado (la política ignora la segunda) y solo pasaba si la carga de la
+  máquina movía el reloj; ahora espera un tick.
+- **Estado global entre tests:** la ventana de baneo REST (418/429) se reinicia antes de
+  cada test; `DepthSnapshotCoordinator.test.ts` dependía del orden.
+- **Esperas reales en tests de telemetría micro-burst:** `MicroBurstStorage` y
+  `MicroBurstProspectiveExitRuntime` esperan al evento (turnos de drenaje, escrituras
+  pendientes del journal) en vez de dormir 10-25 ms, y la comprobación "publicar no
+  espera a la persistencia" ya no es un presupuesto de reloj (< 25 ms) sino estructural.
+- `npm run test:stress` (local) repite suites en paralelo y con orden aleatorio; vitest
+  sigue con `retry: 0`. Sin cambios de comportamiento del bot.
+
 ## Unreleased — correcciones de la segunda ejecución en testnet (N1–N5)
 
 Detalle y mapa a commits en

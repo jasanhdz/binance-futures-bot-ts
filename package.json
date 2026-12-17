@@ -15,6 +15,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:stress": "node scripts/test-stress.mjs",
     "config:check": "ts-node src/config/configCheck.ts",
     "risk:reset": "ts-node src/risk/RiskResetCli.ts",
     "ops:testnet:force-entry": "ts-node src/ops/TestnetForceEntryCli.ts",
