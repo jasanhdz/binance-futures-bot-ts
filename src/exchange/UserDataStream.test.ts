@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RawWebSocket } from '../market-data/MarketDataHub';
 import { UserDataStream } from './UserDataStream';
+import { createWsWebSocket, type WsSocket } from '../market-data/WsWebSocketFactory';
+import { parseUserDataEvent } from './AccountState';
 import {
   ACCOUNT_UPDATE_OPEN,
   LISTEN_KEY_EXPIRED,
@@ -175,5 +177,32 @@ describe('UserDataStream', () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(h.sockets).toHaveLength(1);
     await h.stream.stop();
+  });
+
+  it('processes Buffer payloads from the real ws wrapper (testnet 2026-12, F4)', async () => {
+    const listeners = new Map<string, (...args: any[]) => void>();
+    const wsSocket: WsSocket = {
+      close: () => listeners.get('close')?.(1000, Buffer.from('')),
+      on: (event: string, listener: (...args: any[]) => void) => listeners.set(event, listener),
+    } as WsSocket;
+    const h = harness({ webSocketFactory: (url) => createWsWebSocket(url, () => wsSocket) });
+    await h.stream.start();
+    listeners.get('open')!();
+    // ws v8 hands text frames over as Buffer.
+    listeners.get('message')!(Buffer.from(JSON.stringify(ORDER_TRADE_UPDATE_STOP_FILLED)));
+    listeners.get('message')!(Buffer.from(JSON.stringify(ACCOUNT_UPDATE_OPEN)));
+    expect(h.events.map((event) => (event as { type: string }).type)).toEqual([
+      'ORDER_TRADE_UPDATE',
+      'ACCOUNT_UPDATE',
+    ]);
+    expect(logger.warn).not.toHaveBeenCalledWith('user_data_ws_invalid_message', {});
+    await h.stream.stop();
+  });
+
+  it('parses raw UTF-8 bytes as well as text', () => {
+    expect(parseUserDataEvent(Buffer.from(JSON.stringify(ACCOUNT_UPDATE_OPEN)))).toEqual({
+      type: 'ACCOUNT_UPDATE',
+      raw: ACCOUNT_UPDATE_OPEN,
+    });
   });
 });

@@ -4,6 +4,9 @@ import {
   ACCOUNT_CONFIG_UPDATE_LEVERAGE,
   ACCOUNT_UPDATE_CLOSED,
   ACCOUNT_UPDATE_OPEN,
+  ALGO_UPDATE_STOP_FINISHED,
+  ALGO_UPDATE_STOP_NEW,
+  ALGO_UPDATE_STOP_TRIGGERED,
   LISTEN_KEY_EXPIRED,
   ORDER_TRADE_UPDATE_NEW,
   ORDER_TRADE_UPDATE_STOP_FILLED,
@@ -108,6 +111,58 @@ describe('AccountState', () => {
     });
     expect(state.position('ETHUSDT', 'LONG')).toBeNull();
     expect(state.usdt()?.walletBalance).toBe(994.9);
+  });
+
+  it('wakes supervision once when an algo stop triggers (ALGO_UPDATE, testnet 2026-12 F11)', () => {
+    const now = { value: 1_700_000_000_000 };
+    const state = seeded(now);
+    const events: AccountStateEvent[] = [];
+    state.onEvent((event) => events.push(event));
+    state.apply(parseUserDataEvent(ACCOUNT_UPDATE_OPEN)!);
+    state.apply(parseUserDataEvent(ALGO_UPDATE_STOP_NEW)!);
+    expect(events.map((event) => event.kind)).toEqual(['POSITION_CHANGED']);
+    state.apply(parseUserDataEvent(ALGO_UPDATE_STOP_TRIGGERED)!);
+    state.apply(parseUserDataEvent(ALGO_UPDATE_STOP_FINISHED)!);
+    expect(events.map((event) => event.kind)).toEqual(['POSITION_CHANGED', 'PROTECTIVE_FILL']);
+    expect(events[1]).toMatchObject({
+      symbol: 'ETHUSDT',
+      order: {
+        source: 'ALGO_UPDATE',
+        conditional: true,
+        clientOrderId: 'bot_sl_0123456789abcdef0123456789ab',
+        orderId: '8886774',
+        status: 'TRIGGERED',
+        closePosition: true,
+      },
+    });
+    // The position is about to change: no stream answer until its ACCOUNT_UPDATE.
+    expect(state.position('ETHUSDT', 'LONG')).toBeUndefined();
+    state.apply(parseUserDataEvent(ACCOUNT_UPDATE_CLOSED)!);
+    expect(state.position('ETHUSDT', 'LONG')).toBeNull();
+  });
+
+  it('marks a reduce-only market close as non-conditional (not a stop fill)', () => {
+    const now = { value: 1_700_000_000_000 };
+    const state = seeded(now);
+    const events: AccountStateEvent[] = [];
+    state.onEvent((event) => events.push(event));
+    state.apply(
+      parseUserDataEvent({
+        ...ORDER_TRADE_UPDATE_STOP_FILLED,
+        o: {
+          ...ORDER_TRADE_UPDATE_STOP_FILLED.o,
+          c: 'bot_cl_0123456789abcdef0123456789',
+          o: 'MARKET',
+          ot: 'MARKET',
+          cp: false,
+          R: true,
+        },
+      })!,
+    );
+    expect(events[0]).toMatchObject({
+      kind: 'PROTECTIVE_FILL',
+      order: { source: 'ORDER_TRADE_UPDATE', conditional: false },
+    });
   });
 
   it('is dirty after an order mutation until a newer ACCOUNT_UPDATE arrives', () => {

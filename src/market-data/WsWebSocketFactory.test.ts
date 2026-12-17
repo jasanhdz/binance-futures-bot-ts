@@ -42,7 +42,8 @@ describe('createWsWebSocket', () => {
     socket.emit('close', 1000, reason);
 
     expect(onopen).toHaveBeenCalledWith({});
-    expect(onmessage).toHaveBeenCalledWith({ data: Buffer.from('{"price":"100"}') });
+    // ws v8 text frames arrive as Buffer: consumers get the UTF-8 text (F4).
+    expect(onmessage).toHaveBeenCalledWith({ data: '{"price":"100"}' });
     expect(onerror).toHaveBeenCalledWith(error);
     expect(onclose).toHaveBeenCalledWith({ code: 1000, reason });
 
@@ -62,5 +63,20 @@ describe('createWsWebSocket', () => {
       if (originalWebSocket) Object.defineProperty(globalThis, 'WebSocket', originalWebSocket);
       else delete (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
     }
+  });
+
+  it('decodes fragmented (Buffer[]) and ArrayBuffer payloads to text', () => {
+    const socket = new FakeWsSocket();
+    const rawSocket = createWsWebSocket('ws://example.test', () => socket);
+    const onmessage = vi.fn();
+    rawSocket.onmessage = onmessage;
+    socket.emit('message', [Buffer.from('{"e":'), Buffer.from('"x"}')]);
+    socket.emit('message', new TextEncoder().encode('{"a":1}').buffer);
+    socket.emit('message', 'already text');
+    expect(onmessage.mock.calls.map(([event]) => event.data)).toEqual([
+      '{"e":"x"}',
+      '{"a":1}',
+      'already text',
+    ]);
   });
 });

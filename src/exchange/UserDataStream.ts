@@ -138,7 +138,11 @@ export class UserDataStream {
         return;
       }
       this.metrics.events++;
-      if (parsed.type === 'ACCOUNT_UPDATE' || parsed.type === 'ORDER_TRADE_UPDATE')
+      if (
+        parsed.type === 'ACCOUNT_UPDATE' ||
+        parsed.type === 'ORDER_TRADE_UPDATE' ||
+        parsed.type === 'ALGO_UPDATE'
+      )
         this.deps.logger.info('user_data_event_received', describeUserDataEvent(parsed));
       try {
         this.deps.onEvent(parsed);
@@ -270,6 +274,18 @@ function describeUserDataEvent(event: UserDataEvent): Record<string, unknown> {
       execution: order.x,
       status: order.X,
       clientOrderId: order.c,
+    };
+  }
+  if (event.type === 'ALGO_UPDATE') {
+    const order = event.raw.o;
+    return {
+      type: event.type,
+      symbol: order.s,
+      orderType: order.o,
+      status: order.X,
+      clientOrderId: order.caid,
+      algoId: order.aid,
+      actualOrderId: order.ai,
     };
   }
   if (event.type === 'ACCOUNT_UPDATE')

@@ -72,6 +72,41 @@ export interface RawAccountConfigUpdate {
   ac?: { s: string; l: number };
 }
 
+/**
+ * Conditional (algo) order update. Since Binance moved STOP_MARKET/TAKE_PROFIT_MARKET to
+ * the Algo Service, a protective stop reports its lifecycle here (seen on testnet
+ * 2026-12 when the stop was placed), not in ORDER_TRADE_UPDATE. Field names per the
+ * USDⓈ-M user-data stream `ALGO_UPDATE` event; parsed defensively.
+ */
+export interface RawAlgoUpdate {
+  e: 'ALGO_UPDATE';
+  E: number;
+  T?: number;
+  o: {
+    /** Symbol. */
+    s: string;
+    /** clientAlgoId. */
+    caid?: string;
+    /** algoId. */
+    aid?: number | string;
+    /** Algo status: NEW, CANCELED, TRIGGERING, TRIGGERED, FINISHED, REJECTED, EXPIRED. */
+    X?: string;
+    /** Order type (STOP_MARKET, TAKE_PROFIT_MARKET, ...). */
+    o?: string;
+    S?: 'BUY' | 'SELL';
+    ps?: 'BOTH' | 'LONG' | 'SHORT';
+    /** Trigger price. */
+    tp?: string;
+    /** Order id of the market order created when it triggered. */
+    ai?: number | string;
+    /** Average price / executed quantity of that order. */
+    ap?: string;
+    aq?: string;
+    cp?: boolean;
+    R?: boolean;
+  };
+}
+
 export interface RawListenKeyExpired {
   e: 'listenKeyExpired';
   E: number | string;
@@ -82,11 +117,15 @@ export type UserDataEvent =
   | { type: 'ACCOUNT_UPDATE'; raw: RawAccountUpdate }
   | { type: 'ORDER_TRADE_UPDATE'; raw: RawOrderTradeUpdate }
   | { type: 'ACCOUNT_CONFIG_UPDATE'; raw: RawAccountConfigUpdate }
+  | { type: 'ALGO_UPDATE'; raw: RawAlgoUpdate }
   | { type: 'LISTEN_KEY_EXPIRED'; raw: RawListenKeyExpired }
   | { type: 'OTHER'; eventType: string };
 
-/** Parses one stream message (string or object); null for malformed input. */
+/** Parses one stream message (string, UTF-8 bytes or object); null for malformed input. */
 export function parseUserDataEvent(message: unknown): UserDataEvent | null {
+  // Defence in depth for F4: a socket wrapper that forwards raw bytes must not make
+  // the account state silently ignore every event.
+  if (message instanceof Uint8Array) message = Buffer.from(message).toString('utf8');
   let value: any = message;
   if (typeof message === 'string') {
     try {
@@ -108,6 +147,10 @@ export function parseUserDataEvent(message: unknown): UserDataEvent | null {
         : null;
     case 'ACCOUNT_CONFIG_UPDATE':
       return { type: 'ACCOUNT_CONFIG_UPDATE', raw: value };
+    case 'ALGO_UPDATE':
+      return value.o && typeof value.o.s === 'string' && typeof value.E === 'number'
+        ? { type: 'ALGO_UPDATE', raw: value }
+        : null;
     case 'listenKeyExpired':
       return { type: 'LISTEN_KEY_EXPIRED', raw: value };
     default:
@@ -148,6 +191,10 @@ export interface OrderUpdateRecord {
   commissionAsset?: string;
   positionSide: 'BOTH' | 'LONG' | 'SHORT';
   eventTimeMs: number;
+  /** Event that reported it. */
+  source?: 'ORDER_TRADE_UPDATE' | 'ALGO_UPDATE';
+  /** A stop/take-profit (conditional) order, as opposed to a reduce-only market close. */
+  conditional?: boolean;
 }
 
 /** Signals for supervision: something changed that the loop should look at now. */
@@ -166,6 +213,8 @@ export interface AccountSeed {
 }
 
 const PROTECTIVE_TYPES = new Set(['STOP_MARKET', 'STOP', 'TAKE_PROFIT_MARKET', 'TAKE_PROFIT']);
+/** Algo statuses after which the stop's market order exists (or has filled). */
+const ALGO_TRIGGERED = new Set(['TRIGGERED', 'FINISHED']);
 const MAX_ORDER_UPDATES = 200;
 
 const num = (value: unknown): number => {
@@ -188,6 +237,7 @@ export class AccountState {
   private readonly leverage = new Map<string, number>();
   private readonly orderUpdates: OrderUpdateRecord[] = [];
   private readonly dirtySymbols = new Map<string, number>();
+  private readonly triggeredAlgos = new Set<string>();
   private balanceDirtySinceMs?: number;
   private readonly listeners = new Set<(event: AccountStateEvent) => void>();
 
@@ -258,6 +308,7 @@ export class AccountState {
     if (event.type === 'ACCOUNT_UPDATE') this.applyAccountUpdate(event.raw);
     else if (event.type === 'ORDER_TRADE_UPDATE') this.applyOrderUpdate(event.raw);
     else if (event.type === 'ACCOUNT_CONFIG_UPDATE') this.applyConfigUpdate(event.raw);
+    else if (event.type === 'ALGO_UPDATE') this.applyAlgoUpdate(event.raw);
   }
 
   /** USDT balances, or undefined when not known from the stream right now. */
@@ -430,6 +481,8 @@ export class AccountState {
       commissionAsset: o.N,
       positionSide: o.ps,
       eventTimeMs: raw.E,
+      source: 'ORDER_TRADE_UPDATE',
+      conditional: PROTECTIVE_TYPES.has(o.ot ?? '') || PROTECTIVE_TYPES.has(o.o) || o.cp === true,
     };
     this.orderUpdates.push(record);
     if (this.orderUpdates.length > MAX_ORDER_UPDATES) this.orderUpdates.shift();
@@ -445,6 +498,50 @@ export class AccountState {
       this.dirtySymbols.set(record.symbol, raw.E);
       this.emit({ kind: 'PROTECTIVE_FILL', symbol: record.symbol, order: record });
     }
+  }
+
+  /**
+   * A protective algo stop that triggered moves the position now: mark the symbol dirty
+   * (reads go to REST until the stream reports the fill) and wake supervision at once,
+   * without waiting for the ACCOUNT_UPDATE fallback. One signal per algo id.
+   */
+  private applyAlgoUpdate(raw: RawAlgoUpdate): void {
+    const o = raw.o;
+    const status = String(o.X ?? '');
+    const record: OrderUpdateRecord = {
+      symbol: o.s,
+      clientOrderId: String(o.caid ?? ''),
+      orderId: String(o.ai ?? o.aid ?? ''),
+      side: o.S === 'BUY' ? 'BUY' : 'SELL',
+      orderType: String(o.o ?? ''),
+      originalType: String(o.o ?? ''),
+      executionType: `ALGO_${status}`,
+      status,
+      lastFilledQty: num(o.aq ?? 0),
+      filledQty: num(o.aq ?? 0),
+      avgPrice: num(o.ap ?? 0),
+      reduceOnly: o.R === true,
+      closePosition: o.cp === true,
+      realizedProfit: 0,
+      commission: 0,
+      positionSide: o.ps ?? 'BOTH',
+      eventTimeMs: raw.E,
+      source: 'ALGO_UPDATE',
+      conditional: true,
+    };
+    this.orderUpdates.push(record);
+    if (this.orderUpdates.length > MAX_ORDER_UPDATES) this.orderUpdates.shift();
+    this.touch();
+    if (!ALGO_TRIGGERED.has(status)) return;
+    const id = String(o.aid ?? o.caid ?? '');
+    if (id && this.triggeredAlgos.has(id)) return;
+    if (id) {
+      this.triggeredAlgos.add(id);
+      if (this.triggeredAlgos.size > MAX_ORDER_UPDATES)
+        this.triggeredAlgos.delete(this.triggeredAlgos.values().next().value!);
+    }
+    this.dirtySymbols.set(record.symbol, raw.E);
+    this.emit({ kind: 'PROTECTIVE_FILL', symbol: record.symbol, order: record });
   }
 
   private applyConfigUpdate(raw: RawAccountConfigUpdate): void {

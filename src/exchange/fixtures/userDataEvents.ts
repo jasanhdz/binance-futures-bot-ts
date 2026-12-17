@@ -133,3 +133,54 @@ export const LISTEN_KEY_EXPIRED = {
   E: '1700000100000',
   listenKey: 'OfYGbUzi3PraNagEkdKuFwUHn48brFsItTdsuiIXrucEvD0rhRXZ7I6URWfE8YE8',
 };
+
+/**
+ * Algo-service conditional stop lifecycle (`ALGO_UPDATE`): the bot's closePosition
+ * STOP_MARKET triggered and its market order (`ai`) filled.
+ */
+export const ALGO_UPDATE_STOP_NEW = {
+  e: 'ALGO_UPDATE',
+  T: 1_700_000_002_000,
+  E: 1_700_000_002_001,
+  o: {
+    caid: 'bot_sl_0123456789abcdef0123456789ab',
+    aid: 2_146_760,
+    at: 'CONDITIONAL',
+    o: 'STOP_MARKET',
+    s: 'ETHUSDT',
+    S: 'SELL',
+    ps: 'BOTH',
+    f: 'GTC',
+    q: '0',
+    X: 'NEW',
+    ai: '',
+    ap: '0.00000',
+    aq: '0.00000',
+    act: '0',
+    tp: '1900.00',
+    p: '0',
+    V: 'EXPIRE_MAKER',
+    wt: 'MARK_PRICE',
+    pm: 'NONE',
+    cp: true,
+    pP: false,
+    R: false,
+    tt: 0,
+    gtd: 0,
+    rm: '',
+  },
+};
+
+export const ALGO_UPDATE_STOP_TRIGGERED = {
+  ...ALGO_UPDATE_STOP_NEW,
+  T: 1_700_000_060_990,
+  E: 1_700_000_060_991,
+  o: { ...ALGO_UPDATE_STOP_NEW.o, X: 'TRIGGERED', ai: '8886774' },
+};
+
+export const ALGO_UPDATE_STOP_FINISHED = {
+  ...ALGO_UPDATE_STOP_NEW,
+  T: 1_700_000_060_999,
+  E: 1_700_000_061_000,
+  o: { ...ALGO_UPDATE_STOP_NEW.o, X: 'FINISHED', ai: '8886774', ap: '1898.00', aq: '0.050' },
+};
