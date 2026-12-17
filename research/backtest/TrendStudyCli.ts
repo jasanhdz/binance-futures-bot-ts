@@ -43,6 +43,7 @@ import {
   writeOutput,
 } from './report';
 import { type TrendRule, buyAndHold, trendStrategy } from './strategies';
+import { TREND_RULES, U12, U2, trendSizing } from './frozenCandidates';
 import { walkForwardSelect, walkForwardSplits } from './walkforward';
 
 const HELP = `
@@ -69,21 +70,6 @@ Outputs: cells.csv, criteria.csv, controls.csv, yearly.csv, sensitivity.csv,
 benchmarks.csv, walkforward.csv, coverage.csv, equity-*.csv, trades-*.csv, summary.md.
 `;
 
-const U12 = [
-  'BTCUSDT',
-  'ETHUSDT',
-  'BNBUSDT',
-  'SOLUSDT',
-  'XRPUSDT',
-  'ADAUSDT',
-  'DOGEUSDT',
-  'LINKUSDT',
-  'LTCUSDT',
-  'AVAXUSDT',
-  'DOTUSDT',
-  'TRXUSDT',
-];
-const U2 = ['BTCUSDT', 'ETHUSDT'];
 const DATA_FROM = '2020-01-01';
 const DATA_TO = '2026-11-30';
 const IS: readonly [string, string] = ['2020-01-01', '2023-12-31'];
@@ -94,15 +80,7 @@ const BOOTSTRAP = { iterations: 2000, seed: 1 };
 type IntervalId = '1d' | '4h';
 const INTERVALS: Record<IntervalId, number> = { '1d': DAY_MS, '4h': 4 * HOUR_MS };
 
-/** Rules with lengths in days; converted to bars of the cell's interval. */
-const RULES: readonly { id: string; build: (bpd: number) => TrendRule }[] = [
-  { id: 'tsmom20', build: (b) => ({ kind: 'tsmom', lookback: 20 * b }) },
-  { id: 'tsmom60', build: (b) => ({ kind: 'tsmom', lookback: 60 * b }) },
-  { id: 'tsmom120', build: (b) => ({ kind: 'tsmom', lookback: 120 * b }) },
-  { id: 'don20-10', build: (b) => ({ kind: 'donchian', entry: 20 * b, exit: 10 * b }) },
-  { id: 'don55-20', build: (b) => ({ kind: 'donchian', entry: 55 * b, exit: 20 * b }) },
-  { id: 'ema20-100', build: (b) => ({ kind: 'ema', fast: 20 * b, slow: 100 * b }) },
-];
+const RULES = TREND_RULES;
 
 interface Cell {
   readonly id: string;
@@ -137,18 +115,7 @@ function studyCells(only1d: boolean): Cell[] {
   return cells;
 }
 
-function sizingFor(intervalMs: number): Partial<SizingConfig> {
-  const bpd = barsPerDay(intervalMs);
-  return {
-    mode: 'volTarget',
-    targetVol: 0.2,
-    volLookbackBars: 60 * bpd,
-    covarianceEveryBars: bpd,
-    portfolioScaling: true,
-    maxGrossLeverage: 2,
-    rebalanceBand: 0.25,
-  };
-}
+const sizingFor = trendSizing;
 
 const COST_SCENARIOS: readonly { id: string; costs: Partial<CostConfig> }[] = [
   { id: 'base', costs: {} },
