@@ -14,3 +14,5 @@ CLAUDE.md
 README.md
 CONTRIBUTING.md
 CHANGELOG.md
+.claude/
+research/data/cache/

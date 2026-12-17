@@ -10,7 +10,14 @@ const tmpfs = process.platform === 'linux' && existsSync('/dev/shm') ? '/dev/shm
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'research/**/*.test.ts'],
-    exclude: [...configDefaults.exclude, 'dist/**', 'data/**', 'logs/**'],
+    exclude: [
+      ...configDefaults.exclude,
+      'dist/**',
+      'data/**',
+      'logs/**',
+      '.claude/**',
+      'research/data/cache/**',
+    ],
     env: tmpfs ? { TMPDIR: tmpfs } : {},
     setupFiles: ['./src/testing/OfflineTestSetup.ts'],
     // SQLite/fsync-heavy fixtures can be slow on shared CI runners.
