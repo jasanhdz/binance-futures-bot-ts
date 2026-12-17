@@ -24,8 +24,10 @@ ventana, menos rotación, otro universo) hasta que pasen con los mismos datos. E
 justo el sobreajuste que el protocolo prohíbe: con suficientes intentos, siempre sale
 algo bien por azar. Por eso:
 
-- Los parámetros congelados viven en `research/backtest/frozenCandidates.ts`, los usan los
-  propios estudios y un test (`frozenCandidates.test.ts`) fija un hash de su contenido. Si
+- Los parámetros congelados viven en `research/backtest/frozenCandidates.ts` (la de
+  tendencia se define una sola vez en `trendCandidate.ts` y se reexporta desde ahí), los
+  usan los propios estudios y los tests (`frozenCandidates.test.ts`, `trendCandidate.test.ts`)
+  fijan un hash de su contenido. Si
   alguien los cambia, el test falla. Cambiarlos es una **hipótesis nueva** con su propio
   pre-registro, no un arreglo.
 - El monitor solo añade datos. Los costes, los criterios, el bootstrap (bloques de mes,

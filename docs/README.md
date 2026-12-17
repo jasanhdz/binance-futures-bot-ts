@@ -16,6 +16,7 @@ describe el código de la rama actual (tras el refactor `refactor/micro-core`).
 | [RESEARCH.md](RESEARCH.md) | Flujo record → replay → analyze → audit, criterios para pasar a real, ideas sin validar. |
 | [research/PROTOCOL.md](research/PROTOCOL.md) | Protocolo obligatorio de una idea a real: etapas, reglas, dónde encaja el ML, plantilla de informe. |
 | [research/HYPOTHESES.md](research/HYPOTHESES.md) | Backlog de hipótesis de estrategia y su estado. |
+| [research/MONITORING.md](research/MONITORING.md) | Monitor mensual de las candidatas congeladas: qué mide, cómo se ejecuta y cómo leer el informe. |
 | [decisions/](decisions/README.md) | ADR: por qué el código es como es. |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Normas, cómo añadir una clave o una estrategia, checklist de PR. |
 | [../CHANGELOG.md](../CHANGELOG.md) | Cambios del refactor e incompatibilidades. |

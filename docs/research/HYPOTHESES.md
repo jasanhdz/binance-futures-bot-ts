@@ -12,11 +12,14 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | ID | Hipótesis | Estado | Informe |
 |----|-----------|--------|---------|
 | H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
-| H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `NO PASA ETAPA 4` (candidata congelada para v2) | [trend-following v1](reports/2026-12-trend-following-v1.md) |
+| H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `PASA ETAPA 5 (complemento spot) — elegible para shadow, pendiente de decisión` | [trend-following v1](reports/2026-12-trend-following-v1.md), [historia spot 2017–2019 v1](reports/2026-12-trend-spot-history-v1.md) |
 | H2 | Momentum entre activos (cross-sectional) | `DESCARTADA` | [xsmom v1](reports/2026-12-xsmom-v1.md) |
 | H3 | Carry de funding | `NO PASA ETAPA 4` (variante A transversal congelada para v2; filtro y cash-and-carry descartados) | [funding carry v1](reports/2026-12-funding-carry-v1.md) |
-| H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `PENDIENTE` | — |
+| H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `DESCARTADA` (v1; el flush de open interest queda solo como observación) | [reversión v1](reports/2026-12-reversal-v1.md) |
 | H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
+
+Las candidatas congeladas `ens-1d-LS` (H1) y `xs-7d-r1d` (H3) se vuelven a medir cada mes,
+sin reajustes, con el [monitor mensual](MONITORING.md).
 
 ## Fichas
 
@@ -31,10 +34,12 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
   superan el movimiento típico. Cualquier idea de alta frecuencia tiene que demostrar
   primero una ventaja bruta muy superior a los costes.
 
-### H1 — Tendencia por activo (`NO PASA ETAPA 4`, candidata congelada para v2)
+### H1 — Tendencia por activo (`PASA ETAPA 5 (complemento spot) — elegible para shadow, pendiente de decisión`)
 
 - **Resultado v1:** la celda principal (`ens-1d-LS`, promedio de 6 reglas diarias, comprado y vendido) ganó +75,5% fuera de muestra (2024-01 a 2026-11), con Sharpe neto 0,97 [−0,21; 2,16], drawdown máximo de 23,9% y costes del 19,6% de la ganancia bruta. Supera al 99,5% de los controles al azar y es positiva en los 7 años y con solo BTC+ETH. **Pero el intervalo de confianza de la rentabilidad incluye 0**, así que no cumple el criterio C1 pre-registrado. Las variantes de 4h pierden por costes.
-- **Decisión:** no se implementa todavía. `ens-1d-LS` queda **congelada sin reajustes** y se vuelve a evaluar cada mes con datos nuevos (estudio v2). Con ~3 años fuera de muestra, la potencia estadística es baja: haría falta un Sharpe de ~1,2 o más para excluir el 0.
+- **Decisión v1:** no se implementa todavía. `ens-1d-LS` queda **congelada sin reajustes** y se vuelve a evaluar cada mes con datos nuevos ([monitor mensual](MONITORING.md)). Con ~3 años fuera de muestra, la potencia estadística es baja: haría falta un Sharpe de ~1,2 o más para excluir el 0.
+- **Complemento spot 2017–2019 ([informe](reports/2026-12-trend-spot-history-v1.md)):** la misma `ens-1d-LS` congelada, sin tocar un parámetro, se repite en velas spot de 2017-10 a 2019-12. En BTC+ETH gana +78,4%, Sharpe 1,27 [−0,36; 2,66]: sola **falla C1**. En U12 (12 símbolos en el momento) tiene Sharpe 1,73 [0,16; 3,11] y **cumple los seis criterios**. La prueba combinada pre-registrada (spot U12 + OOS v1 U12, 62 meses no usados para ajustar) da una media anual de 28,9% [6,6; 50,9] y Sharpe 1,30 [0,30; 2,25]: **supera C1**.
+- **Decisión tras el complemento:** según la regla pre-registrada, la candidata es **elegible para la etapa 6 (shadow durante al menos 6 meses)**, pendiente de la decisión del dueño. Reservas: C2 está en el límite (rango 95,0% frente a los controles); la variante combinada solo BTC+ETH queda en el borde y falla con funding cero; los cortos spot son sintéticos (en spot no se podían abrir) y aportan el 42–49% de la ganancia; y el último trimestre de 2017 pesa mucho.
 
 - **Lógica económica:** los participantes reaccionan tarde a la información y los
   movimientos se retroalimentan (coberturas, liquidaciones, flujos de entrada). Está
@@ -89,7 +94,11 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
   apalancada (variante B) y riesgo de contraparte.
 - **Datos:** histórico de funding público (ya descargado para el universo líquido).
 
-### H4 — Reversión tras extremos
+### H4 — Reversión tras extremos (`DESCARTADA`)
+
+- **Resultado v1 ([informe](reports/2026-12-reversal-v1.md)):** desvanecer choques de precio o funding extremo pierde fuera de muestra. La principal de choques de precio, `E1-k3-4h-H12`, pierde −32,1 bps por operación [−66,5; −0,9], y el funding extremo pierde de −20 a −85 bps. La excepción es el flush de open interest `E2-k3-4h-H12`: +83,3 bps OOS [−1,2; 175,3], supera a los controles, pero **falla C1 y C5** (pierde dentro de muestra, sobre todo en 2022).
+- **Decisión:** descartada. El flush de open interest queda **solo como observación** para una posible v2 con datos nuevos; no es una candidata congelada.
+
 
 - **Lógica:** las ventas o compras forzadas (cascadas de liquidación, funding extremo,
   subidas bruscas del open interest) empujan el precio más allá de su valor y luego revierte

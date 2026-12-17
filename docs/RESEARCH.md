@@ -76,6 +76,10 @@ ventaja bruta frente a controles.
 | 2026-12 | [Seguimiento de tendencia lento en perpetuos USD-M (v1)](research/reports/2026-12-trend-following-v1.md) | Ventaja neta en el punto pero no significativa OOS: el conjunto de 6 reglas 1d largo/corto gana +75,5 % en 2024-01 → 2026-11 (Sharpe 0,97 [−0,21, 2,16], DD 23,9 %, costes 20 % del bruto) y supera al 99,5 % de los controles RANDOM, pero 0 de 26 configuraciones tienen el IC del rendimiento > 0 y el walk-forward da Sharpe 0,03. Recomendación: no implementar; candidata congelada para una v2 sobre datos nuevos; siguiente hipótesis: carry de funding. |
 | 2026-12 | [Momentum entre activos (v1)](research/reports/2026-12-xsmom-v1.md) | Descartada. Celda principal −7,4% OOS, Sharpe 0,01 [−0,85; 0,98], costes 158% del bruto; 0/24 celdas superan el p95 de los controles al azar. |
 | 2026-12 | [Carry de funding (v1)](research/reports/2026-12-funding-carry-v1.md) | No pasa por poco: la transversal `xs-7d-r1d` gana +73,5% OOS, Sharpe 1,14 [0,25; 2,01], pero los costes son el 31,8% del bruto (límite 30%) y la ganancia viene sobre todo del precio. Congelada para v2; filtro y cash and carry descartados. |
+| 2026-12 | [Tendencia `ens-1d-LS` en historia spot 2017–2019 (v1)](research/reports/2026-12-trend-spot-history-v1.md) | La candidata congelada se repite sin reajustes: BTC+ETH +78,4%, Sharpe 1,27 [−0,36; 2,66] (falla C1 sola); U12 Sharpe 1,73 [0,16; 3,11] (cumple los seis). Combinada con el OOS v1 (62 meses) supera C1: 28,9% anual [6,6; 50,9], Sharpe 1,30 [0,30; 2,25]. Elegible para shadow (≥ 6 meses), pendiente de decisión; reservas: C2 en el límite, cortos spot sintéticos, peso del cuarto trimestre de 2017. |
+| 2026-12 | [Reversión tras extremos (v1)](research/reports/2026-12-reversal-v1.md) | Descartada. Desvanecer choques de precio o funding extremo pierde OOS (`E1-k3-4h-H12` −32,1 bps [−66,5; −0,9]). El flush de open interest (`E2-k3-4h-H12`, +83,3 bps [−1,2; 175,3]) supera a los controles pero falla C1 y C5; queda solo como observación. |
+
+Las candidatas congeladas (`ens-1d-LS`, `xs-7d-r1d`) se vuelven a medir cada mes sin reajustes: [monitor mensual](research/MONITORING.md).
 
 ## Backlog de ideas (hipótesis sin validar)
 
@@ -87,7 +91,7 @@ Ninguna está probada. Son candidatas para el proceso de arriba, no recomendacio
 | Horizontes más largos (15–60 min) | Movimientos esperados mayores hacen pequeña la comisión relativa. | Mismo motor de niveles, otra escala. | Menos operaciones; stops más anchos = menos tamaño. **Probado con la señal micro en el estudio v1: 0 de 60 celdas positivas.** |
 | Menos símbolos y más líquidos | Spreads y slippage menores en BTC/ETH. | Reduce costes ocultos. | Menos oportunidades. |
 | Carry de funding / basis | Cobrar funding con exposición cubierta. | No depende de predecir dirección a corto plazo. El estudio de tendencia v1 mide un funding grande y persistente (BTC: 12–31 % anual en 2020, 2021 y 2024). **Siguiente candidata.** | Requiere spot o cobertura; riesgo de cambio de funding. |
-| Reversión tras cascadas de liquidación | Tras liquidaciones masivas el precio sobre-reacciona y revierte. | Evento identificable con datos públicos. | Pocos eventos; colas muy gruesas. |
+| Reversión tras cascadas de liquidación | Tras liquidaciones masivas el precio sobre-reacciona y revierte. | Evento identificable con datos públicos. | Pocos eventos; colas muy gruesas. **Probado en el estudio de reversión v1: descartada; solo el flush de open interest queda como observación.** |
 | Tendencia en 4h con apalancamiento bajo | Seguimiento de tendencia lento, pocas operaciones. | Costes despreciables por operación. | Drawdowns largos; otra estrategia distinta. **Probado en el estudio de tendencia v1: Sharpe OOS positivo (mediana 0,53 en 26 celdas) pero no significativo; 4h no mejora a 1d y las reglas rápidas en 4h pierden por costes.** |
 
 Para implementar una estrategia nueva: [CONTRIBUTING.md](../CONTRIBUTING.md#añadir-una-estrategia-nueva).
