@@ -519,18 +519,37 @@ async function main(argv: readonly string[]): Promise<number> {
     perp: string;
     treatment: Treatment;
     decisive: boolean;
+    /** Start of the spot segment (W[0] unless post hoc). */
+    from: string;
   }[] = [
-    { id: 'P1', spot: 'U12-spot', perp: 'U12', treatment: 'ii', decisive: true },
-    { id: 'P2', spot: 'U2-spot', perp: 'U2', treatment: 'ii', decisive: false },
-    { id: 'P1', spot: 'U12-spot', perp: 'U12', treatment: 'i', decisive: false },
-    { id: 'P2', spot: 'U2-spot', perp: 'U2', treatment: 'i', decisive: false },
+    { id: 'P1', spot: 'U12-spot', perp: 'U12', treatment: 'ii', decisive: true, from: W[0] },
+    { id: 'P2', spot: 'U2-spot', perp: 'U2', treatment: 'ii', decisive: false, from: W[0] },
+    { id: 'P1', spot: 'U12-spot', perp: 'U12', treatment: 'i', decisive: false, from: W[0] },
+    { id: 'P2', spot: 'U2-spot', perp: 'U2', treatment: 'i', decisive: false, from: W[0] },
+    // Post hoc (not pre-registered): without the 2017 bubble quarter.
+    {
+      id: 'P1-sin2017',
+      spot: 'U12-spot',
+      perp: 'U12',
+      treatment: 'ii',
+      decisive: false,
+      from: '2018-01-01',
+    },
+    {
+      id: 'P2-sin2017',
+      spot: 'U2-spot',
+      perp: 'U2',
+      treatment: 'ii',
+      decisive: false,
+      from: '2018-01-01',
+    },
   ];
   const pooled: { def: (typeof pooledDefs)[number]; test: PooledTest }[] = [];
   const pooledRows: Row[] = [];
   for (const def of pooledDefs) {
     const test = pooledReturnTest(
       [
-        segment('W', outcomes.get(key(ENS_1D_LS, def.spot, def.treatment))!.result, W[0], W[1]),
+        segment('W', outcomes.get(key(ENS_1D_LS, def.spot, def.treatment))!.result, def.from, W[1]),
         segment('OOS', perpResults[def.perp], OOS[0], OOS[1]),
       ],
       BOOTSTRAP,
@@ -542,6 +561,8 @@ async function main(argv: readonly string[]): Promise<number> {
       perp_universe: def.perp,
       funding: def.treatment,
       decisive: def.decisive,
+      post_hoc: def.from !== W[0],
+      spot_from: def.from,
       days: test.days,
       months: test.months,
       total_return: test.totalReturn,
@@ -765,6 +786,7 @@ async function main(argv: readonly string[]): Promise<number> {
         'Spot',
         'Perps',
         'Funding spot',
+        'Spot desde',
         'Decisiva',
         'Días',
         'Meses',
@@ -778,6 +800,7 @@ async function main(argv: readonly string[]): Promise<number> {
         def.spot,
         def.perp,
         def.treatment,
+        def.from,
         mark(def.decisive),
         String(test.days),
         String(test.months),
@@ -792,6 +815,8 @@ async function main(argv: readonly string[]): Promise<number> {
         mark(test.meanReturn.low > 0),
       ]),
     ),
+    '',
+    'Las filas `*-sin2017` son post hoc (no pre-registradas): el tramo spot empieza en 2018-01-01.',
     '',
   );
   writeOutput(outDir, 'summary.md', `${lines.join('\n')}\n`);
