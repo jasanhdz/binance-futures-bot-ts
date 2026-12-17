@@ -12,12 +12,14 @@ import {
   encodeAggTrades,
   type FetchLike,
   loadAggTradesDay,
+  loadMetricsDays,
   localArchivePath,
   monthRange,
   parseAggTradesCsv,
   parseChecksumFile,
   parseFundingRateCsv,
   parseKlinesCsv,
+  parseMetricsCsv,
   sha256Hex,
 } from './binance-public';
 import { readZipEntries } from './zip';
@@ -147,6 +149,74 @@ describe('parsers', () => {
     );
     expect(funding).toEqual([{ timeMs: 1788220800005, rate: 0.00005716 }]);
     expect(parseChecksumFile(`${'a'.repeat(64)}  file.zip\n`)).toBe('a'.repeat(64));
+  });
+});
+
+describe('metrics archives', () => {
+  const header =
+    'create_time,symbol,sum_open_interest,sum_open_interest_value,count_toptrader_long_short_ratio,sum_toptrader_long_short_ratio,count_long_short_ratio,sum_taker_long_short_vol_ratio';
+
+  it('maps the daily metrics path', () => {
+    expect(archivePath({ kind: 'metrics', symbol: 'ETHUSDT', period: '2024-03-05' })).toBe(
+      'data/futures/um/daily/metrics/ETHUSDT/ETHUSDT-metrics-2024-03-05.zip',
+    );
+    expect(() =>
+      archivePath({ kind: 'metrics', symbol: 'ETHUSDT', period: '2024-03', cadence: 'monthly' }),
+    ).toThrow();
+  });
+
+  it('parses unordered, duplicated rows with empty fields', () => {
+    const csv = [
+      header,
+      '2024-03-05 00:10:00,ETHUSDT,762300.5,2765000000.1,2.3,2.0,2.1,0.9',
+      '2024-03-05 00:00:00,ETHUSDT,762222.642,2765724856.497,2.35575095,2.067985,2.17264218,0.771672',
+      '2024-03-05 00:00:00,ETHUSDT,762222.642,2765724856.497,2.35575095,2.067985,2.17264218,0.771672',
+      '2024-03-05 00:05:00,ETHUSDT,762250,,,,,',
+    ].join('\n');
+    const rows = parseMetricsCsv(csv);
+    expect(rows.map((row) => row.timeMs)).toEqual([
+      Date.parse('2024-03-05T00:00:00Z'),
+      Date.parse('2024-03-05T00:05:00Z'),
+      Date.parse('2024-03-05T00:10:00Z'),
+    ]);
+    expect(rows[0]).toMatchObject({
+      openInterest: 762222.642,
+      openInterestValue: 2765724856.497,
+      topTraderAccountRatio: 2.35575095,
+      topTraderPositionRatio: 2.067985,
+      longShortAccountRatio: 2.17264218,
+      takerBuySellRatio: 0.771672,
+    });
+    expect(rows[1].openInterest).toBe(762250);
+    expect(Number.isNaN(rows[1].takerBuySellRatio)).toBe(true);
+  });
+
+  it('loads several cached days in order', async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), 'metrics-'));
+    const files: Record<string, string> = {
+      '2024-03-06': `${header}\n2024-03-06 00:00:00,BTCUSDT,2,20,1,1,1,1`,
+      '2024-03-05': `${header}\n2024-03-05 23:55:00,BTCUSDT,1,10,1,1,1,1`,
+    };
+    const fetchImpl: FetchLike = (url) => {
+      const day = /metrics-(\d{4}-\d{2}-\d{2})\.zip/.exec(url)?.[1] ?? '';
+      const zip = makeZip(`BTCUSDT-metrics-${day}.csv`, files[day]);
+      const body = url.endsWith('.CHECKSUM') ? `${sha256Hex(zip)}  x.zip` : '';
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        arrayBuffer: () => Promise.resolve(Uint8Array.from(zip).buffer),
+        text: () => Promise.resolve(body),
+      });
+    };
+    for (const period of Object.keys(files)) {
+      const result = await downloadArchive(
+        { kind: 'metrics', symbol: 'BTCUSDT', period },
+        { cacheDir, fetchImpl },
+      );
+      expect(result.status).toBe('DOWNLOADED');
+    }
+    const rows = loadMetricsDays(cacheDir, 'BTCUSDT', ['2024-03-05', '2024-03-06', '2024-03-07']);
+    expect(rows.map((row) => row.openInterest)).toEqual([1, 2]);
   });
 });
 

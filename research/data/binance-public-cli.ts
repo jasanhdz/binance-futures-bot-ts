@@ -28,6 +28,9 @@ Kinds:
   premiumIndexKlines   daily premium index klines; needs --interval
   bookTicker           daily best bid/ask (Binance stopped publishing it for USD-M; mostly 404)
   fundingRate          monthly funding rates (months touched by the date range)
+  metrics              daily 5-minute open interest, long/short ratios and taker volume ratio
+                       (from 2020-09 for BTCUSDT, 2021-12 for most perpetuals). Note: USD-M
+                       liquidationSnapshot archives are not published by Binance.
 
 Options:
   --kind <kind>          one of the kinds above (required)
@@ -46,6 +49,7 @@ Options:
 Examples:
   npm run research:data:download -- --kind aggTrades --symbols ETHUSDT,SOLUSDT --from 2026-08-15 --to 2026-10-13
   npm run research:data:download -- --kind klines --interval 1h --monthly --symbols BTCUSDT --from 2020-01-01 --to 2026-11-30
+  npm run research:data:download -- --kind metrics --symbols BTCUSDT,ETHUSDT --from 2021-12-01 --to 2026-11-30 --concurrency 8
   npm run research:data:download -- --kind klines --market spot --interval 1h --monthly --symbols BTCUSDT --from 2020-01-01 --to 2026-11-30
 `;
 
