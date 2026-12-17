@@ -109,7 +109,11 @@ export interface TrendLiveExecutorOptions {
   /** Daily volatility (fraction) of a symbol for the emergency stop; null = unknown. */
   readonly dailyVol: (symbol: string) => number | null;
   readonly logger: Logger;
+  /** Informational messages (cycle summaries): the reports channel. */
   readonly notify?: (text: string) => Promise<void>;
+  /** Risk events that need attention (loss stop, kill switch, emergency stop, liquidation
+   * distance): the alerts channel. Falls back to `notify` when absent. */
+  readonly alert?: (text: string) => Promise<void>;
   /** Local clock (journal ages). */
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -519,7 +523,7 @@ export class TrendLiveExecutor {
         limit: settings.dailyLossStopPct,
         action: 'no position increases until the next UTC day',
       });
-      void this.notifyText(
+      void this.alertText(
         `⚠️ trend-ensemble LIVE daily loss stop: ${(view.dailyReturn * 100).toFixed(2)}% today; increases blocked until next UTC day`,
       );
     }
@@ -542,7 +546,7 @@ export class TrendLiveExecutor {
     this.options.store.saveHalt({ halted: true, reason: 'MAX_DRAWDOWN', atMs: this.now(), detail });
     this.options.logger.error('trend_live_kill_switch', { cycle, ...detail });
     await this.flattenPositions(account, cycle, 'MAX_DRAWDOWN');
-    await this.notifyText(
+    await this.alertText(
       `🛑 trend-ensemble LIVE kill switch: drawdown ${(risk.drawdown * 100).toFixed(2)}% >= ${(this.options.settings.maxDrawdownPct * 100).toFixed(1)}%. Book flattened and HALTED until \`npm run risk:reset -- --trend\`.`,
     );
   }
@@ -965,7 +969,7 @@ export class TrendLiveExecutor {
               quantity: known.quantity,
               positionNow: position.quantity,
             });
-            await this.notifyText(
+            await this.alertText(
               `🚨 trend-ensemble LIVE emergency stop TRIGGERED on ${symbol} at ${known.triggerPrice}. Position now ${position.quantity}; the next rebalance re-plans it.`,
             );
             delete state.stops[symbol];
@@ -1096,7 +1100,7 @@ export class TrendLiveExecutor {
       });
       if (this.liquidationAlerted.get(position.symbol) !== day) {
         this.liquidationAlerted.set(position.symbol, day);
-        void this.notifyText(
+        void this.alertText(
           `⚠️ trend-ensemble LIVE ${position.symbol}: liquidation ${(distance * 100).toFixed(1)}% away (< ${(this.options.settings.minLiquidationDistancePct * 100).toFixed(0)}%)`,
         );
       }
@@ -1183,9 +1187,20 @@ export class TrendLiveExecutor {
   }
 
   private async notifyText(text: string): Promise<void> {
-    if (!this.options.notify) return;
+    await this.deliver(this.options.notify, text);
+  }
+
+  private async alertText(text: string): Promise<void> {
+    await this.deliver(this.options.alert ?? this.options.notify, text);
+  }
+
+  private async deliver(
+    send: ((text: string) => Promise<void>) | undefined,
+    text: string,
+  ): Promise<void> {
+    if (!send) return;
     try {
-      await this.options.notify(text);
+      await send(text);
     } catch (error) {
       this.options.logger.warn('trend_live_notify_failed', { error: String(error) });
     }

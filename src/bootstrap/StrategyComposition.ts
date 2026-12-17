@@ -6,6 +6,7 @@ import { composeDurableEntryCoordinator } from './DurableEntryComposition';
 import { composeDurableStopCoordinator } from './DurableStopComposition';
 import { composeDurableCloseCoordinator } from './DurableCloseComposition';
 import { composeMicroNetLossLedger } from './MicroNetLossComposition';
+import { notificationChannel } from '../config/schema';
 import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
@@ -29,6 +30,7 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     supervisionConcurrency: config.runtime.supervision_concurrency,
     tradingMode: config.runtime.trade_history_label,
     decisionBlackBox: decisionBlackBoxSettings(config),
+    startupNotice: config.telegram.notifications.startup,
   };
 
   const microNetLossLedger = composeMicroNetLossLedger(
@@ -40,16 +42,20 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
     config.risk.max_consecutive_losses,
   );
 
-  const telegram = infrastructure.telegram;
+  // Trend summaries/fills follow `trend_daily_summary` (reports by default); its risk events
+  // (daily loss stop, kill switch, emergency stops, liquidation distance) go to alerts.
+  const channels = infrastructure.telegramChannels;
+  const summaryChannel = notificationChannel(config.telegram.notifications.trend_daily_summary);
   const trendEnsemble = composeTrendEnsembleShadow({
     settings: trendEnsembleSettings(config),
     exchange,
     dataDir,
     logger,
     notify:
-      telegram && config.telegram.notifications.trend_daily_summary
-        ? (text) => telegram.sendAlert(text)
+      summaryChannel !== 'off' && channels.isConfigured(summaryChannel)
+        ? (text) => channels.send(summaryChannel, text)
         : undefined,
+    alert: channels.isConfigured('alerts') ? (text) => channels.send('alerts', text) : undefined,
   });
 
   const trading = composeTradingRuntime(

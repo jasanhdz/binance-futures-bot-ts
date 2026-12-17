@@ -25,8 +25,14 @@ export function runConfigCheck(argv: readonly string[]): string {
   const warnings: string[] = (loaded.warnings ?? []).map(
     (problem) => `${problem} - the bot will refuse to start until it is set`,
   );
+  if (secrets.source?.explicit && !secrets.source.envFileFound)
+    warnings.push(`--env-file ${secrets.source.envFile} does not exist: no secrets loaded from it`);
   if (config.telegram.enabled && (!secrets.telegram.botToken || !secrets.telegram.chatId))
     warnings.push('telegram.enabled is true but TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are missing');
+  if (Boolean(secrets.telegram.reports.botToken) !== Boolean(secrets.telegram.reports.chatId))
+    warnings.push(
+      'only one of TELEGRAM_REPORTS_BOT_TOKEN/TELEGRAM_REPORTS_CHAT_ID is set: reports go to the alerts channel',
+    );
   if (
     config.bot.mode !== 'live' &&
     !hasCredentials(credentialsFor(secrets, config.bot.environment))

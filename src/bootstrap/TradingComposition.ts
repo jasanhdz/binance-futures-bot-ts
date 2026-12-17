@@ -122,6 +122,8 @@ export interface TradingRuntimeConfig {
   tradingMode?: string;
   /** `observability.decision_blackbox`; absent = persist every decision (legacy/tests). */
   decisionBlackBox?: DecisionBlackBoxSettings;
+  /** `telegram.notifications.startup` (default true): startup notice on the alerts channel. */
+  startupNotice?: boolean;
 }
 
 export type TradingRuntime = ReturnType<typeof composeTradingRuntime>;
@@ -579,7 +581,16 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     heartbeat: () => admissionDiagnostics.heartbeat(),
     reportStartup: (input) =>
       reportStartup(
-        { exchange, logger, notifier: deps.notifier, settings, states, history, tradingMode },
+        {
+          exchange,
+          logger,
+          notifier: deps.notifier,
+          settings,
+          states,
+          history,
+          tradingMode,
+          startupNotice: config.startupNotice ?? true,
+        },
         input,
       ),
     sinks: {

@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased — Telegram en dos canales (alertas y reportes)
+
+- **Dos bots:** `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` pasan a ser el canal de
+  **alertas** ("Monitor": arranque, avisos de salud, errores reenviados, halts, bloqueos,
+  kill switch, posiciones sin protección, fallos de stop) y siguen recibiendo los comandos.
+  Nuevas variables opcionales `TELEGRAM_REPORTS_BOT_TOKEN`/`TELEGRAM_REPORTS_CHAT_ID`:
+  canal de **reportes** ("Logs": entradas, salidas, break-even, resumen diario de trend,
+  informes semanales/mensuales). Sin ellas, los reportes van al bot de alertas (compatible
+  con los `.env` actuales). `config:check` muestra la presencia de cada una.
+- **Config:** `telegram.notifications.trades` y `trend_daily_summary` aceptan
+  `reports | alerts | off` (los booleanos siguen valiendo: `true` = `reports`). Las
+  alertas ya no dependen de `trades` (antes `trades: false` silenciaba también los avisos de
+  posición sin protección y el resumen de arranque). Los eventos de riesgo de trend live
+  (stop de pérdida diaria, kill switch, stop de emergencia, distancia a liquidación) van a
+  alertas aunque `trend_daily_summary` esté en `off`.
+- **API compartida:** `src/notifications/TelegramChannels.ts`
+  (`TelegramChannels.fromSecrets(...).send('reports' | 'alerts', texto)`,
+  `resolveTelegramChannels`) y `Notifier.send(canal, texto)`.
+- **Aviso de arranque perdido:** con Telegram sin credenciales efectivas (por ejemplo un
+  `--env-file` inexistente, o con `~` sin expandir en pm2) el bot no enviaba nada y **no
+  registraba nada**. Ahora registra una vez `telegram_channels` (modo activo o motivo de
+  desactivación, como `warn`), `env_file_not_found` si la ruta de `--env-file` no existe, y
+  `telegram_sent` (debug, solo el canal) en cada entrega. El resumen de arranque va al canal
+  de alertas y depende solo de `telegram.notifications.startup`. Los logs de Telegram nunca
+  incluyen el token (se redacta si un error de transporte lo repite).
+- **Monitor mensual:** `research:monitor:candidates --telegram` envía al canal de reportes
+  (con respaldo al de alertas); `scripts/monthly-candidate-monitor.sh` usa por defecto el
+  fichero del bot (`~/.config/berzerker/bot-shadow.env` si existe, si no el `.env`);
+  `REPORTS_ENV_FILE` sigue permitiendo otro.
+
 ## Unreleased — respaldo diario
 
 - **`scripts/backup-data.sh`**: instantáneas diarias de `data/` y `logs/` con `rsync

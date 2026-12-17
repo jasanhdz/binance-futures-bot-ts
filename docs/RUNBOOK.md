@@ -99,6 +99,43 @@ docker stop -t 30 micro-burst-bot
 
 Detalle en [ARCHITECTURE.md](ARCHITECTURE.md#persistencia).
 
+## Telegram: dos bots (alertas y reportes)
+
+El bot usa dos canales de Telegram con papeles distintos:
+
+| Canal | Variables (`.env` / fichero de `--env-file`) | Qué recibe |
+| ----- | -------------------------------------------- | ---------- |
+| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención: aviso de arranque (banner + resumen de arranque), avisos de salud (`🚨 ALERT` / `✅ RESOLVED`), errores reenviados desde el log (`SYSTEM ERROR`), halts de riesgo, bloqueos de símbolo, kill switch y stop de pérdida diaria de trend live, stops de emergencia, distancia a liquidación, posiciones sin protección, fallos de stop/brackets/break-even/cierre. También recibe los comandos (`/status`, `/reset_risk`...). |
+| **reportes** (bot "Logs") | `TELEGRAM_REPORTS_BOT_TOKEN`, `TELEGRAM_REPORTS_CHAT_ID` (opcionales) | Informativo: entradas, salidas, break-even activado, entradas bloqueadas, resumen diario de trend-ensemble, resumen del ciclo live de testnet, informes semanales y mensuales (`research:monitor:candidates --telegram`). |
+
+- Si faltan las variables de reportes (o solo hay una de las dos), los reportes van al bot
+  de alertas (respaldo). `TELEGRAM_ALLOWED_USER_IDS` no cambia.
+- `telegram.notifications.trades` y `telegram.notifications.trend_daily_summary` admiten
+  `reports` (por defecto), `alerts` u `off` (ver [CONFIGURATION](CONFIGURATION.md#telegram)).
+  Las alertas no se pueden desviar a reportes.
+- `npm run config:check -- --env-file <fichero>` muestra si cada variable está (`set` /
+  `missing`), nunca su valor.
+
+Para un CLI nuevo que envíe a Telegram (por ejemplo `ops:shadow:weekly --telegram`), usa la
+API compartida `src/notifications/TelegramChannels.ts`:
+`TelegramChannels.fromSecrets(loadSecrets({ envFile }).telegram, logger).send('reports', texto)`
+(o `resolveTelegramChannels(secrets.telegram).reports` si solo necesitas las credenciales).
+Dentro del bot, el puerto `Notifier` tiene `send(canal, texto)`.
+
+**Cómo verificar** tras un arranque:
+
+1. En el log aparece una línea `telegram_channels` con el modo activo, por ejemplo
+   `{"enabled":true,"alerts":"configured","reports":"dedicated",...}` o
+   `"reports":"fallback_to_alerts"`. Si Telegram no puede enviar nada sale como `warn`
+   con `enabled:false` y el motivo (`telegram.enabled=false` o faltan
+   `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`), con la ruta del fichero de entorno y si existe.
+2. `env_file_not_found` (warn) indica que la ruta de `--env-file` no existe: el proceso
+   arranca sin claves de Binance **y sin Telegram**. Ojo con `~` en los `args` de pm2:
+   pm2 no expande `~`, usa la ruta absoluta.
+3. Cada envío correcto registra `telegram_sent` (nivel `debug`, solo con el canal, sin
+   contenido). Con `logging.level: debug` se ve la entrega del aviso de arranque; los fallos
+   salen siempre como `telegram_send_failed` / `telegram_api_error` (warn).
+
 ## Salud, readiness y alertas
 
 El servidor de diagnóstico (`diagnostics.*`, por defecto `127.0.0.1:8010`) expone:
@@ -463,7 +500,7 @@ build o restaura la copia.
 | `/ready` responde `503` | Algún check falla | Mira `checks[].reason` en la respuesta; ver "Salud, readiness y alertas". |
 | Aviso `RESTART_LOOP` | El proceso se reinicia en bucle (crash al arrancar, OOM, watchdog) | `pm2 logs` / `docker logs`: busca el error previo a cada arranque. |
 | `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
-| Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID` | `config:check` lo avisa. |
+| Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID`, o `--env-file` apunta a un fichero inexistente | `config:check` lo avisa; en el log, `telegram_channels` con `enabled:false` o `env_file_not_found`. Ver [Telegram: dos bots](#telegram-dos-bots-alertas-y-reportes). |
 
 ## Locks de journal tras un crash
 

@@ -9,7 +9,9 @@
  * Recognised variables:
  *   BINANCE_API_KEY / BINANCE_API_SECRET                  mainnet (and testnet fallback)
  *   BINANCE_TESTNET_API_KEY / BINANCE_TESTNET_API_SECRET  optional testnet credentials
- *   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID                 notifications and commands
+ *   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID                 alerts channel ("Monitor" bot) and commands
+ *   TELEGRAM_REPORTS_BOT_TOKEN / TELEGRAM_REPORTS_CHAT_ID optional reports channel ("Logs" bot);
+ *                                                         missing -> reports go to the alerts channel
  *   TELEGRAM_ALLOWED_USER_IDS                             comma list allowed to run /reset_risk
  *   BOT_CONFIG                                            optional path to the YAML config
  *                                                         (the only non-secret variable)
@@ -30,10 +32,29 @@ export interface Secrets {
     readonly testnet: BinanceCredentials;
   };
   readonly telegram: {
+    /** Alerts channel (TELEGRAM_BOT_TOKEN). Also the bot that receives /commands. */
     readonly botToken: string;
     readonly chatId: string;
     readonly allowedUserIds: readonly string[];
+    /** Optional reports channel; empty values mean "use the alerts channel". */
+    readonly reports: TelegramBotCredentials;
   };
+  /** Where the values came from (not secret). Absent when built from a plain env map. */
+  readonly source?: SecretsSource;
+}
+
+export interface TelegramBotCredentials {
+  readonly botToken: string;
+  readonly chatId: string;
+}
+
+export interface SecretsSource {
+  /** Absolute or as-given path of the env file that was looked up. */
+  readonly envFile: string;
+  /** False when the file does not exist: only the real process environment was used. */
+  readonly envFileFound: boolean;
+  /** True when the path came from `--env-file` (a missing explicit file is suspicious). */
+  readonly explicit: boolean;
 }
 
 export const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -47,11 +68,13 @@ type EnvSource = Readonly<Record<string, string | undefined>>;
  */
 export function loadSecrets(options: { envFile?: string; env?: EnvSource } = {}): Secrets {
   const envFile = options.envFile ?? DEFAULT_ENV_FILE;
+  const envFileFound = fs.existsSync(envFile);
   const fromFile =
-    options.env === undefined && fs.existsSync(envFile)
-      ? parseDotenv(fs.readFileSync(envFile))
-      : {};
-  return secretsFromEnv({ ...fromFile, ...(options.env ?? process.env) });
+    options.env === undefined && envFileFound ? parseDotenv(fs.readFileSync(envFile)) : {};
+  return Object.freeze({
+    ...secretsFromEnv({ ...fromFile, ...(options.env ?? process.env) }),
+    source: Object.freeze({ envFile, envFileFound, explicit: options.envFile !== undefined }),
+  });
 }
 
 export function secretsFromEnv(env: EnvSource): Secrets {
@@ -77,6 +100,10 @@ export function secretsFromEnv(env: EnvSource): Secrets {
           .map((value) => value.trim())
           .filter(Boolean),
       ),
+      reports: Object.freeze({
+        botToken: read('TELEGRAM_REPORTS_BOT_TOKEN'),
+        chatId: read('TELEGRAM_REPORTS_CHAT_ID'),
+      }),
     }),
   });
 }
@@ -115,6 +142,12 @@ export function describeSecrets(secrets: Secrets): Record<string, string> {
       : 'missing (falls back to BINANCE_API_SECRET)',
     TELEGRAM_BOT_TOKEN: present(secrets.telegram.botToken),
     TELEGRAM_CHAT_ID: present(secrets.telegram.chatId),
+    TELEGRAM_REPORTS_BOT_TOKEN: secrets.telegram.reports.botToken
+      ? 'set'
+      : 'missing (reports go to the alerts channel)',
+    TELEGRAM_REPORTS_CHAT_ID: secrets.telegram.reports.chatId
+      ? 'set'
+      : 'missing (reports go to the alerts channel)',
     TELEGRAM_ALLOWED_USER_IDS: secrets.telegram.allowedUserIds.length
       ? `${secrets.telegram.allowedUserIds.length} id(s)`
       : 'missing',
