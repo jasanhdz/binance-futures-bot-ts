@@ -38,6 +38,7 @@ describe('config:check', () => {
       'testnet.yaml',
       'mainnet.yaml',
       'testnet-live.yaml',
+      'testnet-trend-live.yaml',
       'bot.yaml',
       'bot.mainnet.yaml',
       'bot.testnet-live.yaml',

@@ -97,4 +97,25 @@ describe('startup banner', () => {
       ),
     ).toContain('Strategy trend-ensemble: OFF');
   });
+
+  it('shows trend LIVE (TESTNET) for config/testnet-trend-live.yaml', () => {
+    const loaded = loadConfig({
+      path: `${REPO_ROOT}/config/testnet-trend-live.yaml`,
+      secrets: testSecrets(),
+      secretProblems: 'warn',
+    });
+    const text = formatStartupBanner(
+      startupBannerFields({
+        config: loaded.config,
+        loaded,
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    );
+    expect(text).toMatch(
+      /Strategy trend-ensemble: LIVE \(TESTNET\) - real orders for 2000 USDT allocated, ISOLATED 2x, kill switch at 25% drawdown, emergency stops 4 daily vols/,
+    );
+    expect(text).toMatch(/Strategy micro-burst: OFF/);
+  });
 });

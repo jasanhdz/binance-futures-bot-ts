@@ -13,6 +13,8 @@ export const DEFAULT_RETRY_MS = 5 * 60_000;
 /** Runtime handle of a portfolio strategy (started/stopped by `BotRuntime`). */
 export interface PortfolioStrategyRuntime {
   readonly name: string;
+  /** Effective mode (logged at start): shadow = paper only, live = real orders too. */
+  readonly mode: 'shadow' | 'live';
   start(): void;
   stop(): Promise<void>;
   snapshot(): Record<string, unknown>;
@@ -30,15 +32,20 @@ export interface DailyPortfolioSchedulerOptions {
   readonly delayMs: number;
   readonly logger: Logger;
   readonly retryMs?: number;
+  /**
+   * Period between scheduled runs (default one day). Only the testnet live test mode
+   * (`strategies.trend_ensemble.test_rebalance_every_ms`) shortens it.
+   */
+  readonly periodMs?: number;
   readonly now?: () => number;
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
 }
 
-/** First `00:00 UTC + delayMs` strictly after `nowMs`. */
-export function nextDailyRunAt(nowMs: number, delayMs: number): number {
-  const today = Math.floor(nowMs / DAY_MS) * DAY_MS + delayMs;
-  return today > nowMs ? today : today + DAY_MS;
+/** First `00:00 UTC + delayMs` strictly after `nowMs` (or the next period boundary + delay). */
+export function nextDailyRunAt(nowMs: number, delayMs: number, periodMs = DAY_MS): number {
+  const today = Math.floor(nowMs / periodMs) * periodMs + delayMs;
+  return today > nowMs ? today : today + periodMs;
 }
 
 export class DailyPortfolioScheduler {
@@ -120,7 +127,10 @@ export class DailyPortfolioScheduler {
   private schedule(): void {
     if (this.stopped) return;
     const now = this.now();
-    const daily = nextDailyRunAt(now, this.options.delayMs);
+    const daily =
+      this.options.periodMs && this.options.periodMs !== DAY_MS
+        ? nextDailyRunAt(now, 0, this.options.periodMs)
+        : nextDailyRunAt(now, this.options.delayMs);
     const retry = this.lastStatus === 'NOT_READY' || this.lastStatus === 'ERROR';
     const at = retry ? Math.min(daily, now + (this.options.retryMs ?? DEFAULT_RETRY_MS)) : daily;
     this.nextRunAtMs = at;

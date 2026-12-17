@@ -37,6 +37,11 @@ strategies:
   # micro_burst follows bot.mode (live): force-entry uses its live execution path.
   trend_ensemble:
     mode: off # validation kit: micro only
+    # To validate the trend LIVE book instead, prefer config/testnet-trend-live.yaml (micro off,
+    # disjoint universe). Here it would need, at least:
+    #   mode: live
+    #   live_capital_usdt: 500
+    #   symbols: [XRPUSDT, ADAUSDT, LINKUSDT] # must NOT be in universe.symbols (schema check)
 
 user_data_stream:
   keepalive_interval_ms: 120000 # 2 min so a short session observes keepalives (Binance allows up to 60 min)

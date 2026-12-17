@@ -63,6 +63,23 @@ export const UniverseSchema = z
 
 // ─── risk ───────────────────────────────────────────────────────────────────
 /**
+ * Portfolio-level risk of the trend-ensemble live book, as fractions of its allocated
+ * capital (`strategies.trend_ensemble.live_capital_usdt` + PnL since the book started).
+ */
+export const PortfolioRiskSchema = z
+  .object({
+    /** Kill switch: drawdown from the peak that flattens the book and halts it until `risk:reset`. */
+    max_drawdown_pct: pct('risk.portfolio.max_drawdown_pct')
+      .refine((v) => v > 0, 'risk.portfolio.max_drawdown_pct must be greater than 0')
+      .default(0.25),
+    /** Loss since the UTC day start that blocks every position increase until the next day. */
+    daily_loss_stop_pct: pct('risk.portfolio.daily_loss_stop_pct')
+      .refine((v) => v > 0, 'risk.portfolio.daily_loss_stop_pct must be greater than 0')
+      .default(0.05),
+  })
+  .strict();
+
+/**
  * Account-level risk. Every micro-burst entry is sized so that hitting its stop
  * loses about `per_trade_pct` of equity (fees and stop stress included); leverage
  * is the smallest that fits the available balance, never above `max_leverage`.
@@ -98,6 +115,8 @@ export const RiskSchema = z
     fee_reserve_bps: z.number().positive().default(14),
     /** Extra adverse slippage assumed at the stop, in bps of notional. */
     stop_stress_bps: z.number().min(0).default(10),
+    /** Portfolio strategies (trend-ensemble live): limits on the allocated capital. */
+    portfolio: PortfolioRiskSchema.prefault({}),
   })
   .strict();
 
@@ -191,25 +210,37 @@ export const MicroBurstSchema = z
 
 // ─── strategies.trend_ensemble ──────────────────────────────────────────────
 /**
- * Frozen trend-following ensemble `ens-1d-LS` (H1), shadow only: a paper portfolio that
- * rebalances once a day after the 00:00 UTC close, with public data and no orders. Its
- * rules, sizing, leverage cap and band are frozen in
- * src/strategies/trend-ensemble/domain/TrendEnsembleDefinition.ts and are NOT keys here
- * (`.strict()` rejects them). See docs/strategies/trend-ensemble.md.
+ * Frozen trend-following ensemble `ens-1d-LS` (H1): a paper portfolio that rebalances once a
+ * day after the 00:00 UTC close, with public data (shadow), plus an optional real-order
+ * executor (live) that is only allowed on TESTNET until the owner decides otherwise after
+ * the shadow (docs/research/PROTOCOL.md stage 7). Its rules, sizing, leverage cap and band
+ * are frozen in src/strategies/trend-ensemble/domain/TrendEnsembleDefinition.ts and are NOT
+ * keys here (`.strict()` rejects them). See docs/strategies/trend-ensemble.md.
  */
 /** U12 of the frozen candidate (single source: the strategy's domain definition). */
 export const TREND_ENSEMBLE_FROZEN_UNIVERSE: readonly string[] = U12;
+
+/** Why `mode: live` is refused outside testnet (shown by the schema and the composition). */
+export const TREND_LIVE_MAINNET_REFUSAL =
+  'strategies.trend_ensemble.mode: live requires owner decision after shadow; see docs/research/PROTOCOL.md stage 7 (only allowed with bot.environment: testnet)';
+
+/** Keys that only exist to exercise the live cycle on testnet (rejected on mainnet). */
+export const TREND_TESTNET_ONLY_KEYS = [
+  'test_rebalance_every_ms',
+  'test_flip_targets_every_cycle',
+] as const;
 
 export const TrendEnsembleSchema = z
   .object({
     /**
      * off    - not scheduled.
      * shadow - paper portfolio on real public data; never sends orders.
-     * `live` is not supported yet (rejected). `bot.mode` is a ceiling: bot off → off.
+     * live   - shadow + real orders for `live_capital_usdt` (TESTNET only, see the root refine).
+     * `bot.mode` is a ceiling: bot off -> off, bot shadow -> shadow.
      */
     mode: z
-      .enum(['off', 'shadow'], {
-        error: 'strategies.trend_ensemble.mode must be off or shadow (live is not supported yet)',
+      .enum(['off', 'shadow', 'live'], {
+        error: 'strategies.trend_ensemble.mode must be off, shadow or live (live: testnet only)',
       })
       .default('off'),
     /** Starting equity of the paper portfolio (USDT). Changing it needs a new state dir. */
@@ -221,6 +252,37 @@ export const TrendEnsembleSchema = z
       .array(symbol)
       .min(1, 'strategies.trend_ensemble.symbols must list at least one symbol')
       .default([...TREND_ENSEMBLE_FROZEN_UNIVERSE]),
+    // ── live only (ignored in off/shadow) ──
+    /** Capital explicitly allocated to the live book (USDT): target = weight x this. Never "the wallet". */
+    live_capital_usdt: z.number().positive().default(1_000),
+    /** market (default) or limit_ioc (limit at mid +/- limit_ioc_max_bps, immediate-or-cancel). */
+    order_type: z.enum(['market', 'limit_ioc']).default('market'),
+    /** limit_ioc only: worst price accepted, in bps from the mid. */
+    limit_ioc_max_bps: z.number().positive().max(100).default(10),
+    /** Orders larger than this notional (USDT) are sliced. */
+    max_order_notional_usdt: z.number().min(10).default(5_000),
+    /** Pause between two slices of the same leg. */
+    slice_interval_ms: nonNegativeInt().max(600_000).default(2_000),
+    /** Per-symbol ISOLATED leverage, set once. >= the frozen 2x gross cap, so margin <= capital. */
+    leverage: z.number().int().min(2).max(3).default(2),
+    /** Sanity cap on |target weight| per symbol (fraction of live_capital_usdt); clipped and logged. */
+    max_symbol_weight: z.number().gt(0).max(2).default(1),
+    /** Emergency reduce-only STOP_MARKET at this many daily vols from the mark (0 = off). */
+    emergency_stop_vol_multiple: z.number().min(0).max(20).default(4),
+    /** Alert when a position's liquidation price is closer than this fraction of the mark. */
+    min_liquidation_distance_pct: pct('strategies.trend_ensemble.min_liquidation_distance_pct')
+      .refine((v) => v > 0, 'strategies.trend_ensemble.min_liquidation_distance_pct must be > 0')
+      .default(0.2),
+    /** Plan/send/verify passes per rebalance (partial fills and expiries are retried). */
+    max_rebalance_passes: positiveInt().max(10).default(3),
+    /** An order still unknown to Binance this long after its send is treated as never accepted. */
+    unknown_order_grace_ms: z.number().int().min(5_000).max(600_000).default(60_000),
+    /** Kill switch, daily loss, emergency stops and liquidation distance checked this often. */
+    monitor_interval_ms: z.number().int().min(10_000).max(3_600_000).default(300_000),
+    /** TESTNET ONLY: run the live cycle every N ms instead of daily (0 = daily; else >= 60000). */
+    test_rebalance_every_ms: nonNegativeInt().default(0),
+    /** TESTNET ONLY: invert the targets every other test cycle to exercise flips. */
+    test_flip_targets_every_cycle: z.boolean().default(false),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -237,6 +299,12 @@ export const TrendEnsembleSchema = z
           path: ['symbols'],
           message: `${name} is not in the frozen U12 universe of ens-1d-LS`,
         });
+    if (value.test_rebalance_every_ms !== 0 && value.test_rebalance_every_ms < 60_000)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['test_rebalance_every_ms'],
+        message: 'strategies.trend_ensemble.test_rebalance_every_ms must be 0 or >= 60000',
+      });
   });
 
 export const StrategiesSchema = z
@@ -552,7 +620,35 @@ export const BotConfigSchema = z
           path: ['testnet_faults', key],
           message: 'fault injection is only allowed with bot.environment: testnet',
         });
+    const trend = config.strategies.trend_ensemble;
+    // Live trend orders are fake-money only until the owner lifts this after the shadow.
+    if (trend.mode === 'live' && config.bot.environment !== 'testnet')
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['strategies', 'trend_ensemble', 'mode'],
+        message: TREND_LIVE_MAINNET_REFUSAL,
+      });
+    // Both default to off (0 / false): any other value only makes sense on fake money.
+    if (config.bot.environment !== 'testnet')
+      for (const key of TREND_TESTNET_ONLY_KEYS)
+        if (trend[key])
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['strategies', 'trend_ensemble', key],
+            message: `strategies.trend_ensemble.${key} is only allowed with bot.environment: testnet`,
+          });
     const universe = new Set(config.universe.symbols);
+    if (trend.mode === 'live') {
+      // Universe symbols are supervised/adopted by the micro-burst position runtime: a trend
+      // position there would get brackets and a max-hold close. Keep the two books apart.
+      const shared = trend.symbols.filter((name) => universe.has(name));
+      if (shared.length)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['strategies', 'trend_ensemble', 'symbols'],
+          message: `trend_ensemble live symbols must not be in universe.symbols (supervised by the micro-burst runtime): ${shared.join(', ')}`,
+        });
+    }
     for (const name of Object.keys(config.strategies.micro_burst.symbol_overrides)) {
       if (!universe.has(name))
         ctx.addIssue({

@@ -55,6 +55,10 @@ risk:
   require_brackets: true # recovered/adopted positions must carry SL/TP brackets
   fee_reserve_bps: 14 # round-trip fee reserve (bps of notional)
   stop_stress_bps: 10 # extra adverse slippage assumed at the stop (bps of notional)
+  # Trend-ensemble LIVE book only (fractions of strategies.trend_ensemble.live_capital_usdt + PnL).
+  portfolio:
+    max_drawdown_pct: 0.25 # kill switch: flatten + halt until `npm run risk:reset -- --trend`
+    daily_loss_stop_pct: 0.05 # loss since the UTC day start that blocks increases until the next day
 
 strategies:
   micro_burst:
@@ -73,10 +77,10 @@ strategies:
       book_checkpoint_interval_ms: 60000
       compression: gzip
 
-  # Frozen trend ensemble ens-1d-LS (H1), paper portfolio only (docs/strategies/trend-ensemble.md).
+  # Frozen trend ensemble ens-1d-LS (H1) (docs/strategies/trend-ensemble.md).
   # Rules, sizing, leverage cap and band are frozen in code and cannot be set here.
   trend_ensemble:
-    mode: shadow # off | shadow; live is not supported; bot.mode is a ceiling
+    mode: shadow # off | shadow | live (live: TESTNET only, schema-enforced); bot.mode is a ceiling
     paper_equity_usdt: 10000
     rebalance_delay_ms: 120000 # after the 00:00 UTC daily close
     symbols:
@@ -94,6 +98,19 @@ strategies:
         DOTUSDT,
         TRXUSDT,
       ]
+    # Live book (used only with mode: live, which the schema allows only on testnet).
+    live_capital_usdt: 1000 # explicitly allocated capital: target notional = weight x this
+    order_type: market # market | limit_ioc
+    limit_ioc_max_bps: 10 # limit_ioc: worst price accepted, bps from the mid
+    max_order_notional_usdt: 5000 # larger legs are sliced
+    slice_interval_ms: 2000 # pause between slices of the same leg
+    leverage: 2 # ISOLATED leverage per symbol (>= frozen 2x gross cap: margin <= capital)
+    max_symbol_weight: 1.0 # sanity cap on |weight| per symbol (clipped + logged)
+    emergency_stop_vol_multiple: 4 # reduce-only STOP_MARKET at 4 daily vols (0 = off)
+    min_liquidation_distance_pct: 0.20 # alert when liquidation is closer than 20% of the mark
+    max_rebalance_passes: 3 # plan/send/verify passes per rebalance
+    unknown_order_grace_ms: 60000 # an order unknown to Binance after this long was never accepted
+    monitor_interval_ms: 300000 # kill switch / stops / liquidation checks between rebalances
 
 # Applied only to positions NOT owned by micro-burst (manual/external or legacy).
 protection:
