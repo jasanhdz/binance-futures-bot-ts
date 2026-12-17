@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased — ejecución: menos REST, `EXPIRED` determinista, simulador y e2e
+
+- **Stop inicial sin listados:** la colocación de un stop nuevo ya no lista órdenes
+  abiertas (normales + algo) antes de enviar. REST por stop: 2 listados + envío + lectura
+  exacta → envío + lectura exacta por `clientOrderId`. Un rechazo definitivo (-2021...) no
+  hace lectura. Solo los llamadores de observación sin registro durable (reinicio,
+  recuperación) siguen listando.
+- **Entrada `EXPIRED` sin llenar:** una respuesta RESULT terminal (`EXPIRED`,
+  `EXPIRED_IN_MATCH`, `CANCELED`, `REJECTED`) con `executedQty` 0 ya no queda ambigua: una
+  lectura fresca de la posición; si está plana, la mutación se cierra (`NOT_FILLED`), se
+  limpia la marca de ambigüedad y la entrada termina como `EXCHANGE_REJECTED`. Antes
+  bloqueaba todas las entradas (`ENTRY_MUTATION_PENDING`).
+- **Corrección:** una operación cerrada (stop o salida) antes de la primera reconciliación
+  del journal de entrada (≤ 10 s) dejaba la mutación pendiente para siempre y bloqueaba
+  todas las entradas, también tras reiniciar. El traspaso se confirma ahora con la
+  operación ya cerrada por el bot y el lado plano.
+- **Corrección:** los cierres de micro-burst no escribían la fila `CLOSED` del historial ni
+  el resultado de sesión, así que el stop de pérdida diaria (`daily_loss_stop_reached`) y
+  el cooldown (`cooldown_active`) nunca saltaban para micro-burst. Se registran una vez al
+  verificar la liquidación neta, con el PnL neto y la hora real del cierre; también se
+  envía el mensaje de salida.
+- **Simulador de exchange y tests end-to-end** (`src/testing/sim/`): Binance USDT-M en
+  memoria (órdenes, stops algo por precio mark, comisiones, funding, inyección de fallos,
+  eventos de user-data) y 16 escenarios sobre la composición real con reloj falso. Guía en
+  [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Unreleased — observabilidad de shadow
 
 - **Black box acotada** (`observability.decision_blackbox`): `mode`

@@ -194,7 +194,8 @@ Telegram: `TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
 ### `shared/` y `testing/`
 `shared/`: `KeyedMutex.ts`, `types.ts` (incluye `BotState`), `TechnicalIndicators.ts`.
 `testing/`: utilidades solo para tests (`OfflineTestSetup.ts` elimina credenciales y
-simula dotenv; fixtures). No se compila en el build.
+simula dotenv; fixtures; `sim/`: exchange Binance en memoria y arnés end-to-end sobre la
+composición real, ver [CONTRIBUTING.md](../CONTRIBUTING.md)). No se compila en el build.
 
 ## Ciclo de vida de una operación (live)
 
@@ -377,7 +378,10 @@ fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
 | Ledger no disponible / sin clave API | Entradas live rechazadas (`MICRO_NET_LOSS_LEDGER_UNAVAILABLE`). |
 | PnL de un cierre no verificable | Cuarentena del símbolo (`PREVIOUS_CLOSE_PNL_UNVERIFIED`) hasta que el ledger acepte la evidencia. |
 
-Estos caminos se validan en testnet provocándolos a demanda con `testnet_faults` y
+Offline, `src/testing/sim/ExecutionLifecycle.e2e.test.ts` recorre estos caminos sobre la
+composición real con un exchange simulado (entrada → stop → salida, stop rechazado, stop
+sin confirmar, entradas ambiguas, `EXPIRED`, 429/418, caída y reinicio tras el fill, halts
+de pérdida diaria y de pérdidas consecutivas). En testnet se validan provocándolos a demanda con `testnet_faults` y
 comprobando los eventos del log (`entry_filled`, `initial_stop_confirmed`,
 `order_params_formatted`, `user_data_event_received`, `user_data_keepalive_ok`,
 `startup_open_positions`, ...): ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md).

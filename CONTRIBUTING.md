@@ -97,6 +97,54 @@ estrategia es un cambio de arquitectura: abre primero una propuesta (issue o ADR
 9. Tests de dominio (deterministas, sin I/O), de composición (`--check` sigue pasando) y
    docs (`docs/strategies/<nombre>.md`, ARCHITECTURE.md, CHANGELOG.md).
 
+## Tests end-to-end con el simulador de exchange
+
+`src/testing/sim/` contiene un Binance USDT-M en memoria y un arnés que levanta la
+composición real del bot contra él. Úsalo para cualquier cambio en el ciclo de vida de una
+operación (entrada, stop, salida, cierre, reconciliación, ledger, halts).
+
+- **`FakeBinanceExchange`** implementa el puerto `Exchange` completo: posiciones one-way
+  aisladas, órdenes MARKET con respuesta RESULT (llenado total, parcial o `EXPIRED` sin
+  llenar), stops algo STOP_MARKET (`closePosition` o reduce-only) que saltan con el precio
+  mark (y rechazan con -2021 si ya estarían disparados), comisiones taker, funding
+  (`fundingTick`), saldo, eventos de user-data (`onAccountEvent`) y un contador de
+  llamadas por método (`calls`) para fijar presupuestos REST. El precio se guion con
+  `setMarkPrice` / `playPath`.
+- **Fallos inyectables** con `inject(método, fallo, veces)`: `timeout` que ejecutó o no,
+  `error` con código (-2021, -1021, -1003 con estado 429/418...), `expired` y `partial`
+  para entradas, `hidden` (stop aceptado pero invisible N lecturas) y `hang` (el proceso
+  muere con la orden en vuelo).
+- **`startSimulatedBot`** construye `composeStrategyRuntime` con un `data_dir`/`logging.dir`
+  temporal, journals, ledger SQLite y estado reales, y arranca el runtime sin bucle. El
+  plano de datos de mercado no se arranca: libro, snapshot de salida y liquidez salen del
+  precio mark del simulador. `open()` envía una entrada como lo haría la estrategia,
+  `supervise()` ejecuta una pasada de supervisión con el lock del símbolo, `reconcile()`
+  avanza un periodo del watchdog (10 s) y liquida, `stop()` es la parada ordenada y
+  `crash()` simula la muerte del proceso (sin flush; libera los locks de los journals)
+  para arrancar otra instancia sobre el mismo directorio.
+- **Tiempo:** `useSimClock()` instala temporizadores falsos (`setTimeout`, `setInterval`,
+  `Date` y `performance.now`); `settle(promesa)` avanza el reloj a pasos dejando pasar la
+  E/S real, y `elapse(ms)` deja correr el tiempo simulado. No uses `sleep` reales.
+- Las aserciones van sobre efectos observables: estado del exchange
+  (`position`, `workingStops`, `trades`, `calls`), estado del símbolo (`state()`), ledger
+  (`composed.microNetLossLedger.snapshot()`), historial en `logsDir` y eventos de log
+  (`logged('evento')`). Con `SIM_TRACE=1` un test fallido vuelca sus logs.
+
+Ejemplo mínimo:
+
+```ts
+useSimClock();
+const exchange = new FakeBinanceExchange({ symbols: { ETHUSDT: { price: 100 } } });
+const bot = await startSimulatedBot({ exchange });
+exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+expect(await settle(bot.open())).toBe(false); // cierre inmediato + bloqueo del símbolo
+expect(exchange.position('ETHUSDT')).toBeNull();
+await settle(bot.stop());
+```
+
+Ver `src/testing/sim/ExecutionLifecycle.e2e.test.ts` para los escenarios existentes. La
+suite completa tarda ~2 s; mantén cada escenario por debajo de un segundo real.
+
 ## Checklist de PR
 
 - [ ] `npm run check` en verde; `npm run build` y `node dist/main.js --check --env-file /dev/null` pasan.
