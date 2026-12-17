@@ -184,3 +184,146 @@ export const ALGO_UPDATE_STOP_FINISHED = {
   E: 1_700_000_061_000,
   o: { ...ALGO_UPDATE_STOP_NEW.o, X: 'FINISHED', ai: '8886774', ap: '1898.00', aq: '0.050' },
 };
+
+/**
+ * Real testnet shapes (re-run of 2026-12-17, ETHUSDT SHORT stop 16:53:22, raw events from a
+ * passive listener; docs/testnet-validation-2026-12.md, "ALGO_UPDATE real frente al código").
+ * Differences with the documented fixtures above: `NEW`/`TRIGGERING`/`EXPIRED` carry no
+ * `ap`/`aq`/`act`; `q` is "0" until `TRIGGERED`; there is an extra `ia` and no `rm`; `tt`
+ * carries the trigger time. The triggered stop's MARKET order arrives by
+ * ORDER_TRADE_UPDATE BEFORE the ALGO_UPDATE, with `c` = the stop's `caid` (`bot_sl_…`) and
+ * `o`/`ot` = MARKET (not STOP_MARKET).
+ */
+const TESTNET_STOP_CAID = 'bot_sl_d70e7410267fc1febfd53c33334e';
+
+export const TESTNET_ALGO_UPDATE_NEW = {
+  e: 'ALGO_UPDATE',
+  T: 1_797_526_340_000,
+  E: 1_797_526_340_004,
+  o: {
+    caid: TESTNET_STOP_CAID,
+    aid: 1_000_000_332_977_403,
+    at: 'CONDITIONAL',
+    o: 'STOP_MARKET',
+    s: 'ETHUSDT',
+    S: 'BUY',
+    ps: 'BOTH',
+    f: 'GTC',
+    q: '0',
+    X: 'NEW',
+    tp: '1481.25',
+    p: '0',
+    V: 'EXPIRE_MAKER',
+    wt: 'MARK_PRICE',
+    pm: 'NONE',
+    cp: true,
+    pP: false,
+    R: true,
+    tt: 0,
+    gtd: 0,
+    ia: false,
+  },
+};
+
+export const TESTNET_ALGO_UPDATE_TRIGGERING = {
+  ...TESTNET_ALGO_UPDATE_NEW,
+  T: 1_797_526_402_061,
+  E: 1_797_526_402_063,
+  o: { ...TESTNET_ALGO_UPDATE_NEW.o, X: 'TRIGGERING', tt: 1_797_526_402_061 },
+};
+
+export const TESTNET_ALGO_UPDATE_TRIGGERED = {
+  ...TESTNET_ALGO_UPDATE_NEW,
+  T: 1_797_526_402_070,
+  E: 1_797_526_402_072,
+  o: {
+    ...TESTNET_ALGO_UPDATE_NEW.o,
+    X: 'TRIGGERED',
+    q: '1.655',
+    ai: '16900747662',
+    act: 'MARKET',
+    tt: 1_797_526_402_061,
+  },
+};
+
+/** Verbatim from the testnet listener (16:53:22). */
+export const TESTNET_ALGO_UPDATE_FINISHED = {
+  e: 'ALGO_UPDATE',
+  T: 1_797_526_402_074,
+  E: 1_797_526_402_078,
+  o: {
+    caid: TESTNET_STOP_CAID,
+    aid: 1_000_000_332_977_403,
+    at: 'CONDITIONAL',
+    o: 'STOP_MARKET',
+    s: 'ETHUSDT',
+    S: 'BUY',
+    ps: 'BOTH',
+    f: 'GTC',
+    q: '1.655',
+    X: 'FINISHED',
+    ai: '16900747662',
+    ap: '1476.2',
+    aq: '1.655',
+    act: 'MARKET',
+    tp: '1481.25',
+    p: '0',
+    V: 'EXPIRE_MAKER',
+    wt: 'MARK_PRICE',
+    pm: 'NONE',
+    cp: true,
+    pP: false,
+    R: true,
+    tt: 1_797_526_402_061,
+    gtd: 0,
+    ia: false,
+  },
+};
+
+/** A closePosition stop whose position was closed another way: EXPIRED, not CANCELED. */
+export const TESTNET_ALGO_UPDATE_EXPIRED = {
+  ...TESTNET_ALGO_UPDATE_NEW,
+  T: 1_797_526_500_000,
+  E: 1_797_526_500_002,
+  o: { ...TESTNET_ALGO_UPDATE_NEW.o, X: 'EXPIRED' },
+};
+
+/**
+ * The triggered stop's MARKET order, first on the stream (before the ALGO_UPDATE). Only
+ * `c`, `o` and `ot` were recorded from this event; the other fields follow the
+ * documented ORDER_TRADE_UPDATE shape. No `cp`: identity alone must mark it conditional.
+ */
+export const TESTNET_ORDER_TRADE_UPDATE_STOP_MARKET_FILLED = {
+  e: 'ORDER_TRADE_UPDATE',
+  E: 1_797_526_402_071,
+  T: 1_797_526_402_070,
+  o: {
+    s: 'ETHUSDT',
+    c: TESTNET_STOP_CAID,
+    S: 'BUY',
+    o: 'MARKET',
+    f: 'GTC',
+    q: '1.655',
+    p: '0',
+    ap: '1476.2',
+    sp: '0',
+    x: 'TRADE',
+    X: 'FILLED',
+    i: 16_900_747_662,
+    l: '1.655',
+    z: '1.655',
+    L: '1476.2',
+    N: 'USDT',
+    n: '0.97724440',
+    T: 1_797_526_402_070,
+    t: 765_432,
+    b: '0',
+    a: '0',
+    m: false,
+    R: true,
+    wt: 'CONTRACT_PRICE',
+    ot: 'MARKET',
+    ps: 'BOTH',
+    rp: '0.30000000',
+  },
+};

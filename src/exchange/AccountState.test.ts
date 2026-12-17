@@ -10,6 +10,12 @@ import {
   LISTEN_KEY_EXPIRED,
   ORDER_TRADE_UPDATE_NEW,
   ORDER_TRADE_UPDATE_STOP_FILLED,
+  TESTNET_ALGO_UPDATE_EXPIRED,
+  TESTNET_ALGO_UPDATE_FINISHED,
+  TESTNET_ALGO_UPDATE_NEW,
+  TESTNET_ALGO_UPDATE_TRIGGERED,
+  TESTNET_ALGO_UPDATE_TRIGGERING,
+  TESTNET_ORDER_TRADE_UPDATE_STOP_MARKET_FILLED,
 } from './fixtures/userDataEvents';
 
 function seeded(now: { value: number }) {
@@ -189,5 +195,49 @@ describe('AccountState', () => {
     expect(ready.isFresh(30_000)).toBe(true);
     ready.setStreamHealthy(false);
     expect(ready.isFresh(30_000)).toBe(false);
+  });
+});
+
+describe('real testnet ALGO_UPDATE lifecycle (re-run 2026-12-17)', () => {
+  it('parses NEW/EXPIRED without ap/aq/act and with the extra ia field, no fill', () => {
+    const state = seeded({ value: 1_797_526_300_000 });
+    const events: AccountStateEvent[] = [];
+    state.onEvent((event) => events.push(event));
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_NEW)!);
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_EXPIRED)!);
+    // A stop expired because the position closed another way never reads as a stop fill.
+    expect(events).toEqual([]);
+    const updates = state.recentOrderUpdates('ETHUSDT');
+    expect(updates.map((order) => order.status)).toEqual(['NEW', 'EXPIRED']);
+    expect(updates.every((order) => order.avgPrice === 0 && order.filledQty === 0)).toBe(true);
+  });
+
+  it('OTU MARKET (c=bot_sl_) first, then TRIGGERING/TRIGGERED/FINISHED: a conditional fill', () => {
+    const state = seeded({ value: 1_797_526_300_000 });
+    const events: AccountStateEvent[] = [];
+    state.onEvent((event) => events.push(event));
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_NEW)!);
+    state.apply(parseUserDataEvent(TESTNET_ORDER_TRADE_UPDATE_STOP_MARKET_FILLED)!);
+    expect(events.map((event) => event.kind)).toEqual(['PROTECTIVE_FILL']);
+    expect(events[0]).toMatchObject({
+      order: {
+        source: 'ORDER_TRADE_UPDATE',
+        conditional: true,
+        clientOrderId: 'bot_sl_d70e7410267fc1febfd53c33334e',
+        orderType: 'MARKET',
+        originalType: 'MARKET',
+        avgPrice: 1476.2,
+      },
+    });
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_TRIGGERING)!);
+    expect(events).toHaveLength(1); // TRIGGERING carries no order yet
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_TRIGGERED)!);
+    state.apply(parseUserDataEvent(TESTNET_ALGO_UPDATE_FINISHED)!);
+    expect(events.map((event) => event.kind)).toEqual(['PROTECTIVE_FILL', 'PROTECTIVE_FILL']);
+    expect(events[1]).toMatchObject({
+      order: { source: 'ALGO_UPDATE', orderId: '16900747662', status: 'TRIGGERED' },
+    });
+    const finished = state.recentOrderUpdates('ETHUSDT').at(-1)!;
+    expect(finished).toMatchObject({ status: 'FINISHED', avgPrice: 1476.2, filledQty: 1.655 });
   });
 });
