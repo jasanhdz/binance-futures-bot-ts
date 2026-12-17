@@ -104,6 +104,36 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(denials(bot)).not.toContain('MARKET_OPEN_AMBIGUOUS');
   });
 
+  it('N1: the venue answers the refused stop lookup with -2013 and entries are admitted again', async () => {
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    // Faithful venue: the refused stop does not exist (HTTP 400 -2013), it is not null.
+    await expect(
+      bot.exchange.readStopCloseState({
+        symbol: SIM_SYMBOL,
+        side: 'LONG',
+        positionSide: 'BOTH',
+        triggerPrice: 99,
+        closePosition: true,
+        workingType: 'MARK_PRICE',
+        clientOrderId: `bot_sl_${'0'.repeat(28)}`,
+      }),
+    ).rejects.toMatchObject({ code: -2013, status: 400 });
+    bot.composed.microNetLossLedger!.clearSymbolBlocks({
+      reason: 'testnet session 3 (re-run)',
+      actor: 'operator',
+      nowMs: Date.now(),
+    });
+    // Two loop passes: settlement, then retirement of the refused stop's mutation.
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    expect(bot.logged('stop_retirement_lookup_failed')).toHaveLength(0);
+    expect(bot.trading.runtime.getRuntimeSnapshot().entryMutationBlockedReason).toBeUndefined();
+    expect(await settle(bot.open())).toBe(true);
+    expect(denials(bot)).not.toContain('STOP_MUTATION_PENDING');
+  });
+
   it('F9: a manual close is reconciled from the fills and recorded as an external close', async () => {
     const bot = await boot();
     expect(await settle(bot.open())).toBe(true);

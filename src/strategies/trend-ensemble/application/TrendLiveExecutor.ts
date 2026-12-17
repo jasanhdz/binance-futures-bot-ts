@@ -33,6 +33,7 @@ import type {
   PortfolioSymbolRules,
   PortfolioTradingPort,
 } from '../../../exchange/Exchange';
+import { nullIfUnknownOrder } from '../../../exchange/Exchange';
 import { formatPrice } from '../../../exchange/format';
 import type { Logger } from '../../../observability/Logger';
 import type { TrendLiveSettings } from '../../../config/views';
@@ -801,7 +802,9 @@ export class TrendLiveExecutor {
     for (let i = 0; i < attempts; i += 1) {
       await this.sleep(this.options.lookupDelayMs ?? 1_000);
       try {
-        const order = await this.options.port.readPortfolioOrder(symbol, clientOrderId);
+        const order = await nullIfUnknownOrder(
+          this.options.port.readPortfolioOrder(symbol, clientOrderId),
+        );
         if (order && TERMINAL.has(order.status)) return order;
       } catch (error) {
         this.options.logger.warn('trend_live_order_lookup_failed', {
@@ -867,7 +870,9 @@ export class TrendLiveExecutor {
     for (const intent of pendingIntents(this.journalCache)) {
       let order: PortfolioOrderResult | null;
       try {
-        order = await this.options.port.readPortfolioOrder(intent.symbol, intent.clientOrderId);
+        order = await nullIfUnknownOrder(
+          this.options.port.readPortfolioOrder(intent.symbol, intent.clientOrderId),
+        );
       } catch (error) {
         this.options.logger.warn('trend_live_order_lookup_failed', {
           clientOrderId: intent.clientOrderId,
@@ -930,7 +935,7 @@ export class TrendLiveExecutor {
       const known = state.stops[symbol];
       if (known) {
         try {
-          const st = await port.readPortfolioStop(symbol, known.clientOrderId);
+          const st = await nullIfUnknownOrder(port.readPortfolioStop(symbol, known.clientOrderId));
           if (st && (st.status === 'TRIGGERED' || st.status === 'FINISHED')) {
             logger.error('trend_live_emergency_stop_triggered', {
               symbol,
