@@ -6,6 +6,7 @@
 import { ci, markdownTable, num, pct } from '../backtest/report';
 import type { CandidateSummary, SeriesWindowSummary, WindowSummary } from './candidates';
 import { type Direction, direction } from './criteria';
+import { postStudyMonths } from './monitorData';
 
 export interface MonitorReport {
   readonly asOf: string;
@@ -321,6 +322,8 @@ export function renderMarkdown(report: MonitorReport): string {
       .map((line) => `- ${line}`),
     '',
     '"OOS vivo" = 2024-01 → mes del informe (el periodo fuera de muestra de los estudios más los datos nuevos); es la ventana que decide. "Post-estudio" = solo los datos posteriores a la congelación (2026-12 en adelante).',
+    '',
+    `Meses de datos nuevos desde la congelación: **${postStudyMonths(report.asOf).length}**. El estudio de tendencia pide al menos 12 meses nuevos con Sharpe > 0 en esa ventana, además de C1 en el OOS vivo, antes de su v2.`,
     '',
     ...report.candidates.map(candidateSection),
     comboSection(report),
