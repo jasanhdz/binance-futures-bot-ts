@@ -31,6 +31,13 @@ import type {
   IdentifiedStopRequest,
   MarketOpenReceipt,
   MicroBurstEntryRiskEvidence,
+  PortfolioAccountSnapshot,
+  PortfolioOrderRequest,
+  PortfolioOrderResult,
+  PortfolioStopRequest,
+  PortfolioStopState,
+  PortfolioSymbolRules,
+  PortfolioTradingPort,
   PositionInfo,
   RecoverableEntryPosition,
   StopOrderReceipt,
@@ -68,7 +75,7 @@ export interface SimOrder {
   clientOrderId?: string;
   symbol: string;
   side: OrderSide;
-  type: 'MARKET';
+  type: 'MARKET' | 'LIMIT';
   reduceOnly: boolean;
   origQty: number;
   executedQty: number;
@@ -121,11 +128,16 @@ export type SimFault =
   /** sendStopCloseOnce: accepted, but exact lookups miss it for `reads` calls. */
   | { type: 'hidden'; reads: number }
   /** marketOpen: the process dies in flight; the call never returns (`executed` applies). */
-  | { type: 'hang'; executed: boolean };
+  | { type: 'hang'; executed: boolean }
+  /** No fault for this call (lets a queued fault hit a later call). */
+  | { type: 'none' };
 
 export interface SimSymbolConfig {
   price: number;
   filters?: Partial<SymbolFilters>;
+  /** Portfolio port (trend live): MARKET_LOT_SIZE minQty / maxQty. */
+  minQty?: number;
+  maxQty?: number;
 }
 
 export interface FakeBinanceExchangeOptions {
@@ -149,6 +161,8 @@ export interface FakeBinanceExchangeOptions {
    * ACCOUNT_UPDATE `ep`): testnet saw `1467.04926776` vs `1467.049267759`.
    */
   restEntryPriceRoundingDelta?: number;
+  /** Account position mode reported to the portfolio port (default one-way). */
+  hedgeMode?: boolean;
 }
 
 export type SimAccountEvent = { kind: 'PROTECTIVE_FILL' | 'POSITION_CLOSED'; symbol: string };
@@ -173,7 +187,9 @@ export class SimExchangeError extends Error {
   }
 }
 
-export class FakeBinanceExchange implements Exchange {
+export type SimMethod = (keyof Exchange | keyof PortfolioTradingPort) & string;
+
+export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   readonly calls: Record<string, number> = {};
   readonly trades: SimTrade[] = [];
   readonly orders = new Map<string, SimOrder>();
@@ -195,6 +211,9 @@ export class FakeBinanceExchange implements Exchange {
   private readonly depthQty: number;
   private readonly serverClockOffsetMs: number;
   private readonly restEntryPriceRoundingDelta: number;
+  private readonly hedgeMode: boolean;
+  private readonly lotLimits = new Map<string, { minQty: number; maxQty: number }>();
+  private readonly marginTypes = new Map<string, 'isolated' | 'cross'>();
 
   constructor(options: FakeBinanceExchangeOptions) {
     this.now = options.now ?? (() => Date.now());
@@ -205,17 +224,23 @@ export class FakeBinanceExchange implements Exchange {
     this.depthQty = options.depthQty ?? 1_000;
     this.serverClockOffsetMs = options.serverClockOffsetMs ?? 0;
     this.restEntryPriceRoundingDelta = options.restEntryPriceRoundingDelta ?? 0;
+    this.hedgeMode = options.hedgeMode ?? false;
     for (const [symbol, config] of Object.entries(options.symbols)) {
       this.marks.set(symbol, config.price);
       this.filters.set(symbol, { ...DEFAULT_FILTERS, ...config.filters });
       this.leverage.set(symbol, 20);
+      const step = this.filters.get(symbol)!.stepSize;
+      this.lotLimits.set(symbol, {
+        minQty: config.minQty ?? step,
+        maxQty: config.maxQty ?? 1_000_000,
+      });
     }
   }
 
   // ── scripting ──────────────────────────────────────────────────────────────
 
   /** Queue `fault` for the next `times` calls of `method`. */
-  inject(method: keyof Exchange & string, fault: SimFault, times = 1): void {
+  inject(method: SimMethod, fault: SimFault, times = 1): void {
     const queue = this.faults.get(method) ?? [];
     for (let i = 0; i < times; i += 1) queue.push(fault);
     this.faults.set(method, queue);
@@ -312,6 +337,11 @@ export class FakeBinanceExchange implements Exchange {
 
   wallet(): number {
     return this.walletUsdt;
+  }
+
+  /** Signed position quantity (LONG > 0, flat = 0). */
+  positionAmt(symbol: string): number {
+    return this.positions.get(symbol)?.amt ?? 0;
   }
 
   workingStops(symbol: string): SimAlgoOrder[] {
@@ -535,8 +565,12 @@ export class FakeBinanceExchange implements Exchange {
     this.leverage.set(symbol, leverage);
   }
 
-  async ensureMarginType(): Promise<void> {
+  async ensureMarginType(
+    symbol?: string,
+    marginType: 'ISOLATED' | 'CROSSED' = 'ISOLATED',
+  ): Promise<void> {
     this.before('ensureMarginType');
+    if (symbol) this.marginTypes.set(symbol, marginType === 'ISOLATED' ? 'isolated' : 'cross');
   }
 
   async marketOpen(
@@ -823,6 +857,256 @@ export class FakeBinanceExchange implements Exchange {
       true,
     );
     this.emitIfFlat(symbol);
+  }
+
+  // ── portfolio port (trend-ensemble live book) ──────────────────────────────
+
+  /** Current margin type of a symbol as recorded by ensureMarginType (default cross). */
+  marginTypeOf(symbol: string): 'isolated' | 'cross' {
+    return this.marginTypes.get(symbol) ?? 'cross';
+  }
+
+  leverageOf(symbol: string): number {
+    return this.leverage.get(symbol) ?? 20;
+  }
+
+  async readPortfolioAccount(symbols: readonly string[]): Promise<PortfolioAccountSnapshot> {
+    this.before('readPortfolioAccount');
+    const account = await this.accountTotals();
+    return {
+      observedAtMs: this.serverNow(),
+      positionMode: this.hedgeMode ? 'HEDGE' : 'ONE_WAY',
+      walletBalance: this.walletUsdt,
+      availableBalance: account.available,
+      equity: account.equity,
+      positions: symbols.map((symbol) => {
+        const position = this.positions.get(symbol);
+        const amt = position?.amt ?? 0;
+        const leverage = this.leverageOf(symbol);
+        const entry = amt === 0 ? 0 : position!.entryPrice;
+        return {
+          symbol,
+          quantity: amt,
+          entryPrice: entry,
+          markPrice: this.mark(symbol),
+          liquidationPrice:
+            amt === 0 ? null : amt > 0 ? entry * (1 - 1 / leverage) : entry * (1 + 1 / leverage),
+          leverage,
+          marginType: this.marginTypeOf(symbol),
+          unrealizedPnl: this.unrealized(symbol),
+        };
+      }),
+    };
+  }
+
+  async readPortfolioSymbolRules(symbol: string): Promise<PortfolioSymbolRules> {
+    this.before('readPortfolioSymbolRules');
+    const filters = this.filters.get(symbol);
+    const lot = this.lotLimits.get(symbol);
+    if (!filters || !lot) throw new SimExchangeError(`Invalid symbol ${symbol}`, -1121);
+    return {
+      symbol,
+      stepSize: String(filters.stepSize),
+      minQty: lot.minQty,
+      maxQty: lot.maxQty,
+      limitStepSize: String(filters.stepSize),
+      limitMaxQty: lot.maxQty,
+      minNotional: filters.minNotional,
+      tickSize: String(filters.tickSize),
+    };
+  }
+
+  async readBookTop(symbol: string): Promise<{ bid: number; ask: number }> {
+    this.before('readBookTop');
+    return this.quote(symbol);
+  }
+
+  async submitPortfolioOrderOnce(request: PortfolioOrderRequest): Promise<PortfolioOrderResult> {
+    const fault = this.take('submitPortfolioOrderOnce');
+    this.count('submitPortfolioOrderOnce');
+    if (fault?.type === 'error') throw this.transport(fault);
+    if (fault?.type === 'hang') {
+      if (fault.executed) this.applyPortfolioOrder(request, 1);
+      return new Promise<PortfolioOrderResult>(() => {});
+    }
+    if (fault?.type === 'timeout') {
+      if (fault.executed) this.applyPortfolioOrder(request, 1);
+      throw Object.assign(new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT'), {
+        transportAttempted: true,
+      });
+    }
+    if (fault?.type === 'expired')
+      return this.portfolioResult(this.applyPortfolioOrder(request, 0));
+    const ratio = fault?.type === 'partial' ? fault.ratio : 1;
+    return this.portfolioResult(this.applyPortfolioOrder(request, ratio));
+  }
+
+  async readPortfolioOrder(
+    symbol: string,
+    clientOrderId: string,
+  ): Promise<PortfolioOrderResult | null> {
+    this.before('readPortfolioOrder');
+    const order = this.orderByClientId(symbol, clientOrderId);
+    return order ? this.portfolioResult(order) : null;
+  }
+
+  async placePortfolioStopOnce(request: PortfolioStopRequest): Promise<PortfolioStopState> {
+    const fault = this.take('placePortfolioStopOnce');
+    this.count('placePortfolioStopOnce');
+    if (fault?.type === 'error') throw this.transport(fault);
+    if (fault?.type === 'timeout' && !fault.executed)
+      throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
+    const stop = this.placeAlgo({
+      symbol: request.symbol,
+      side: request.side === 'SELL' ? 'LONG' : 'SHORT',
+      positionSide: 'BOTH',
+      triggerPrice: request.triggerPrice,
+      closePosition: false,
+      quantity: request.quantity,
+      reduceOnly: true,
+      workingType: 'MARK_PRICE',
+      clientOrderId: request.clientOrderId,
+    });
+    if (fault?.type === 'timeout') throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
+    return this.stopState(stop);
+  }
+
+  async listPortfolioStops(symbol: string, prefix: string): Promise<PortfolioStopState[]> {
+    this.before('listPortfolioStops');
+    return this.workingStops(symbol)
+      .filter((stop) => stop.clientAlgoId.startsWith(prefix))
+      .map((stop) => this.stopState(stop));
+  }
+
+  async readPortfolioStop(
+    symbol: string,
+    clientOrderId: string,
+  ): Promise<PortfolioStopState | null> {
+    this.before('readPortfolioStop');
+    const stop = [...this.algoOrders.values()].find(
+      (o) => o.symbol === symbol && o.clientAlgoId === clientOrderId,
+    );
+    return stop ? this.stopState(stop) : null;
+  }
+
+  async cancelPortfolioStop(symbol: string, algoId: string): Promise<void> {
+    this.before('cancelPortfolioStop');
+    const stop = this.algoOrders.get(algoId);
+    if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
+      throw new SimExchangeError('Unknown order sent.', -2011);
+    stop.status = 'CANCELED';
+  }
+
+  private stopState(stop: SimAlgoOrder): PortfolioStopState {
+    return {
+      symbol: stop.symbol,
+      clientOrderId: stop.clientAlgoId,
+      algoId: stop.algoId,
+      side: stop.side,
+      quantity: stop.quantity ?? 0,
+      triggerPrice: stop.triggerPrice,
+      status: stop.status,
+    };
+  }
+
+  private async accountTotals(): Promise<{ equity: number; available: number }> {
+    let unrealized = 0;
+    let margin = 0;
+    for (const symbol of this.positions.keys()) {
+      unrealized += this.unrealized(symbol);
+      margin += this.position(symbol)?.isolatedMargin ?? 0;
+    }
+    return {
+      equity: round8(this.walletUsdt + unrealized),
+      available: round8(this.walletUsdt - margin + Math.min(0, unrealized)),
+    };
+  }
+
+  /** Venue checks of a portfolio order, then the fill of `ratio` of it (0 = EXPIRED). */
+  private applyPortfolioOrder(request: PortfolioOrderRequest, ratio: number): SimOrder {
+    const { symbol } = request;
+    const filters = this.filters.get(symbol);
+    if (!filters) throw new SimExchangeError(`Invalid symbol ${symbol}`, -1121);
+    if (this.orderByClientId(symbol, request.clientOrderId)?.status === 'NEW')
+      throw new SimExchangeError('Duplicate clientOrderId.', -4116);
+    const { bid, ask } = this.quote(symbol);
+    const price = request.side === 'BUY' ? ask : bid;
+    const position = this.positions.get(symbol)?.amt ?? 0;
+    const signed = request.side === 'BUY' ? request.quantity : -request.quantity;
+    let quantity = request.quantity;
+    if (request.reduceOnly) {
+      if (position === 0 || Math.sign(position) === Math.sign(signed))
+        throw this.transport({
+          type: 'error',
+          code: -2022,
+          message: 'ReduceOnly Order is rejected.',
+        });
+      quantity = Math.min(quantity, Math.abs(position));
+    } else {
+      if (quantity * price < filters.minNotional)
+        throw this.transport({
+          type: 'error',
+          code: -4164,
+          message: `Order's notional must be no smaller than ${filters.minNotional} (unless you choose reduce only).`,
+        });
+      const opening =
+        position !== 0 && Math.sign(position) !== Math.sign(signed)
+          ? Math.max(0, quantity - Math.abs(position))
+          : quantity;
+      const required = (opening * price) / this.leverageOf(symbol);
+      const free = this.walletUsdt - this.totalIsolatedMargin();
+      if (required > free + 1e-9)
+        throw this.transport({ type: 'error', code: -2019, message: 'Margin is insufficient.' });
+    }
+    const limitMisses =
+      request.type === 'LIMIT_IOC' &&
+      (request.side === 'BUY' ? ask > (request.price ?? 0) : bid < (request.price ?? Infinity));
+    const fillQty = limitMisses ? 0 : this.roundQty(symbol, quantity * ratio);
+    let order: SimOrder;
+    if (fillQty > 0) {
+      order = this.executeMarket(
+        symbol,
+        request.side,
+        fillQty,
+        request.reduceOnly,
+        request.clientOrderId,
+      );
+    } else {
+      order = this.recordOrder(
+        symbol,
+        request.side,
+        request.quantity,
+        request.reduceOnly,
+        request.clientOrderId,
+      );
+    }
+    order.type = request.type === 'LIMIT_IOC' ? 'LIMIT' : 'MARKET';
+    order.origQty = request.quantity;
+    if (order.executedQty !== request.quantity) order.status = 'EXPIRED';
+    this.emitIfFlat(symbol);
+    return order;
+  }
+
+  private totalIsolatedMargin(): number {
+    let margin = 0;
+    for (const symbol of this.positions.keys())
+      margin += this.position(symbol)?.isolatedMargin ?? 0;
+    return margin;
+  }
+
+  private portfolioResult(order: SimOrder): PortfolioOrderResult {
+    return {
+      clientOrderId: order.clientOrderId ?? '',
+      orderId: order.orderId,
+      symbol: order.symbol,
+      side: order.side,
+      status: order.status,
+      origQty: order.origQty,
+      executedQty: order.executedQty,
+      avgPrice: order.avgPrice,
+      reduceOnly: order.reduceOnly,
+      updateTimeMs: order.updateTime,
+    };
   }
 
   // ── internals ──────────────────────────────────────────────────────────────
