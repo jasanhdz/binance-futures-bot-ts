@@ -114,7 +114,11 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
   persistido en `data/state_PROD_AEGIS_STATE_JSON.json` (`dailyRisk`), así que sobrevive
   a reinicios dentro del mismo día.
 - PnL del día: suma de `pnlUsdt` de las operaciones cerradas hoy según el historial
-  (`logs/aegis/turbo_trades_*.jsonl`).
+  (`logs/aegis/turbo_trades_*.jsonl`). Para micro-burst la fila `CLOSED` se escribe una
+  sola vez cuando `SettlementReconciler` verifica la liquidación neta exacta (fills,
+  comisiones, funding), con `closed_at` = hora real del cierre; hasta entonces el símbolo
+  sigue en cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`. El cooldown
+  (`risk.min_cooldown_ms`) cuenta desde ese mismo cierre.
 - Si PnL / balance de inicio ≤ −`daily_loss_stop_pct`, se deniegan entradas. **No es un
   latch:** se reinicia con el nuevo día UTC.
 - Valor: `0.03` (3 %) en `config/bot.yaml` **y** en `config/bot.mainnet.yaml`.

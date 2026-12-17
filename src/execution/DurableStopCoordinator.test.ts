@@ -571,3 +571,99 @@ describe('definitive initial stop rejection', () => {
     expect(f.exchange.sendStopCloseOnce).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('initial stop placement REST budget', () => {
+  const input = {
+    symbol: 'ETHUSDT',
+    side: 'LONG' as const,
+    positionSide: 'BOTH' as const,
+    triggerPrice: 90,
+    closePosition: true,
+    workingType: 'MARK_PRICE' as const,
+    parentTradeId: 'trade',
+    parentOrderId: '42',
+    strategyId: 'MICRO_BURST',
+    positionQuantity: 2,
+    entryPrice: 100,
+  };
+  const restCalls = (exchange: ReturnType<typeof fixture>['exchange']) => ({
+    listings: exchange.listCloseOrdersForSide.mock.calls.length,
+    sends: exchange.sendStopCloseOnce.mock.calls.length,
+    lookups: exchange.readStopCloseByClientOrderId.mock.calls.length,
+  });
+
+  it('confirms an acknowledged stop with one exact lookup and no open-order listing', async () => {
+    const f = fixture();
+    const { coordinator } = f.make();
+    expect(await coordinator.supervise(input, () => true, true)).toBe(true);
+    expect(restCalls(f.exchange)).toEqual({ listings: 0, sends: 1, lookups: 1 });
+    const events = fs
+      .readFileSync(f.file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).event);
+    expect(events).toEqual([
+      'PREPARED',
+      'SUBMITTED',
+      'OPEN_CONFIRMED',
+      'PROTECTED',
+      'CLOSE_PENDING',
+      'CLOSED',
+    ]);
+  });
+
+  it('keeps an ambiguous submit unconfirmed without a resend or a listing', async () => {
+    const f = fixture();
+    f.exchange.sendStopCloseOnce.mockRejectedValueOnce(new Error('ETIMEDOUT'));
+    const { coordinator } = f.make();
+    expect(await coordinator.supervise(input, () => true, true)).toBe(false);
+    expect(coordinator.stopRejection('trade')).toBeUndefined();
+    expect(restCalls(f.exchange)).toEqual({ listings: 0, sends: 1, lookups: 1 });
+    // The watcher (observation only) re-reads the exact identity, never lists or resends.
+    expect(await coordinator.supervise(input, () => true, false)).toBe(false);
+    expect(restCalls(f.exchange)).toEqual({ listings: 0, sends: 1, lookups: 2 });
+    expect(fs.readFileSync(f.file, 'utf8')).toContain('"event":"UNKNOWN"');
+  });
+
+  it('confirms an ambiguous submit that did execute through the exact lookup', async () => {
+    const f = fixture();
+    const send = f.exchange.sendStopCloseOnce.getMockImplementation()!;
+    f.exchange.sendStopCloseOnce.mockImplementationOnce(async (request) => {
+      await send(request);
+      throw new Error('ETIMEDOUT after execution');
+    });
+    const { coordinator } = f.make();
+    expect(await coordinator.supervise(input, () => true, true)).toBe(true);
+    expect(restCalls(f.exchange)).toEqual({ listings: 0, sends: 1, lookups: 1 });
+  });
+
+  it('records a definitive rejection without any lookup or listing', async () => {
+    const f = fixture();
+    f.exchange.sendStopCloseOnce.mockRejectedValueOnce(
+      Object.assign(new Error('Order would immediately trigger.'), { code: -2021 }),
+    );
+    const { coordinator } = f.make();
+    expect(await coordinator.supervise(input, () => true, true)).toBe(false);
+    expect(coordinator.stopRejection('trade')).toMatchObject({ code: -2021 });
+    expect(restCalls(f.exchange)).toEqual({ listings: 0, sends: 1, lookups: 0 });
+    expect(fs.readFileSync(f.file, 'utf8')).toContain('"event":"UNKNOWN"');
+  });
+
+  it('still lists open orders for an observation-only caller without a durable record', async () => {
+    const f = fixture();
+    f.exchange.listCloseOrdersForSide.mockResolvedValueOnce([
+      {
+        orderId: '7',
+        type: 'STOP_MARKET',
+        stopPrice: 90,
+        closePosition: true,
+        side: 'SELL',
+        positionSide: 'BOTH',
+        owner: 'BOT',
+      },
+    ]);
+    const { coordinator } = f.make();
+    expect(await coordinator.supervise(input, () => true, false)).toBe(true);
+    expect(restCalls(f.exchange)).toEqual({ listings: 1, sends: 0, lookups: 0 });
+  });
+});

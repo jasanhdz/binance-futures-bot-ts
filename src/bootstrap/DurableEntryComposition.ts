@@ -49,6 +49,10 @@ export function composeDurableEntryCoordinator(
         quantity: request.quantity,
         notBeforeMs: request.intent.requestedAt,
       }),
+    confirmNoPosition: async (request) => {
+      const read = exchange.readFreshActivePosition ?? exchange.readActivePosition;
+      return (await read.call(exchange, request.intent.symbol, request.intent.side)) === null;
+    },
     confirmHandoff: async (request, order) => {
       const state = stateStore.forSymbol?.(request.intent.symbol) ?? stateStore;
       const matches = () => {
@@ -64,6 +68,29 @@ export function composeDurableEntryCoordinator(
           !(current.recoveredEntryMutationId && current.microBurstPnlUnverified === true)
         );
       };
+      // The trade was owned by this projection and already closed (stop fill or exit)
+      // before any reconciliation confirmed the handoff: the mutation's job is done once
+      // the exchange shows the side flat. Otherwise it would stay pending forever.
+      const closedByOwner = () => {
+        const current = state.get();
+        return (
+          current.mode === 'IDLE' &&
+          current.positionOwner === 'BOT' &&
+          current.lastTradeId === request.parentTradeId &&
+          current.lastOrderId === order.orderId &&
+          current.lastSide === request.intent.side &&
+          current.lastStrategy === request.intent.identity.strategyId &&
+          Number.isSafeInteger(current.lastExitAt) &&
+          current.lastExitAt! >= request.intent.requestedAt
+        );
+      };
+      if (state.flush && closedByOwner()) {
+        const read = exchange.readFreshActivePosition ?? exchange.readActivePosition;
+        if ((await read.call(exchange, request.intent.symbol, request.intent.side)) !== null)
+          return false;
+        await state.flush();
+        return closedByOwner();
+      }
       if (!state.flush || !matches()) return false;
       const position = await exchange.readActivePosition(
         request.intent.symbol,

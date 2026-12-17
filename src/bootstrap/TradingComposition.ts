@@ -232,6 +232,19 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
     logger,
     publishClosed: (tradeId, closedAtMs) =>
       deps.microBurstProspectiveExit?.publishRealPositionClosed(tradeId, closedAtMs),
+    // Exact net PnL feeds the trade history (daily loss stop, cooldown) and the exit message.
+    recordVerifiedClose: ({ symbol, state, identity, netPnlUsdt, exitPrice }) =>
+      closeAccounting.recordExit(
+        symbol,
+        identity.side,
+        state.lastExitReason ?? 'MICRO_EXIT',
+        state,
+        {
+          pnl: netPnlUsdt,
+          exitPrice,
+          closedAtMs: identity.closedAtMs,
+        },
+      ),
   });
   const closeAccounting = new CloseAccounting({
     exchange,

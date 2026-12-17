@@ -39,12 +39,21 @@ export type DurableEntryResult = {
   mutationId: string;
 } & (
   | { status: 'CONFIRMED'; order: EntryOrderReceipt }
+  | { status: 'NOT_FILLED'; order: UnfilledEntryReceipt }
   | { status: 'REJECTED'; code: number; transportAttempted?: boolean }
   | { status: 'UNKNOWN' | 'BLOCKED'; reason: string; transportAttempted?: boolean }
 );
 
+/** RESULT response of a market entry that ended without any fill (e.g. EXPIRED, executedQty 0). */
+export interface UnfilledEntryReceipt {
+  orderId: string;
+  status: string;
+  executedQty: 0;
+}
+
 type TerminalEvidence =
   | { status: 'CONFIRMED'; order: EntryOrderReceipt }
+  | { status: 'NOT_FILLED'; order: UnfilledEntryReceipt; positionFlatObservedAtMs: number }
   | { status: 'REJECTED'; code: number; transportAttempted?: boolean }
   | { status: 'CANCELLED_BEFORE_SEND'; reason: 'ENTRY_IDENTITY_NOT_CURRENT' };
 
@@ -54,6 +63,12 @@ export interface DurableEntryCoordinatorDeps {
   lookup: (request: DurableEntryRequest) => Promise<EntryOrderReceipt | null>;
   /** Confirms ownership/protection were handed to a durable position projection. */
   confirmHandoff: (request: DurableEntryRequest, order: EntryOrderReceipt) => Promise<boolean>;
+  /**
+   * Single fresh position read after a terminal unfilled RESULT: true only when the
+   * exchange shows no position for the request's symbol/side. Absent or false keeps
+   * the submission ambiguous.
+   */
+  confirmNoPosition?: (request: DurableEntryRequest) => Promise<boolean>;
 }
 
 /** One journal operation is ONE entry mutation, never a position/trade lifecycle.
@@ -275,6 +290,35 @@ export class DurableEntryCoordinator {
         try {
           const order = await send(jsonSnapshot(request) as DurableEntryRequest, current);
           transportAttempted = true;
+          const unfilled = unfilledReceipt(order);
+          if (unfilled) {
+            // Definite RESULT without a fill: one position cross-check decides, no lookup.
+            await this.append(request, 'SUBMITTED', undefined, `ENTRY_RESULT_${unfilled.status}`);
+            if (!(await this.confirmNoPosition(request))) {
+              await this.append(
+                request,
+                'UNKNOWN',
+                undefined,
+                'ENTRY_UNFILLED_POSITION_UNCONFIRMED',
+              );
+              return {
+                ...identity,
+                status: 'UNKNOWN',
+                reason: 'ENTRY_UNFILLED_POSITION_UNCONFIRMED',
+                transportAttempted,
+              };
+            }
+            const outcome: TerminalEvidence = {
+              status: 'NOT_FILLED',
+              order: unfilled,
+              positionFlatObservedAtMs: Date.now(),
+            };
+            await this.finish(request, outcome);
+            await this.journal!.flush();
+            if ((await this.journal!.readLatest(operationId))?.event === 'CLOSED')
+              this.pending.delete(operationId);
+            return { ...identity, status: 'NOT_FILLED', order: unfilled };
+          }
           if (!validOrder(order)) throw new Error('ENTRY_ACK_INVALID');
           evidence = { status: 'CONFIRMED', order: { ...order } };
         } catch (error) {
@@ -360,8 +404,9 @@ export class DurableEntryCoordinator {
             continue;
           }
           if (
-            persisted?.status === 'REJECTED' &&
-            definiteEntryRejectionCode(persisted) !== undefined
+            (persisted?.status === 'REJECTED' &&
+              definiteEntryRejectionCode(persisted) !== undefined) ||
+            (persisted?.status === 'NOT_FILLED' && unfilledReceipt(persisted.order))
           ) {
             await this.finish(request, persisted);
             if ((await this.journal!.readLatest(operationId))?.event === 'CLOSED')
@@ -408,6 +453,16 @@ export class DurableEntryCoordinator {
       if (this.failure) throw new Error(this.failure);
     })();
     return this.shutdown;
+  }
+
+  private async confirmNoPosition(request: DurableEntryRequest): Promise<boolean> {
+    try {
+      return (
+        (await this.deps.confirmNoPosition?.(jsonSnapshot(request) as DurableEntryRequest)) === true
+      );
+    } catch {
+      return false;
+    }
   }
 
   private async lookup(request: DurableEntryRequest): Promise<EntryOrderReceipt | null> {
@@ -617,6 +672,24 @@ export function definiteEntryRejectionCode(error: unknown): number | undefined {
   return [-1111, -2010, -2018, -2019, -2027, -4003, -4004, -4005].includes(codes[0])
     ? codes[0]
     : undefined;
+}
+
+const TERMINAL_UNFILLED = ['EXPIRED', 'EXPIRED_IN_MATCH', 'CANCELED', 'REJECTED'];
+
+/** A RESULT that is terminal with exactly zero executed quantity; anything else is not. */
+function unfilledReceipt(
+  value: EntryOrderReceipt | UnfilledEntryReceipt | null | undefined,
+): UnfilledEntryReceipt | null {
+  if (
+    !value ||
+    typeof value.orderId !== 'string' ||
+    !value.orderId.trim() ||
+    typeof value.status !== 'string' ||
+    !TERMINAL_UNFILLED.includes(value.status) ||
+    value.executedQty !== 0
+  )
+    return null;
+  return { orderId: value.orderId, status: value.status, executedQty: 0 };
 }
 
 function validOrder(value: EntryOrderReceipt | null | undefined): value is EntryOrderReceipt {

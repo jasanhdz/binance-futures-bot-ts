@@ -196,7 +196,8 @@ Telegram: `TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
 ### `shared/` y `testing/`
 `shared/`: `KeyedMutex.ts`, `types.ts` (incluye `BotState`), `TechnicalIndicators.ts`.
 `testing/`: utilidades solo para tests (`OfflineTestSetup.ts` elimina credenciales y
-simula dotenv; fixtures). No se compila en el build.
+simula dotenv; fixtures; `sim/`: exchange Binance en memoria y arnés end-to-end sobre la
+composición real, ver [CONTRIBUTING.md](../CONTRIBUTING.md)). No se compila en el build.
 
 ## Ciclo de vida de una operación (live)
 
@@ -261,9 +262,11 @@ Paso a paso:
    con digest) y se registra la apertura.
 7. Supervisión cada `runtime.tick_interval_ms` (y de inmediato ante eventos del
    user-data stream): stop primero, después la política de salida de micro-burst.
-8. Cierre: `CloseAccounting` lo registra una vez; `SettlementReconciler` obtiene la
-   liquidación neta exacta (fills, comisiones, funding) y la añade al ledger. Hasta
-   entonces el símbolo queda en cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
+8. Cierre: `SettlementReconciler` obtiene la liquidación neta exacta (fills, comisiones,
+   funding) y la añade al ledger; con ella `CloseAccounting` registra el cierre una vez
+   (fila `CLOSED` del historial con el PnL neto, resultado de sesión para el stop de
+   pérdida diaria y el cooldown, mensaje de salida). Hasta entonces el símbolo queda en
+   cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
 
 ## Modelo de concurrencia
 
@@ -389,6 +392,9 @@ fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
 | Situación | Comportamiento |
 | --------- | -------------- |
 | Orden de entrada ambigua (timeout, -1021, respuesta perdida) | Nunca se reenvía con otro id. El journal guarda el `clientOrderId` antes de enviar; la reconciliación lo busca en Binance y decide. Mientras haya ambigüedad no se admiten entradas en ese símbolo. |
+| Entrada de mercado `EXPIRED` (o `EXPIRED_IN_MATCH`/`CANCELED`/`REJECTED`) con `executedQty` 0 | No es ambigua: el journal de entrada hace una única lectura fresca de la posición; si no hay posición, cierra la mutación (`NOT_FILLED`, `CLOSED`), limpia la marca de ambigüedad del símbolo y la entrada termina como `EXCHANGE_REJECTED` (`MARKET_ORDER_EXPIRED_UNFILLED`). Si la lectura falla o ve posición, queda ambigua como antes. |
+| Operación cerrada antes de confirmar el traspaso de la entrada | El journal de entrada confirma el traspaso en la reconciliación (watchdog cada 10 s) viendo la posición abierta y protegida. Si el stop o una salida la cerró antes, el traspaso se da por hecho cuando el estado del símbolo muestra esa misma operación cerrada por el bot (`IDLE`, `lastExitAt`) y una lectura fresca confirma el lado plano. Antes la mutación quedaba pendiente para siempre y `ENTRY_MUTATION_PENDING` bloqueaba todas las entradas, también tras reiniciar. |
+| Colocación de un stop nuevo | Sin listados de órdenes abiertas: `PREPARED` → envío (endpoint algo, `clientOrderId` determinista) → una sola lectura exacta por `clientOrderId` que confirma el stop (el ACK por sí solo no es prueba). Con rechazo definitivo no hay lectura. Solo los llamadores de observación sin registro durable (reinicio/recuperación) listan órdenes abiertas para aceptar un stop BOT equivalente. |
 | Stop rechazado de forma definitiva (-2021, -1111, -1102/-1106/-1116, -4013/-4014) | `OrderExecutionService` lo devuelve al instante; `MicroEntryExecutor` (aún con el lock) cierra a mercado reduce-only por el journal de cierres, alerta y bloquea el símbolo `execution.block_symbol_after_stop_failure_ms`. |
 | Stop ambiguo (sin ACK o no visible) | Vigilante rápido cada `execution.unprotected_check_interval_ms` (solo observa, no reenvía). Si sigue sin confirmar tras `execution.max_unprotected_ms`, mismo cierre + bloqueo. Si el cierre no completa, la supervisión normal lo reintenta. |
 | `-1021` (timestamp fuera de `recvWindow`) | `ServerClock` re-sincroniza; lecturas y cancelaciones se reintentan una vez; órdenes nuevas no (pasan a reconciliación por `clientOrderId`). El offset se mide al arrancar y cada `execution.clock_sync_interval_ms`. |
@@ -401,7 +407,10 @@ fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
 | Ledger no disponible / sin clave API | Entradas live rechazadas (`MICRO_NET_LOSS_LEDGER_UNAVAILABLE`). |
 | PnL de un cierre no verificable | Cuarentena del símbolo (`PREVIOUS_CLOSE_PNL_UNVERIFIED`) hasta que el ledger acepte la evidencia. |
 
-Estos caminos se validan en testnet provocándolos a demanda con `testnet_faults` y
+Offline, `src/testing/sim/ExecutionLifecycle.e2e.test.ts` recorre estos caminos sobre la
+composición real con un exchange simulado (entrada → stop → salida, stop rechazado, stop
+sin confirmar, entradas ambiguas, `EXPIRED`, 429/418, caída y reinicio tras el fill, halts
+de pérdida diaria y de pérdidas consecutivas). En testnet se validan provocándolos a demanda con `testnet_faults` y
 comprobando los eventos del log (`entry_filled`, `initial_stop_confirmed`,
 `order_params_formatted`, `user_data_event_received`, `user_data_keepalive_ok`,
 `startup_open_positions`, ...): ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md).
