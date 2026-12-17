@@ -11,9 +11,9 @@ congelado por la investigación, hoy solo en shadow).
   es negativa o insuficiente una vez descontadas comisiones. Resumen en
   [docs/strategies/micro-burst.md](docs/strategies/micro-burst.md#evidencia-y-estado).
   No uses este bot con dinero que no puedas perder.
-- **Por defecto no opera con dinero:** `config/bot.yaml` usa `environment: testnet` y
-  `mode: shadow` (evalúa y registra, nunca envía órdenes). `config/bot.mainnet.yaml`
-  también viene en `shadow`.
+- **Por defecto no opera con dinero:** `config/testnet.yaml` usa `environment: testnet` y
+  `mode: shadow` (evalúa y registra, nunca envía órdenes). `config/mainnet.yaml`
+  también viene en `shadow` (y con micro-burst en `off`).
 - El código anterior (estrategias Aegis y Momentum, herramientas antiguas) se eliminó en
   el refactor `refactor/micro-core`; sigue disponible en la etiqueta git
   `archive/pre-micro-core-20261216`. Ver [CHANGELOG.md](CHANGELOG.md).
@@ -43,14 +43,14 @@ propio interruptor en `strategies.<nombre>.mode` para apagarla sin tocar la otra
 nvm use                      # Node 24
 npm ci
 cp .env.example .env         # rellena solo los secretos que necesites
-npm run config:check         # valida config/bot.yaml e imprime la config efectiva
+npm run config:check         # valida config/testnet.yaml (+ base.yaml) e imprime la config efectiva
 npx ts-node src/main.ts --check   # compone todo el runtime offline y sale (sin red)
-npm run dev                  # arranca con config/bot.yaml (testnet + shadow); reinicia al editar
+npm run dev                  # arranca con config/testnet.yaml (testnet + shadow); reinicia al editar
 ```
 
 Con el build: `npm run build && node dist/main.js --check`, luego `npm start`.
 Para otra configuración: `--config <ruta>` o la variable `BOT_CONFIG`
-(p. ej. `npm start -- --config config/bot.mainnet.yaml`). Detalle en
+(p. ej. `npm start -- --config config/mainnet.yaml`). Detalle en
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Modos y entornos
@@ -72,13 +72,13 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 
 | Comando | Para qué |
 | ------- | -------- |
-| `npm run dev` | Desarrollo: `ts-node src/main.ts --config config/bot.yaml` con nodemon (vigila `src/` y `config/`). |
+| `npm run dev` | Desarrollo: `ts-node src/main.ts --config config/testnet.yaml` con nodemon (vigila `src/` y `config/`). |
 | `npm run build` | Compila `src/` a `dist/` (sin tests ni `research/`). |
 | `npm start` | Ejecuta `dist/main.js` (acepta `-- --config`, `--env-file`, `--check`, `--help`). |
 | `npm run config:check` | Valida el YAML y muestra la config efectiva, su hash, el commit y qué secretos están presentes (nunca sus valores). |
 | `npm run risk:reset -- --reason "<motivo>"` | Libera el halt por pérdidas consecutivas y los bloqueos de símbolo tras fallo de stop (`--status` solo consulta). Ver [docs/RISK_POLICY.md](docs/RISK_POLICY.md). |
-| `npm run ops:testnet:force-entry -- --config config/bot.testnet-live.yaml --symbol BTCUSDT --side LONG --stop-bps 30` | Solo testnet + live: una entrada sintética por el camino real, cerrada tras `--hold-ms`. Ver [docs/TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md). |
-| `npm run ops:testnet:report -- --config config/bot.testnet-live.yaml [--since ISO]` | Informe PASS/FAIL/NOT-SEEN de la validación en testnet a partir de los logs (solo lectura). |
+| `npm run ops:testnet:force-entry -- --config config/testnet-live.yaml --symbol BTCUSDT --side LONG --stop-bps 30` | Solo testnet + live: una entrada sintética por el camino real, cerrada tras `--hold-ms`. Ver [docs/TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md). |
+| `npm run ops:testnet:report -- --config config/testnet-live.yaml [--since ISO]` | Informe PASS/FAIL/NOT-SEEN de la validación en testnet a partir de los logs (solo lectura). |
 | `npm run ops:unlock-journals -- --config <yaml> [--apply] [--confirm-owner-stopped]` | Revisa los `.lock` de los journals y, con `--apply`, borra solo los que es seguro borrar (bot parado). Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#locks-de-journal-tras-un-crash). |
 | `npm run ops:shadow:trend-report -- [--data-dir data] [--since YYYY-MM-DD]` | Evaluación del shadow de trend-ensemble (rendimiento de papel y seguimiento frente a research), offline. Ver [docs/RUNBOOK.md](docs/RUNBOOK.md#shadow-de-trend-ensemble). |
 | `npm run check` | Typecheck + lint + formato + tests (lo mismo que CI, salvo build y validaciones). |
@@ -92,7 +92,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | ------- | --------- |
 | `src/` | Código del bot; una carpeta por responsabilidad (ver [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). |
 | `src/main.ts` | Punto de entrada: argumentos, carga de config y secretos, señales. |
-| `config/` | `bot.yaml` (testnet, por defecto), `bot.mainnet.yaml` y `bot.testnet-live.yaml` (validación en testnet con órdenes). |
+| `config/` | `base.yaml` (todo lo compartido) + overlays `testnet.yaml` (por defecto), `mainnet.yaml` y `testnet-live.yaml` (validación en testnet con órdenes) que hacen `extends: base.yaml`. `bot*.yaml`: alias obsoletos (una versión). |
 | `research/` | Captura, replay, análisis y auditoría offline; no entra en el build. |
 | `docs/` | Documentación vigente; `docs/history/` guarda la anterior al refactor. |
 | `.github/` | CI (`ci.yml`) y Dependabot. |

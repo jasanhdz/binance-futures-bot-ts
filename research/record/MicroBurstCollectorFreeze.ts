@@ -12,7 +12,9 @@ import {
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { dump } from 'js-yaml';
 import { printHelp, wantsHelp } from '../shared/cli';
+import { resolveConfigLayers } from '../../src/config/loadConfig';
 
 export function hashTree(directory: string): { path: string; sha256: string }[] {
   const files: { path: string; sha256: string }[] = [];
@@ -136,7 +138,11 @@ export function freezeCollector(workspace: string, destination: string): Record<
   for (const name of ['tsconfig.json', 'package.json', 'package-lock.json'])
     cpSync(join(root, name), join(out, name));
   // Policy thresholds come from the mainnet config; capture activation is forced by the collector.
-  cpSync(join(root, 'config', 'bot.mainnet.yaml'), join(out, 'bot.yaml'));
+  // The config is layered (`extends`), so the merged document is frozen as one file.
+  writeFileSync(
+    join(out, 'bot.yaml'),
+    dump(resolveConfigLayers(join(root, 'config', 'mainnet.yaml')).raw, { lineWidth: 120 }),
+  );
   if (
     JSON.stringify(sourceBefore) !== JSON.stringify(hashTree(join(out, 'src'))) ||
     JSON.stringify(sourceBefore) !== JSON.stringify(hashTree(join(root, 'src'))) ||
@@ -216,7 +222,8 @@ export function freezeCollector(workspace: string, destination: string): Record<
 export const COLLECTOR_FREEZE_HELP = `
 Usage: npm run research:record:freeze -- <new-directory>
 
-Snapshots the current src/, research/, node_modules and config/bot.mainnet.yaml into
+Snapshots the current src/, research/, node_modules and config/mainnet.yaml (merged
+with its base into one bot.yaml) into
 <new-directory> (its parent must exist), compiles it there and writes a hashed
 manifest. The frozen artifact is what research:record:supervise runs, so captures are
 tied to exact code. Never touches dist/. No network access.

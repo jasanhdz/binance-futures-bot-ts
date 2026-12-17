@@ -5,7 +5,7 @@
  *                                         blocks) without changing it.
  *
  * Options:
- *   --config <path>   YAML config (selects testnet/mainnet). Default config/bot.yaml.
+ *   --config <path>   YAML config (selects testnet/mainnet). Default config/testnet.yaml.
  *   --db <path>       Explicit ledger file (otherwise derived from the API key in .env,
  *                     or the single ledger file found for the environment).
  *   --actor <name>    Who performs the reset (default: OS user). Recorded in the ledger.

@@ -43,7 +43,7 @@ temp/
 *.tmp
 *.bak
 
-# Local/private bot configs (committed: config/bot.yaml, config/bot.mainnet.yaml)
+# Local/private bot configs (they may `extends:` a committed overlay)
 config/*.local.yaml
 
 # OS/editor artifacts and archives

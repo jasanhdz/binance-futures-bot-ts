@@ -24,7 +24,7 @@ previous Docker container) or in an unknown format also needs
 the same data_dir. Journal files are never modified.
 
 Options:
-  --config <path>           YAML config (default: $BOT_CONFIG or config/bot.yaml)
+  --config <path>           YAML config (default: $BOT_CONFIG or config/testnet.yaml)
   --data-dir <dir>          use this data_dir instead of the config's runtime.data_dir
   --apply                   remove the removable locks (default: dry run)
   --confirm-owner-stopped   also remove locks from another host or of unknown format

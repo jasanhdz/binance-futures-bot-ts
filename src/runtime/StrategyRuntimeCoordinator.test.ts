@@ -10,6 +10,9 @@ import { defaultMicroBurstConfig } from '../strategies/micro-burst/domain/MicroB
 import { SharedMarketDataRuntime } from '../market-data/SharedMarketDataRuntime';
 import { SharedLiquidityState } from '../market-data/SharedLiquidityState';
 import type { Exchange } from '../exchange/Exchange';
+import { loadConfig } from '../config/loadConfig';
+import { REPO_ROOT } from '../config/secrets';
+import { microBurstRuntimeConfig } from '../config/views';
 import {
   StrategyRuntimeCoordinator,
   type StrategyRuntimeCoordinatorFactories,
@@ -210,6 +213,35 @@ describe('StrategyRuntimeCoordinator', () => {
     expect(factories.createSharedLiquidityState).not.toHaveBeenCalled();
     expect(factories.createMicroBurstRuntime).not.toHaveBeenCalled();
     await coordinator.stop();
+  });
+
+  it('opens no order-book or aggTrade stream with the committed mainnet config (micro off)', async () => {
+    const { config } = loadConfig({ path: join(REPO_ROOT, 'config/mainnet.yaml') });
+    const exchange = {
+      getDepthSnapshot: vi.fn(),
+      subscribeToDepthDiff: vi.fn(() => () => undefined),
+      subscribeToAggTrades: vi.fn(() => () => undefined),
+      subscribeToKlineCandles: vi.fn(() => () => undefined),
+      subscribeToPartialDepth: vi.fn(),
+    };
+    const { coordinator, factories } = runtimeHarness(exchange as never);
+    vi.mocked(factories.createSharedMarketDataRuntime).mockImplementation(
+      (deps) => new SharedMarketDataRuntime(deps),
+    );
+    try {
+      await coordinator.start({
+        symbols: config.universe.symbols,
+        microBurstConfig: microBurstRuntimeConfig(config),
+      });
+      expect(factories.createMicroBurstRuntime).not.toHaveBeenCalled();
+      expect(factories.createSharedLiquidityState).not.toHaveBeenCalled();
+      expect(exchange.subscribeToDepthDiff).not.toHaveBeenCalled();
+      expect(exchange.getDepthSnapshot).not.toHaveBeenCalled();
+      expect(exchange.subscribeToAggTrades).not.toHaveBeenCalled();
+      expect(exchange.subscribeToPartialDepth).not.toHaveBeenCalled();
+    } finally {
+      await coordinator.stop();
+    }
   });
 
   it('releases shared market data on shutdown', async () => {

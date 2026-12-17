@@ -19,9 +19,9 @@ orders).
 
 - **Never run the bot in `live` mode or against mainnet**, and never contact Binance with
   signed requests. Committed configs may use `mode: live` **only** together with
-  `environment: testnet` (`config/bot.testnet-live.yaml`, fake money, run by the owner);
+  `environment: testnet` (`config/testnet-live.yaml`, fake money, run by the owner);
   never combine `environment: mainnet` with `mode: live` in a committed config (a test in
-  `src/config/loadConfig.test.ts` enforces it). `testnet_faults` is testnet-only (the
+  `src/config/loadConfig.test.ts` enforces it on every `config/*.yaml`, merged). `testnet_faults` is testnet-only (the
   schema rejects it on mainnet).
 - **Never read, print, copy or commit `.env`** (or any secret). Use
   `--env-file /dev/null` for every command that loads config:
@@ -61,7 +61,7 @@ orders).
 persisted state). Their `--help` is offline; `ops:testnet:report` only reads logs and
 `ops:shadow:trend-report` only reads `data/trend-ensemble/` and the public research cache
 (it downloads only with `--download`).
-| `config/` | `bot.yaml` (testnet, shadow), `bot.mainnet.yaml` (mainnet, shadow), `bot.testnet-live.yaml` (testnet, live: validation kit). |
+| `config/` | `base.yaml` (every shared setting) + overlays that `extends: base.yaml` and hold only what differs: `testnet.yaml` (testnet, shadow; default), `mainnet.yaml` (mainnet, shadow; micro-burst off), `testnet-live.yaml` (testnet, live: validation kit). `bot.yaml`, `bot.mainnet.yaml`, `bot.testnet-live.yaml` are deprecated one-line aliases kept for one release (the running pm2 process uses `bot.mainnet.yaml`). Merge: objects merge, arrays/scalars replace; validated and hashed after merging. |
 | `docs/` | Current docs (Spanish); `docs/history/` is pre-refactor and may be outdated. |
 
 ## Commands
@@ -71,7 +71,7 @@ npm ci
 npm run check                      # typecheck + lint + format:check + test (run before every commit)
 npm run build                      # dist/ from src/
 node dist/main.js --check --env-file /dev/null           # offline composition check
-npm run config:check -- --env-file /dev/null --config config/bot.yaml
+npm run config:check -- --env-file /dev/null --config config/testnet.yaml
 npm test                           # vitest, offline (credentials stripped)
 npm run lint:fix && npm run format # auto-fixes
 npm run research:<name> -- --help  # research tooling (see research/README.md)
@@ -95,8 +95,9 @@ persisted state). Their `--help` is offline; `ops:testnet:report` only reads log
   hypothesis (docs/research/PROTOCOL.md rule 8), not a fix; never update the pinned hashes.
   `research/backtest/trendEnsembleParity.test.ts` must keep bot and research identical.
 - Talk to Binance only through the ports in `src/exchange/Exchange.ts`.
-- Every tunable value is a key in `src/config/schema.ts` with a default, added to both
-  YAML files when relevant and documented in `docs/CONFIGURATION.md`. Config is read once;
+- Every tunable value is a key in `src/config/schema.ts` with a default, added to
+  `config/base.yaml` when relevant (and to an overlay only if one environment differs) and
+  documented in `docs/CONFIGURATION.md`. Config is read once;
   no hot reload.
 - Disk paths come from `runtime.data_dir` / `logging.dir` passed from the composition root.
 - Log through the injected `Logger` (`no-console` in `src/`); no floating promises.

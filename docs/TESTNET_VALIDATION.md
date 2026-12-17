@@ -10,7 +10,7 @@ El kit tiene cuatro piezas:
 
 | Pieza | Qué es |
 | ----- | ------ |
-| `config/bot.testnet-live.yaml` | Config `environment: testnet` + `mode: live`, riesgo conservador (0,25 % por operación, máx. 3x, 1 posición), universo BTCUSDT/ETHUSDT/SOLUSDT/DOGEUSDT, Telegram activado, datos en `data/testnet-live/` y logs en `logs/testnet-live/`. |
+| `config/testnet-live.yaml` | Overlay de `config/base.yaml` (`config/bot.testnet-live.yaml` es un alias obsoleto): `environment: testnet` + `mode: live`, riesgo conservador (0,25 % por operación, máx. 3x, 1 posición), universo BTCUSDT/ETHUSDT/SOLUSDT/DOGEUSDT, Telegram activado, datos en `data/testnet-live/` y logs en `logs/testnet-live/`. |
 | `testnet_faults` | Inyección de fallos solo para testnet (reloj desfasado, stop rechazado, confirmación de stop tardía, cortes de WebSocket). Ver [CONFIGURATION.md](CONFIGURATION.md#testnet_faults). |
 | `npm run ops:testnet:force-entry` | Envía **una** entrada sintética por el camino real (admisión de riesgo, tamaño, journals durables, stop) y la cierra tras `--hold-ms`. Hace falta porque micro-burst puede pasar horas sin ninguna señal. |
 | `npm run ops:testnet:report` | Lee los logs (solo lectura) y muestra PASS / FAIL / NOT-SEEN por cada punto de la lista. |
@@ -45,9 +45,12 @@ El kit tiene cuatro piezas:
 6. **Copia local de la config** (los cambios de `testnet_faults` no ensucian git;
    `config/*.local.yaml` está en `.gitignore`):
 
+   Basta un overlay con lo que cambias (el resto lo hereda de `testnet-live.yaml`):
+
    ```bash
-   cp config/bot.testnet-live.yaml config/bot.testnet-live.local.yaml
-   export CFG=config/bot.testnet-live.local.yaml
+   printf 'extends: testnet-live.yaml\ntestnet_faults:\n  reject_next_stops: 0\n' \
+     > config/testnet-live.local.yaml
+   export CFG=config/testnet-live.local.yaml
    npm run config:check -- --config $CFG        # secretos "set", sin warnings
    node dist/main.js --check --config $CFG       # compone el runtime offline
    ```

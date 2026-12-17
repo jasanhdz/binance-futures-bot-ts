@@ -8,8 +8,10 @@ import {
   DEFAULT_CONFIG_PATH,
   checkSecretsForConfig,
   configHash,
+  deepMerge,
   loadConfig,
   parseBotConfig,
+  resolveConfigLayers,
   resolveConfigPath,
 } from './loadConfig';
 import { REPO_ROOT } from './secrets';
@@ -94,18 +96,22 @@ describe('bot config schema', () => {
     ).toMatch(/observability\.decision_blackbox\.mode/);
   });
 
-  it.each(['config/bot.yaml', 'config/bot.mainnet.yaml', 'config/bot.testnet-live.yaml'])(
-    '%s ships the black box in actionable mode',
-    (file) => {
-      const { config } = loadConfig({
-        path: path.join(REPO_ROOT, file),
-        secrets: testSecrets(),
-        secretProblems: 'warn',
-      });
-      expect(config.observability.decision_blackbox.mode).toBe('actionable');
-      expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
-    },
-  );
+  it.each([
+    'config/testnet.yaml',
+    'config/mainnet.yaml',
+    'config/testnet-live.yaml',
+    'config/bot.yaml',
+    'config/bot.mainnet.yaml',
+    'config/bot.testnet-live.yaml',
+  ])('%s ships the black box in actionable mode', (file) => {
+    const { config } = loadConfig({
+      path: path.join(REPO_ROOT, file),
+      secrets: testSecrets(),
+      secretProblems: 'warn',
+    });
+    expect(config.observability.decision_blackbox.mode).toBe('actionable');
+    expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
+  });
 
   it('rejects unknown keys with the exact path', () => {
     expect(
@@ -346,7 +352,7 @@ describe('bot config schema', () => {
     expect(configHash(a)).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('resolves --config, then BOT_CONFIG, then config/bot.yaml', () => {
+  it('resolves --config, then BOT_CONFIG, then config/testnet.yaml', () => {
     expect(resolveConfigPath(['--config', 'x.yaml'], 'y.yaml')).toBe(path.resolve('x.yaml'));
     expect(resolveConfigPath(['--config=z.yaml'], undefined)).toBe(path.resolve('z.yaml'));
     expect(resolveConfigPath([], 'y.yaml')).toBe(path.resolve('y.yaml'));
@@ -355,18 +361,66 @@ describe('bot config schema', () => {
 });
 
 describe('committed config files', () => {
-  it('config/bot.yaml is valid and safe by default (testnet, shadow)', () => {
-    const { config } = loadConfig({
-      path: path.join(REPO_ROOT, 'config/bot.yaml'),
-      secrets: testSecrets(),
-    });
-    expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'shadow' });
+  it('config/testnet.yaml is the default and is valid and safe (testnet, shadow)', () => {
+    expect(DEFAULT_CONFIG_PATH).toBe(path.join(REPO_ROOT, 'config/testnet.yaml'));
+    const loaded = loadConfig({ path: DEFAULT_CONFIG_PATH, secrets: testSecrets() });
+    expect(loaded.config.bot).toMatchObject({ environment: 'testnet', mode: 'shadow' });
+    expect(loaded.files).toEqual([
+      path.join(REPO_ROOT, 'config/base.yaml'),
+      path.join(REPO_ROOT, 'config/testnet.yaml'),
+    ]);
+  });
+
+  it.each([
+    ['bot.yaml', 'testnet.yaml'],
+    ['bot.mainnet.yaml', 'mainnet.yaml'],
+    ['bot.testnet-live.yaml', 'testnet-live.yaml'],
+  ])(
+    'deprecated alias config/%s is exactly config/%s (same effective config and hash)',
+    (alias, target) => {
+      const load = (name: string) =>
+        loadConfig({
+          path: path.join(REPO_ROOT, 'config', name),
+          secrets: testSecrets(),
+          secretProblems: 'warn',
+        });
+      const fromAlias = load(alias);
+      const fromTarget = load(target);
+      expect(fromAlias.config).toEqual(fromTarget.config);
+      expect(fromAlias.hash).toBe(fromTarget.hash);
+      expect(fromAlias.files).toEqual([
+        ...(fromTarget.files ?? []),
+        path.join(REPO_ROOT, 'config', alias),
+      ]);
+      // An alias only points at its overlay; settings belong in the overlay or the base.
+      const text = fs.readFileSync(path.join(REPO_ROOT, 'config', alias), 'utf8');
+      expect(
+        text.split('\n').filter((line) => line.trim() && !line.trim().startsWith('#')),
+      ).toEqual([`extends: ${target}`]);
+    },
+  );
+
+  it('every committed overlay extends base.yaml and stays small', () => {
+    for (const name of ['testnet.yaml', 'mainnet.yaml', 'testnet-live.yaml']) {
+      const loaded = loadConfig({
+        path: path.join(REPO_ROOT, 'config', name),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      });
+      expect(loaded.files?.[0]).toBe(path.join(REPO_ROOT, 'config/base.yaml'));
+      const base = fs.readFileSync(path.join(REPO_ROOT, 'config/base.yaml'), 'utf8');
+      const overlay = fs.readFileSync(path.join(REPO_ROOT, 'config', name), 'utf8');
+      expect(overlay.split('\n').length).toBeLessThan(base.split('\n').length / 2);
+    }
   });
 
   it('no committed config combines environment: mainnet with mode: live', () => {
     const dir = path.join(REPO_ROOT, 'config');
+    // Every YAML file, loaded with its extends chain merged (base, overlays, aliases).
     const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
-    expect(files.length).toBeGreaterThanOrEqual(3);
+    expect(files).toEqual(
+      expect.arrayContaining(['base.yaml', 'testnet.yaml', 'mainnet.yaml', 'testnet-live.yaml']),
+    );
     for (const name of files) {
       const { config } = loadConfig({
         path: path.join(dir, name),
@@ -382,9 +436,9 @@ describe('committed config files', () => {
     }
   });
 
-  it('config/bot.testnet-live.yaml is testnet + live with conservative risk and faults off', () => {
+  it('config/testnet-live.yaml is testnet + live with conservative risk and faults off', () => {
     const loaded = loadConfig({
-      path: path.join(REPO_ROOT, 'config/bot.testnet-live.yaml'),
+      path: path.join(REPO_ROOT, 'config/testnet-live.yaml'),
       secrets: testSecrets(),
       secretProblems: 'warn',
     });
@@ -403,15 +457,17 @@ describe('committed config files', () => {
     expect(loaded.warnings).toHaveLength(1);
     expect(() =>
       loadConfig({
-        path: path.join(REPO_ROOT, 'config/bot.testnet-live.yaml'),
+        path: path.join(REPO_ROOT, 'config/testnet-live.yaml'),
         secrets: testSecrets(),
       }),
     ).toThrow(/no Binance testnet API key/);
+    // micro-burst follows bot.mode (live): the validation kit's force-entry uses it.
+    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: true, mode: 'LIVE' });
   });
 
-  it('config/bot.mainnet.yaml preserves the former live values but ships in shadow mode', () => {
+  it('config/mainnet.yaml preserves the former live values but ships in shadow mode', () => {
     const { config } = loadConfig({
-      path: path.join(REPO_ROOT, 'config/bot.mainnet.yaml'),
+      path: path.join(REPO_ROOT, 'config/mainnet.yaml'),
       secrets: testSecrets(),
     });
     expect(config.bot).toMatchObject({ environment: 'mainnet', mode: 'shadow' });
@@ -423,6 +479,17 @@ describe('committed config files', () => {
     expect(config.universe.symbols).toHaveLength(11);
     expect(protectionConfig(config)).toMatchObject({ leverage: 20, hardStopRoe: -0.4, tpRoe: 0.5 });
     expect(config.runtime.tick_interval_ms).toBe(2000);
+  });
+
+  it('config/mainnet.yaml turns micro-burst off and keeps trend-ensemble in shadow', () => {
+    const { config } = loadConfig({
+      path: path.join(REPO_ROOT, 'config/mainnet.yaml'),
+      secrets: testSecrets(),
+    });
+    expect(config.strategies.micro_burst.mode).toBe('off');
+    expect(cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode)).toBe('off');
+    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: false, mode: 'OFF' });
+    expect(trendEnsembleSettings(config).mode).toBe('shadow');
   });
 });
 
@@ -570,19 +637,155 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     }
   });
 
-  it('ships trend_ensemble in shadow on bot.yaml and bot.mainnet.yaml, off on testnet-live', () => {
+  it('ships trend_ensemble in shadow on testnet and mainnet, off on testnet-live', () => {
     const load = (name: string) =>
       loadConfig({
         path: path.join(REPO_ROOT, 'config', name),
         secrets: testSecrets(),
         secretProblems: 'warn',
       }).config;
-    for (const name of ['bot.yaml', 'bot.mainnet.yaml']) {
+    for (const name of ['testnet.yaml', 'mainnet.yaml']) {
       const config = load(name);
       expect(trendEnsembleSettings(config).mode).toBe('shadow');
       expect(config.strategies.trend_ensemble.symbols).toHaveLength(12);
-      expect(config.strategies.micro_burst.mode).toBeUndefined();
     }
-    expect(trendEnsembleSettings(load('bot.testnet-live.yaml')).mode).toBe('off');
+    // micro-burst follows bot.mode on testnet; off on mainnet (owner decision).
+    expect(load('testnet.yaml').strategies.micro_burst.mode).toBeUndefined();
+    expect(load('mainnet.yaml').strategies.micro_burst.mode).toBe('off');
+    expect(trendEnsembleSettings(load('testnet-live.yaml')).mode).toBe('off');
+  });
+});
+
+describe('layered config (extends)', () => {
+  function writeTree(files: Record<string, string>): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-config-layers-'));
+    dirs.push(dir);
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), text);
+    }
+    return dir;
+  }
+
+  it('deep-merges objects and replaces arrays and scalars', () => {
+    expect(
+      deepMerge(
+        { a: { x: 1, y: [1, 2], z: { k: 'base' } }, list: [1, 2, 3], s: 'base', keep: true },
+        { a: { y: [9], z: { extra: 1 } }, list: [4], s: 'over', n: null },
+      ),
+    ).toEqual({
+      a: { x: 1, y: [9], z: { k: 'base', extra: 1 } },
+      list: [4],
+      s: 'over',
+      keep: true,
+      n: null,
+    });
+  });
+
+  it('merges an overlay over its base (relative path, chain of three)', () => {
+    const dir = writeTree({
+      'base.yaml': [
+        'universe: { symbols: [BTCUSDT, ETHUSDT] }',
+        'risk: { max_trades_per_day: 7, max_leverage: 4 }',
+        'diagnostics: { port: 8010 }',
+      ].join('\n'),
+      'envs/mid.yaml': ['extends: ../base.yaml', 'risk: { max_leverage: 2 }'].join('\n'),
+      'envs/leaf.yaml': [
+        'extends: mid.yaml',
+        'universe: { symbols: [SOLUSDT] }',
+        'diagnostics: { port: 9000 }',
+      ].join('\n'),
+    });
+    const loaded = loadConfig({ path: path.join(dir, 'envs/leaf.yaml') });
+    expect(loaded.config.universe.symbols).toEqual(['SOLUSDT']);
+    expect(loaded.config.risk).toMatchObject({ max_trades_per_day: 7, max_leverage: 2 });
+    expect(loaded.config.diagnostics.port).toBe(9000);
+    expect(loaded.files).toEqual([
+      path.join(dir, 'base.yaml'),
+      path.join(dir, 'envs/mid.yaml'),
+      path.join(dir, 'envs/leaf.yaml'),
+    ]);
+    expect(loaded.config).not.toHaveProperty('extends');
+  });
+
+  it('hashes the merged effective config: identical results hash identically', () => {
+    const dir = writeTree({
+      'base.yaml': 'universe: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_day: 7 }\n',
+      'overlay.yaml': 'extends: base.yaml\nbot: { environment: testnet }\n',
+      'flat.yaml':
+        'bot: { environment: testnet }\nuniverse: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_day: 7 }\n',
+      'other.yaml': 'extends: base.yaml\nrisk: { max_trades_per_day: 8 }\n',
+    });
+    const hash = (name: string) => loadConfig({ path: path.join(dir, name) }).hash;
+    expect(hash('overlay.yaml')).toBe(hash('flat.yaml'));
+    expect(hash('other.yaml')).not.toBe(hash('overlay.yaml'));
+  });
+
+  it('rejects cycles, including a file that extends itself', () => {
+    const dir = writeTree({
+      'a.yaml': 'extends: b.yaml\n',
+      'b.yaml': 'extends: c.yaml\n',
+      'c.yaml': 'extends: a.yaml\n',
+      'self.yaml': 'extends: ./self.yaml\n',
+    });
+    expect(problems(() => loadConfig({ path: path.join(dir, 'a.yaml') })).join('\n')).toMatch(
+      /extends: cycle detected \(.*a\.yaml -> .*b\.yaml -> .*c\.yaml -> .*a\.yaml\)/,
+    );
+    expect(problems(() => loadConfig({ path: path.join(dir, 'self.yaml') })).join('\n')).toMatch(
+      /cycle detected/,
+    );
+  });
+
+  it('reports a missing base and names the file that extends it', () => {
+    const dir = writeTree({ 'overlay.yaml': 'extends: nope.yaml\n' });
+    expect(() => loadConfig({ path: path.join(dir, 'overlay.yaml') })).toThrow(
+      /nope\.yaml[\s\S]*cannot read file \(extended by .*overlay\.yaml\)/,
+    );
+  });
+
+  it('rejects a malformed or absolute extends and a non-mapping document', () => {
+    const dir = writeTree({
+      'number.yaml': 'extends: 3\n',
+      'absolute.yaml': 'extends: /etc/bot.yaml\n',
+      'list.yaml': '- a\n- b\n',
+    });
+    const message = (name: string) =>
+      problems(() => loadConfig({ path: path.join(dir, name) })).join('\n');
+    expect(message('number.yaml')).toMatch(/extends: must be a relative path/);
+    expect(message('absolute.yaml')).toMatch(/extends: must be relative/);
+    expect(message('list.yaml')).toMatch(/document must be a mapping/);
+  });
+
+  it('names the file an unknown key or an invalid value came from', () => {
+    const dir = writeTree({
+      'base.yaml': 'universe: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_dya: 3 }\n',
+      'overlay.yaml': [
+        'extends: base.yaml',
+        'risk: { max_leverage: 0 }',
+        'strategies: { micro_burst: { typo_key: 1 } }',
+      ].join('\n'),
+    });
+    const found = problems(() => loadConfig({ path: path.join(dir, 'overlay.yaml') }));
+    expect(found).toEqual(
+      expect.arrayContaining([
+        `risk: unknown key(s) "max_trades_per_dya" (in ${path.join(dir, 'base.yaml')})`,
+        `strategies.micro_burst: unknown key(s) "typo_key" (in ${path.join(dir, 'overlay.yaml')})`,
+      ]),
+    );
+    expect(found.find((line) => line.startsWith('risk.max_leverage'))).toContain(
+      `(set in ${path.join(dir, 'overlay.yaml')})`,
+    );
+  });
+
+  it('exposes the merged raw document for tools that freeze a config', () => {
+    const layers = resolveConfigLayers(path.join(REPO_ROOT, 'config/mainnet.yaml'));
+    expect(layers.files.map((file) => path.basename(file))).toEqual(['base.yaml', 'mainnet.yaml']);
+    expect(layers.raw).not.toHaveProperty('extends');
+    expect(layers.origin(['protection', 'leverage'])).toBe('config/mainnet.yaml');
+    expect(layers.origin(['protection', 'max_hold_ms'])).toBe('config/base.yaml');
+    // The merged document is self-contained: it validates to the same config.
+    expect(configHash(parseBotConfig(layers.raw))).toBe(
+      loadConfig({ path: path.join(REPO_ROOT, 'config/mainnet.yaml') }).hash,
+    );
   });
 });

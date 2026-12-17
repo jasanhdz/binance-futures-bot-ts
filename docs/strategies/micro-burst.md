@@ -171,3 +171,9 @@ mayoría de las operaciones se cierran por fallo temprano. El estudio v1 va más
 señal no tiene ventaja **bruta** (antes de costes), así que ni una salida mejor ni
 entradas maker pueden hacerla rentable; su recomendación es descartarla. El bot debe quedarse en
 `shadow` (o testnet) hasta cumplir los criterios de [RESEARCH.md](../RESEARCH.md).
+
+**Decisión (2026-12):** micro-burst queda **descartada como estrategia**. En
+`config/mainnet.yaml` va con `strategies.micro_burst.mode: off`: no se crea su runtime ni
+se suscriben order books/aggTrades, y `/ready` no exige datos de mercado. Sigue disponible
+en testnet (`config/testnet.yaml` en shadow, `config/testnet-live.yaml` en live), porque la
+entrada forzada del kit de validación usa su camino de ejecución live.

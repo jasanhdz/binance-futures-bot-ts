@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatStartupBanner, startupBannerFields } from './StartupBanner';
 import { testConfig, testSecrets } from '../testing/testConfig';
 import { REPO_ROOT } from '../config/secrets';
+import { loadConfig } from '../config/loadConfig';
 
 describe('startup banner', () => {
   it('summarizes environment, mode, symbols, risk, config file/hash and commit', () => {
@@ -23,6 +24,24 @@ describe('startup banner', () => {
     expect(text).toContain('Config: config/bot.mainnet.yaml (sha256 ffffffffffff)');
     expect(text).toContain('Commit: aaaaaaaaaaaa');
     expect(text).not.toContain('FAULT');
+  });
+
+  it('shows the extends chain and micro OFF / trend SHADOW for the committed mainnet alias', () => {
+    const loaded = loadConfig({ path: `${REPO_ROOT}/config/bot.mainnet.yaml` });
+    const text = formatStartupBanner(
+      startupBannerFields({
+        config: loaded.config,
+        loaded,
+        secrets: testSecrets(),
+        build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
+        paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
+      }),
+    );
+    expect(text).toContain(
+      `Config: config/bot.mainnet.yaml (extends config/mainnet.yaml -> config/base.yaml) (sha256 ${loaded.hash.slice(0, 12)})`,
+    );
+    expect(text).toContain('Strategy micro-burst: OFF (strategies.micro_burst.mode)');
+    expect(text).toMatch(/Strategy trend-ensemble: SHADOW/);
   });
 
   it('announces active testnet fault injection loudly, first and last', () => {

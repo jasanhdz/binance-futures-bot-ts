@@ -1,5 +1,4 @@
-import path from 'node:path';
-import { REPO_ROOT } from '../config/secrets';
+import { displayConfigPath } from '../config/loadConfig';
 import { activeTestnetFaults } from '../config/schema';
 import { cappedStrategyMode, trendEnsembleSettings } from '../config/views';
 import {
@@ -21,6 +20,8 @@ export interface StartupBannerFields {
   maxLeverage: number;
   maxOpenPositions: number;
   configPath: string;
+  /** Files the config extends (base first), excluding `configPath`; empty for a single file. */
+  configExtends?: string[];
   configHash: string;
   commit: string;
   /** Active `testnet_faults` as `key=value` (empty when fault injection is off). */
@@ -40,7 +41,6 @@ export interface StartupBannerFields {
 
 export function startupBannerFields(ctx: AppContext): StartupBannerFields {
   const { config } = ctx;
-  const relative = path.relative(REPO_ROOT, ctx.loaded.path);
   return {
     name: config.bot.name,
     environment: config.bot.environment,
@@ -52,7 +52,11 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
     perTradePct: config.risk.per_trade_pct,
     maxLeverage: config.risk.max_leverage,
     maxOpenPositions: config.risk.max_open_positions,
-    configPath: relative.startsWith('..') ? ctx.loaded.path : relative,
+    configPath: displayConfigPath(ctx.loaded.path),
+    configExtends: (ctx.loaded.files ?? [])
+      .filter((file) => file !== ctx.loaded.path)
+      .reverse()
+      .map(displayConfigPath),
     configHash: ctx.loaded.hash,
     commit: ctx.build.label,
     testnetFaults: activeTestnetFaults(config.testnet_faults).map(
@@ -103,7 +107,9 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     `Risk: ${(fields.perTradePct * 100).toFixed(2)}% equity per trade, max ${fields.maxLeverage}x, ` +
       `${fields.maxOpenPositions} open position(s), max ${fields.maxTradesPerDay} trades/day, ` +
       `daily loss stop ${(fields.dailyLossStopPct * 100).toFixed(1)}%, halt after ${fields.maxConsecutiveNetLosses} net losses`,
-    `Config: ${fields.configPath} (sha256 ${fields.configHash.slice(0, 12)})`,
+    `Config: ${fields.configPath}` +
+      (fields.configExtends?.length ? ` (extends ${fields.configExtends.join(' -> ')})` : '') +
+      ` (sha256 ${fields.configHash.slice(0, 12)})`,
     `Commit: ${fields.commit}`,
     ...(faults.length ? [`⚠️ TESTNET FAULTS ACTIVE: ${faults.join(', ')}`] : []),
   ].join('\n');

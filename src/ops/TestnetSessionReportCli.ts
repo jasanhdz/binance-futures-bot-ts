@@ -1,5 +1,5 @@
 /**
- * `npm run ops:testnet:report -- --config config/bot.testnet-live.yaml [--since ISO]`
+ * `npm run ops:testnet:report -- --config config/testnet-live.yaml [--since ISO]`
  *
  * Read-only: grades the testnet validation checklist from the JSON logs in
  * `logging.dir`. Never contacts Binance and never needs secrets (the config is
@@ -16,7 +16,7 @@ checklist (docs/TESTNET_VALIDATION.md), read from the bot's JSON log files in
 logging.dir (history-YYYY-MM-DD.log). Read-only and offline.
 
 Options:
-  --config <path>   YAML config (default: $BOT_CONFIG or config/bot.yaml)
+  --config <path>   YAML config (default: $BOT_CONFIG or config/testnet.yaml)
   --since <ISO>     only lines at or after this instant, e.g. 2026-12-16T10:00:00Z
   --logs-dir <dir>  read this directory instead of the config's logging.dir
   --help            show this help`;

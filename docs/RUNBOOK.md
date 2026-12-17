@@ -13,7 +13,7 @@ Recordatorio: la estrategia **no tiene ventaja neta demostrada**
    `risk:` y los avisos (`LIVE on MAINNET`, secretos que faltan).
 4. `npm run build && node dist/main.js --check --config <yaml>`: compone el runtime
    offline (sin red, journals ni ledger).
-5. Primero **testnet** (`config/bot.yaml` en shadow; `config/bot.testnet-live.yaml` en
+5. Primero **testnet** (`config/testnet.yaml` en shadow; `config/testnet-live.yaml` en
    live), y la [validación en testnet](TESTNET_VALIDATION.md) completa antes de cualquier
    `live` en mainnet.
 6. Cuenta de Binance sin posiciones abiertas en los símbolos del universo: al arrancar
@@ -25,7 +25,7 @@ Recordatorio: la estrategia **no tiene ventaja neta demostrada**
 ## Despliegue con pm2
 
 `ecosystem.config.js` define una app `micro-burst-bot`: `dist/main.js --config
-config/bot.mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
+config/mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
 exponencial (máx. 10 reinicios rápidos), sin `watch`.
 
 ```bash
@@ -41,19 +41,33 @@ pm2 save                             # recordar la lista de procesos (con `pm2 s
 ```
 
 Para usar otro YAML, edita `args` en `ecosystem.config.js` o crea un
-`config/*.local.yaml` (ignorado por git) y apunta a él.
+`config/*.local.yaml` (ignorado por git; puede hacer `extends: mainnet.yaml` y cambiar
+solo lo necesario) y apunta a él.
+
+**Configs en capas (2026-12).** Los YAML son `config/base.yaml` + un overlay por entorno
+(`testnet.yaml`, `mainnet.yaml`, `testnet-live.yaml`; ver
+[CONFIGURATION.md](CONFIGURATION.md#estructura-base--overlays)). Los nombres antiguos
+`config/bot.yaml`, `config/bot.mainnet.yaml` y `config/bot.testnet-live.yaml` siguen
+funcionando **una versión más** como alias (dan la misma config y el mismo hash que su
+overlay). Un proceso pm2 ya registrado con `--config config/bot.mainnet.yaml` sigue
+arrancando sin cambios; para pasarlo al nombre nuevo, en una parada planificada:
+`pm2 delete <app>` y volver a arrancarlo con `--config config/mainnet.yaml` (o
+`pm2 start ecosystem.config.js`), y `pm2 save`. Antes de retirar los alias, comprueba
+con `pm2 describe <app>` que ningún proceso los usa. Cambiar la ruta no cambia el hash.
+`npm run config:check` muestra los ficheros fusionados; el banner, la cadena
+(`Config: config/bot.mainnet.yaml (extends config/mainnet.yaml -> config/base.yaml)`).
 
 ## Alternativa: Docker
 
 El `Dockerfile` (multi-stage, `node:24-slim`) ejecuta `dist/main.js` como usuario
-`node`, con `data/` y `logs/` como volúmenes y `config/bot.mainnet.yaml` por defecto.
+`node`, con `data/` y `logs/` como volúmenes y `config/mainnet.yaml` por defecto.
 
 ```bash
 docker build -t micro-burst-bot .
 docker run -d --name micro-burst-bot --restart unless-stopped \
   --env-file .env \
   -v "$PWD/data:/app/data" -v "$PWD/logs:/app/logs" \
-  micro-burst-bot                                  # o: micro-burst-bot --config config/bot.yaml
+  micro-burst-bot                                  # o: micro-burst-bot --config config/testnet.yaml
 docker logs -f micro-burst-bot
 docker stop -t 30 micro-burst-bot
 ```
@@ -170,14 +184,20 @@ y `bot.mode` no es `off`. Nunca envía órdenes y no necesita claves (solo datos
 
 **Desplegar o actualizar** (el proceso de pm2 del shadow de mainnet se llama
 `micro-burst-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
---env-file /dev/null`):
+--env-file /dev/null`; ese alias sigue valiendo una versión, el nombre nuevo es
+`config/mainnet.yaml`). Desde 2026-12 `config/mainnet.yaml` lleva
+`strategies.micro_burst.mode: off` (micro-burst descartada, sin edge): el proceso solo
+ejecuta trend-ensemble, no abre streams de order book/aggTrades (solo velas de 5 m para
+proteger posiciones externas) y `/ready` no exige datos de mercado. El hash de config de
+mainnet cambió una vez por ello (`62d7969715fb…` → `bd4e505f791b…`).
 
 ```bash
 git pull                     # o el commit a desplegar
 npm ci && npm run check
 npm run build
-node dist/main.js --check --env-file /dev/null --config config/bot.mainnet.yaml
-#   → debe mostrar "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
+node dist/main.js --check --env-file /dev/null --config config/mainnet.yaml
+#   → debe mostrar "Strategy micro-burst: OFF (strategies.micro_burst.mode)"
+#     y "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
 pm2 restart micro-burst-shadow
 pm2 logs micro-burst-shadow --lines 200 | grep trend_ensemble
 ```
@@ -231,7 +251,7 @@ borrar) `data/trend-ensemble/` a otro nombre; al arrancar empieza una cartera nu
 ## Validación en testnet
 
 La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: config
-`config/bot.testnet-live.yaml` (testnet + live), inyección de fallos `testnet_faults`,
+`config/testnet-live.yaml` (testnet + live), inyección de fallos `testnet_faults`,
 entrada forzada (`npm run ops:testnet:force-entry`), informe PASS/FAIL/NOT-SEEN
 (`npm run ops:testnet:report`) y ocho sesiones con su lista final. La lista siguiente es el
 resumen de lo que esas sesiones comprueban (incluye dos puntos que siguen siendo manuales:
@@ -362,11 +382,11 @@ Con el bot **parado**, como el usuario del bot y en el host/contenedor que monta
 de datos:
 
 ```bash
-npm run ops:unlock-journals -- --config config/bot.mainnet.yaml            # dry run: qué haría
-npm run ops:unlock-journals -- --config config/bot.mainnet.yaml --apply    # borra los seguros
+npm run ops:unlock-journals -- --config config/mainnet.yaml            # dry run: qué haría
+npm run ops:unlock-journals -- --config config/mainnet.yaml --apply    # borra los seguros
 # Docker (imagen sin ts-node): mismo volumen, contenedor de un solo uso
 docker run --rm -v bot-data:/app/data --entrypoint node <imagen> \
-  dist/ops/UnlockJournalsCli.js --config config/bot.mainnet.yaml --apply --confirm-owner-stopped
+  dist/ops/UnlockJournalsCli.js --config config/mainnet.yaml --apply --confirm-owner-stopped
 ```
 
 Para cada `*.jsonl.lock` / `*.jsonl.lock.takeover` de `data_dir/runtime` indica un veredicto:

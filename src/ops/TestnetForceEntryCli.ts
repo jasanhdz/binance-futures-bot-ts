@@ -1,5 +1,5 @@
 /**
- * `npm run ops:testnet:force-entry -- --config config/bot.testnet-live.yaml \
+ * `npm run ops:testnet:force-entry -- --config config/testnet-live.yaml \
  *    --symbol BTCUSDT --side LONG --stop-bps 30 [--target-bps 90] [--hold-ms 60000]`
  *
  * Starts the full bot runtime (same composition as `npm start`), sends ONE forced
@@ -29,7 +29,7 @@ coordinator. Refuses unless the config is environment: testnet and mode: live.
 Stop the bot (pm2 stop / Ctrl+C) before running it on the same config.
 
 Options:
-  --config <path>      YAML config (use config/bot.testnet-live.yaml)
+  --config <path>      YAML config (use config/testnet-live.yaml)
   --env-file <path>    secrets file (default: .env; needs BINANCE_TESTNET_API_KEY/SECRET)
   --symbol <SYMBOL>    universe symbol, e.g. BTCUSDT
   --side <LONG|SHORT>  position side
@@ -83,7 +83,7 @@ export function assertForceEntryAllowed(config: BotConfig, symbol: string): void
     );
   if (config.bot.mode !== 'live')
     throw new Error(
-      `REFUSED: bot.mode is "${config.bot.mode}"; the forced entry needs mode: live (config/bot.testnet-live.yaml)`,
+      `REFUSED: bot.mode is "${config.bot.mode}"; the forced entry needs mode: live (config/testnet-live.yaml)`,
     );
   if (!config.universe.symbols.includes(symbol))
     throw new Error(`REFUSED: ${symbol} is not in universe.symbols`);

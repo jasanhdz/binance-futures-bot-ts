@@ -160,7 +160,7 @@ describe('testnet session report', () => {
   });
 
   it('CLI prints the table from logging.dir and fails on FAIL items', () => {
-    const config = path.join(REPO_ROOT, 'config/bot.testnet-live.yaml');
+    const config = path.join(REPO_ROOT, 'config/testnet-live.yaml');
     const good = logsDir({ 'history-2026-12-16.log': fixture('testnet-session-pass.jsonl') });
     const report = runSessionReport([
       '--config',

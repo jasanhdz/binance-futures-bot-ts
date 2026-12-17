@@ -29,4 +29,4 @@ VOLUME ["/app/data", "/app/logs"]
 # The container has no git, so the startup banner reports commit "unknown".
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["node", "dist/main.js"]
-CMD ["--config", "config/bot.mainnet.yaml"]
+CMD ["--config", "config/mainnet.yaml"]

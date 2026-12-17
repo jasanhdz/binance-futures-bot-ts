@@ -1,13 +1,19 @@
 /**
  * `npm run config:check [-- --config <path>] [-- --env-file <path>]`
  *
- * Loads and validates the YAML config, then prints the effective configuration
- * (every default filled in) and which secrets are present. Secret values are
- * never printed. Exits with code 1 and a readable list of problems if invalid.
+ * Loads the YAML config and its `extends` chain, validates the merged result, then
+ * prints the files merged, the effective configuration (every default filled in) and
+ * which secrets are present. Secret values are never printed. Exits with code 1 and a readable list of problems if invalid.
  */
 import * as yaml from 'js-yaml';
 import { readBuildInfo } from './buildInfo';
-import { ConfigError, loadConfig, readFlag, resolveConfigPath } from './loadConfig';
+import {
+  ConfigError,
+  displayConfigPath,
+  loadConfig,
+  readFlag,
+  resolveConfigPath,
+} from './loadConfig';
 import { activeTestnetFaults } from './schema';
 import { credentialsFor, describeSecrets, hasCredentials, loadSecrets } from './secrets';
 
@@ -37,6 +43,8 @@ export function runConfigCheck(argv: readonly string[]): string {
     );
   return [
     `# config file: ${loaded.path}`,
+    '# merged files (base first, later files override):',
+    ...(loaded.files ?? [loaded.path]).map((file) => `#   - ${displayConfigPath(file)}`),
     `# config sha256: ${loaded.hash}`,
     `# code commit: ${readBuildInfo().label}`,
     '# secrets (.env):',

@@ -16,7 +16,7 @@ export const HELP_TEXT = `Usage: node dist/main.js [options]
 Runs the Binance USDT-M micro-burst bot (supervision loop + strategy producers).
 
 Options:
-  --config <path>    YAML config (default: $BOT_CONFIG or config/bot.yaml)
+  --config <path>    YAML config (default: $BOT_CONFIG or config/testnet.yaml)
   --env-file <path>  secrets file (default: .env)
   --check            load config and secrets, build every runtime object offline
                      (no exchange, Telegram or network access), print a summary, exit
@@ -44,7 +44,7 @@ export async function cleanupFailedStartup(input: {
 
 /**
  * Reads everything decided at startup: YAML config (`--config <path>` or BOT_CONFIG,
- * default config/bot.yaml), secrets from .env (`--env-file <path>` to override) and the
+ * default config/testnet.yaml + its `extends` chain), secrets from .env (`--env-file <path>` to override) and the
  * running git commit. Throws ConfigError with a readable list of problems.
  */
 export function createAppContext(

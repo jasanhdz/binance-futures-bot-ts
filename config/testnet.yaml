@@ -1,0 +1,11 @@
+# Testnet + shadow (canonical default): evaluates and records, never sends orders.
+# Market data comes from Binance USDT-M testnet, so the strategies' shadow output is
+# a smoke test, not evidence. Everything else comes from base.yaml.
+#
+#   npm run config:check                                  # this file (the default)
+#   npm start -- --config config/testnet.yaml             # or BOT_CONFIG=... npm start
+extends: base.yaml
+
+bot:
+  environment: testnet # testnet | mainnet
+  mode: shadow # off | shadow | live  (shadow = evaluate & record, never send orders)

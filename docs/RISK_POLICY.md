@@ -128,7 +128,7 @@ estresado debe quedar dentro del 50 % de la distancia a liquidación.
   (`risk.min_cooldown_ms`) cuenta desde ese mismo cierre.
 - Si PnL / balance de inicio ≤ −`daily_loss_stop_pct`, se deniegan entradas. **No es un
   latch:** se reinicia con el nuevo día UTC.
-- Valor: `0.03` (3 %) en `config/bot.yaml` **y** en `config/bot.mainnet.yaml`.
+- Valor: `0.03` (3 %) en `config/base.yaml`, heredado por todos los overlays (`testnet`, `mainnet`, `testnet-live`).
 
 ## Bloqueo de símbolo tras fallo del stop
 

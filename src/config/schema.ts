@@ -2,7 +2,8 @@
  * Bot configuration schema (the single source of truth for every trading and
  * operational decision).
  *
- * - The YAML file (default `config/bot.yaml`) is parsed against this schema.
+ * - The YAML file (default `config/testnet.yaml`, merged with its `extends` chain)
+ *   is parsed against this schema.
  * - Every object is `.strict()`: an unknown or misspelled key is a startup
  *   error that names the exact path, instead of being silently ignored.
  * - Defaults live here, next to the field they describe. A missing section

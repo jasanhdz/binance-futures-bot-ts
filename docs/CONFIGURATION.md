@@ -5,7 +5,7 @@ Dos fuentes, con papeles distintos:
 | Fuente | Contiene | Versionado |
 | ------ | -------- | ---------- |
 | `.env` (plantilla `.env.example`) | **Solo secretos** e identidades: claves de Binance, token y chat de Telegram. | Nunca. |
-| YAML (`config/bot.yaml`, `config/bot.mainnet.yaml`, `config/bot.testnet-live.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
+| YAML (`config/base.yaml` + un overlay por entorno: `config/testnet.yaml`, `config/mainnet.yaml`, `config/testnet-live.yaml`) | **Todas** las decisiones: entorno, modo, símbolos, riesgo, ejecución, logs, Telegram... | Sí. |
 
 El esquema con tipos, rangos y defaults está en `src/config/schema.ts` (zod). Si una
 clave falta en el YAML se usa su default; si una sección entera falta, también (salvo
@@ -30,7 +30,7 @@ Cuándo hacen falta las claves:
 
 - `mode: live` exige claves del entorno elegido; si faltan, el arranque falla. Las
   comprobaciones offline (`npm run config:check`, `node dist/main.js --check`) solo lo
-  avisan como *warning* para poder validar `config/bot.testnet-live.yaml` sin claves.
+  avisan como *warning* para poder validar `config/testnet-live.yaml` sin claves.
 - En `shadow`/`off` sin claves el bot funciona con datos públicos, pero **no abre el
   ledger de pérdidas** (no hay cuenta que proteger).
 - El ledger se identifica por el sha256 de la clave API: cambiar de clave = otro ledger.
@@ -45,31 +45,70 @@ Orden de prioridad (`resolveConfigPath` en `src/config/loadConfig.ts`):
 
 1. `--config <ruta>` o `--config=<ruta>`
 2. variable `BOT_CONFIG`
-3. `config/bot.yaml`
+3. `config/testnet.yaml`
 
 Y para los secretos, `--env-file <ruta>` (por defecto `.env` en la raíz). Lo aceptan
 `main` (`npm start -- ...`, `node dist/main.js ...`), `npm run config:check` y
 `npm run risk:reset`. Para validar sin secretos: `--env-file /dev/null`.
 
 ```bash
-npm run config:check                                   # config/bot.yaml
-npm run config:check -- --config config/bot.mainnet.yaml
-npm run config:check -- --env-file /dev/null --config config/bot.yaml
-BOT_CONFIG=config/bot.mainnet.yaml npm start
+npm run config:check                                   # config/testnet.yaml
+npm run config:check -- --config config/mainnet.yaml
+npm run config:check -- --env-file /dev/null --config config/testnet.yaml
+BOT_CONFIG=config/mainnet.yaml npm start
 ```
 
-Ficheros privados: `config/*.local.yaml` está en `.gitignore`.
+Ficheros privados: `config/*.local.yaml` está en `.gitignore` (pueden hacer
+`extends: mainnet.yaml` y cambiar solo lo que necesiten).
 
-Ficheros versionados:
+## Estructura: base + overlays
 
-| Fichero | Entorno | Modo | Uso |
-| ------- | ------- | ---- | --- |
-| `config/bot.yaml` | testnet | shadow | Default seguro. |
-| `config/bot.mainnet.yaml` | mainnet | shadow | Valores de mainnet; nunca se versiona en `live`. |
-| `config/bot.testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)). Único fichero versionado con `mode: live`. |
+Lo común a todos los entornos vive en **`config/base.yaml`**; cada entorno es un
+**overlay** pequeño que declara `extends: base.yaml` y solo contiene lo que difiere.
 
-Un test (`src/config/loadConfig.test.ts`) falla si algún `config/*.yaml` versionado
-combina `environment: mainnet` con `mode: live`.
+| Fichero | Entorno | Modo | Qué cambia respecto a `base.yaml` |
+| ------- | ------- | ---- | --------------------------------- |
+| `config/base.yaml` | — | — | Todo lo compartido (riesgo, ejecución, market data, logs, Telegram, alertas, estrategias...). No se usa directamente. |
+| `config/testnet.yaml` | testnet | shadow | Default seguro: solo `bot.environment`/`bot.mode`. |
+| `config/mainnet.yaml` | mainnet | shadow | Entorno, `strategies.micro_burst.mode: off` (micro-burst descartada), `trend_ensemble` en shadow, `protection.*` heredados del antiguo config live. Nunca se versiona en `live`. |
+| `config/testnet-live.yaml` | testnet | **live** | Validación del camino de ejecución con dinero ficticio ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)): universo y riesgo reducidos, `trend_ensemble: off`, `data_dir`/`logs` y puerto propios, keepalive corto, `testnet_faults`. Único overlay versionado con `mode: live`. |
+| `config/bot.yaml`, `config/bot.mainnet.yaml`, `config/bot.testnet-live.yaml` | | | **Alias obsoletos** (solo `extends:` del overlay equivalente). Se mantienen **una versión** para que sigan funcionando los comandos existentes y el proceso pm2 que arrancó con `--config config/bot.mainnet.yaml`. Dan exactamente la misma config y el mismo hash que su overlay. |
+
+Reglas de `extends` (`resolveConfigLayers` en `src/config/loadConfig.ts`):
+
+- Clave **de raíz**, ruta **relativa** al directorio del fichero que la declara
+  (`extends: base.yaml`, `extends: ../config/mainnet.yaml`). Las rutas absolutas se
+  rechazan.
+- Se admite una **cadena** (alias → overlay → base); un **ciclo** (incluido un fichero
+  que se extiende a sí mismo) es un error, igual que un `extends` a un fichero que no
+  existe (el error nombra el fichero que lo extendía).
+- **Fusión profunda**: los objetos se fusionan clave a clave; **listas y escalares
+  sustituyen** (un overlay con `universe.symbols: [BTCUSDT]` reemplaza la lista entera, no
+  la amplía). `null` también sustituye; no hay forma de "borrar" una clave heredada: se
+  sobrescribe con el valor deseado.
+- La **validación** (esquema zod `.strict()`, defaults, comprobaciones cruzadas) se hace
+  sobre el **resultado fusionado**. Si hay más de un fichero, cada error indica de qué
+  fichero viene la clave: `risk: unknown key(s) "max_trades_per_dya" (in config/base.yaml)`,
+  `risk.max_leverage: ... (set in config/mainnet.yaml)`.
+- `npm run config:check` imprime la lista de ficheros fusionados (base primero) y la
+  config efectiva fusionada; el banner de arranque muestra la cadena
+  (`Config: config/mainnet.yaml (extends config/base.yaml) (sha256 ...)`).
+
+### Añadir un entorno
+
+1. Crear `config/<entorno>.yaml` con `extends: base.yaml`, `bot.environment`, `bot.mode`
+   y **solo** las claves que difieren (si `mode: live`, únicamente con
+   `environment: testnet`).
+2. Si convive con otro proceso, darle `runtime.data_dir`, `logging.dir` y
+   `diagnostics.port` propios.
+3. `npm run config:check -- --env-file /dev/null --config config/<entorno>.yaml` y revisar
+   la config efectiva.
+4. Añadirlo al paso "Validate committed configs" de `.github/workflows/ci.yml`. Los tests
+   de `src/config/loadConfig.test.ts` cargan todos los `config/*.yaml` (fusionados) y
+   fallan si alguno combina `environment: mainnet` con `mode: live`.
+
+Un cambio que afecta a todos los entornos va en `base.yaml`; uno de un solo entorno, en su
+overlay.
 
 ## Validación
 
@@ -95,9 +134,13 @@ combina `environment: mainnet` con `mode: live`.
 
 ## Hash de configuración y trazabilidad
 
-- `loadConfig` calcula el **sha256 de la config efectiva** (con defaults, JSON canónico
-  con claves ordenadas). Dos YAML con distinto formato pero el mismo contenido dan el
-  mismo hash. La sección `testnet_faults` solo entra en el hash cuando algún fallo está
+- `loadConfig` calcula el **sha256 de la config efectiva fusionada** (base + overlays, con
+  defaults, JSON canónico con claves ordenadas; `extends` no entra). Dos YAML con distinto
+  formato o distinta división en ficheros pero el mismo contenido efectivo dan el mismo
+  hash: la reestructuración en base + overlays (2026-12) **no cambió** el hash de testnet
+  (`e9ea41118916…`) ni de testnet-live (`cae466200f50…`). El de mainnet **sí cambió una
+  vez** (`62d7969715fb…` → `bd4e505f791b…`) porque `strategies.micro_burst.mode: off` es un
+  cambio real de contenido. La sección `testnet_faults` solo entra en el hash cuando algún fallo está
   activo, así que los ficheros que no la usan conservan el hash que tenían.
 - El hash y el **commit git** (`src/config/buildInfo.ts`; `-dirty` si hay cambios sin
   commitear; `unknown` sin git, p. ej. en Docker) se muestran en el banner de arranque y
@@ -113,9 +156,9 @@ ficheros de `src/` o `config/` (nodemon).
 
 ## Claves del YAML
 
-Columnas: tipo y rango aceptado, default del esquema, significado, y valor en
-`config/bot.mainnet.yaml` **solo cuando difiere** del default. Salvo que se indique,
-`config/bot.yaml` usa los defaults.
+Columnas: tipo y rango aceptado, default del esquema, significado, y valor efectivo de
+`config/mainnet.yaml` **solo cuando difiere** del default. Salvo que se indique,
+`config/testnet.yaml` usa los defaults.
 
 ### `bot`
 
@@ -159,14 +202,14 @@ configurables**: están en `defaultMicroBurstConfig()` (`MicroBurstTypes.ts`).
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `mode` | `off` \| `shadow` \| `live`, opcional | (sigue a `bot.mode`) | Interruptor propio de micro-burst bajo el techo de `bot.mode`: el modo efectivo es el menor de los dos. Sin la clave, micro-burst hace lo de siempre (sigue a `bot.mode`). Sirve para apagar micro (`off`) sin tocar trend-ensemble. | (omitida) |
+| `mode` | `off` \| `shadow` \| `live`, opcional | (sigue a `bot.mode`) | Interruptor propio de micro-burst bajo el techo de `bot.mode`: el modo efectivo es el menor de los dos. Sin la clave, micro-burst hace lo de siempre (sigue a `bot.mode`). Sirve para apagar micro (`off`) sin tocar trend-ensemble. Con `off` no se crea su runtime ni se abren sus streams de order book/aggTrades (solo quedan las velas de 5 m de `universe.symbols` para proteger posiciones externas), y `/ready` y las alertas no exigen datos de mercado. | **`off`** (micro-burst descartada: sin edge tras costes) |
 | `symbol_overrides` | mapa símbolo → objeto | `{}` | Ajustes por símbolo; cada símbolo debe estar en `universe.symbols`. | |
 | `symbol_overrides.<SYM>.enabled` | booleano | `true` | `false`: el símbolo se supervisa pero micro-burst no lo evalúa ni opera. | |
 | `symbol_overrides.<SYM>.btc_conflict_threshold_bps` | número > 0, opcional | (30) | Umbral de conflicto con BTC para ese símbolo. | |
 
 `strategies.micro_burst.exit_policy` — todas opcionales (número ≥ 0); si se omiten se usa
 el default de `defaultMicroBurstConfig()`, que se muestra entre paréntesis. Ninguno de los
-dos YAML las fija (`exit_policy: {}`).
+configs versionados las fija (`exit_policy: {}` en `base.yaml`).
 
 | Clave | Default | Significado |
 | ----- | ------- | ----------- |
@@ -238,8 +281,8 @@ error de arranque (lo comprueba un test).
 | `rebalance_delay_ms` | entero 30000–21600000 | `120000` | Espera tras el cierre diario de las 00:00 UTC antes de rebalancear (que Binance haya publicado la vela y el funding de las 00:00). | |
 | `symbols` | lista de símbolos de U12, ≥ 1, sin duplicados | U12 | Universo. Por defecto el U12 congelado (BTC ETH BNB SOL XRP ADA DOGE LINK LTC AVAX DOT TRX, USDT). Un subconjunto (p. ej. tras un *delisting*) ya no es la candidata de research y el banner lo avisa. No hace falta que estén en `universe.symbols`. | U12 |
 
-En `config/bot.yaml` (testnet) también está en `shadow`, pero con datos de testnet: solo
-sirve de prueba de humo. En `config/bot.testnet-live.yaml` está en `off`.
+En `config/testnet.yaml` también está en `shadow`, pero con datos de testnet: solo
+sirve de prueba de humo. En `config/testnet-live.yaml` está en `off`.
 
 ### `protection`
 

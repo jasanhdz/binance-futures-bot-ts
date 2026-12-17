@@ -68,8 +68,9 @@ lógico por commit; los cambios de formato van aparte.
    `.default({})`: en zod 4 solo `prefault` aplica los defaults de sus campos.
 2. Si el runtime la necesita con otra forma, mapea en `src/config/views.ts` o
    `TradingSettings.ts`; pásala por constructor desde `src/bootstrap/`.
-3. Añádela a `config/bot.yaml` y `config/bot.mainnet.yaml` con un comentario corto
-   (si su valor difiere del default o conviene que sea visible).
+3. Añádela a `config/base.yaml` con un comentario corto (si su valor difiere del default
+   o conviene que sea visible); solo si un entorno necesita otro valor, ponlo además en
+   su overlay (`config/mainnet.yaml`, ...).
 4. Test en `src/config/loadConfig.test.ts` (default, rango, rechazo de valores malos).
 5. Documenta la fila en [docs/CONFIGURATION.md](docs/CONFIGURATION.md) y anota el cambio
    en [CHANGELOG.md](CHANGELOG.md). Si renombras o eliminas una clave, es un cambio

@@ -6,7 +6,7 @@ module.exports = {
     {
       name: 'micro-burst-bot',
       script: 'dist/main.js',
-      args: '--config config/bot.mainnet.yaml',
+      args: '--config config/mainnet.yaml',
       cwd: __dirname,
       exec_mode: 'fork',
       instances: 1,

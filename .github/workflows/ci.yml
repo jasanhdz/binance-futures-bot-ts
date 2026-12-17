@@ -48,5 +48,7 @@ jobs:
 
       - name: Validate committed configs
         run: |
-          npm run config:check -- --env-file /dev/null --config config/bot.yaml
-          npm run config:check -- --env-file /dev/null --config config/bot.mainnet.yaml
+          for file in config/testnet.yaml config/mainnet.yaml config/testnet-live.yaml \
+            config/bot.yaml config/bot.mainnet.yaml config/bot.testnet-live.yaml; do
+            npm run config:check -- --env-file /dev/null --config "$file" > /dev/null
+          done

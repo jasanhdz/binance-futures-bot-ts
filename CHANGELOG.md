@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased — configuración en capas (base + overlays) y micro-burst off en mainnet
+
+- **Config en capas.** `config/base.yaml` guarda todo lo compartido; cada entorno es un
+  overlay pequeño con `extends: base.yaml` y solo lo que difiere: `config/testnet.yaml`
+  (testnet + shadow, nuevo default), `config/mainnet.yaml` (mainnet + shadow) y
+  `config/testnet-live.yaml` (testnet + live, kit de validación). Antes: 3 ficheros
+  casi duplicados (185 + 174 + 168 = 527 líneas); ahora 191 + 11 + 30 + 62 = 294.
+  Fusión profunda (objetos se fusionan, listas y escalares sustituyen), cadenas permitidas,
+  ciclos y `extends` a ficheros inexistentes o absolutos rechazados. La validación
+  (`.strict()`, defaults) se hace sobre el resultado fusionado y cada error indica el
+  fichero de origen de la clave. `config:check` lista los ficheros fusionados; el banner
+  muestra la cadena. Ver [CONFIGURATION.md](docs/CONFIGURATION.md#estructura-base--overlays).
+- **Compatibilidad (una versión).** `config/bot.yaml`, `config/bot.mainnet.yaml` y
+  `config/bot.testnet-live.yaml` quedan como alias de una línea (`extends:` del overlay
+  nuevo) con la misma config efectiva y el mismo hash; el proceso pm2 que corre con
+  `--config config/bot.mainnet.yaml` sigue funcionando. `ecosystem.config.js`,
+  `Dockerfile`, CI, `npm run dev`, ayudas de CLI y docs usan ya los nombres nuevos.
+  `research:record:freeze` congela la config de mainnet ya fusionada en un único
+  `bot.yaml`.
+- **Hash de config.** Se calcula sobre la config efectiva fusionada (sin `extends`), así que
+  dividir un fichero no lo cambia: testnet (`e9ea41118916…`) y testnet-live
+  (`cae466200f50…`) conservan su hash. **El de mainnet cambia una vez**
+  (`62d7969715fb…` → `bd4e505f791b…`) por el punto siguiente.
+- **Micro-burst off en mainnet (decisión del propietario).** Descartada como estrategia
+  (sin ventaja, ver [micro-burst.md](docs/strategies/micro-burst.md#evidencia-y-estado)):
+  `config/mainnet.yaml` fija `strategies.micro_burst.mode: off`; trend-ensemble sigue en
+  `shadow`. Con micro en off no se crea su runtime ni se abren streams de order book
+  (depth + snapshots REST) ni aggTrades: el proceso de mainnet solo mantiene las velas de
+  5 m del universo (protección de posiciones externas) y los datos diarios de
+  trend-ensemble. `/ready` y las alertas no exigen datos de mercado
+  (`NOT_REQUIRED_MICRO_BURST_OFF`). Testnet conserva micro (la entrada forzada del kit de
+  validación usa su camino live).
+
 ## Unreleased — correcciones de la validación en testnet (2026-12)
 
 Ver [docs/testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-rama-integrateclient-and-testnet).

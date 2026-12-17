@@ -346,7 +346,7 @@ describe('force-entry CLI guards', () => {
     expect(
       parseForceEntryArgs([
         '--config',
-        'config/bot.testnet-live.yaml',
+        'config/testnet-live.yaml',
         '--symbol',
         'btcusdt',
         '--side',

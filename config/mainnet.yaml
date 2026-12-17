@@ -1,0 +1,30 @@
+# Mainnet + shadow: real market data, no orders (the trend-ensemble stage-6 shadow run).
+# Only what differs from base.yaml lives here.
+#
+# SAFETY: ships with `mode: shadow`. Real orders are sent only after you deliberately
+# change it to `mode: live` and restart; never commit mainnet + live (a test fails).
+#
+#   npm run config:check -- --config config/mainnet.yaml
+#   npm start -- --config config/mainnet.yaml
+extends: base.yaml
+
+bot:
+  environment: mainnet
+  mode: shadow # change to `live` to trade real money
+
+strategies:
+  # Discarded as a strategy (no edge after fees, docs/strategies/micro-burst.md): off on
+  # mainnet, which also skips its order-book/aggTrade subscriptions. Testnet keeps it.
+  micro_burst:
+    mode: off
+  trend_ensemble:
+    mode: shadow # the stage-6 shadow run; live is not supported
+
+# Applied only to positions NOT owned by micro-burst (manual/external or legacy).
+# Values carried over from the former mainnet live config.
+protection:
+  leverage: 20
+  hard_stop_roe: -0.40
+  tp_roe: 0.50
+  be_roe: 0.08
+  trailing_activation_roe: 0.10
