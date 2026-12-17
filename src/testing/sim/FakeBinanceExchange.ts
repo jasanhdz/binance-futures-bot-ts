@@ -97,6 +97,12 @@ export interface SimAlgoOrder {
   closePosition: boolean;
   quantity?: number;
   status: 'NEW' | 'CANCELED' | 'EXPIRED' | 'FINISHED';
+  /**
+   * Every status the algo order went through, as the venue reports it on ALGO_UPDATE:
+   * NEW → TRIGGERING → TRIGGERED → FINISHED when it fires, or NEW → EXPIRED when its
+   * position was closed another way (closePosition), or NEW → CANCELED.
+   */
+  statusHistory: string[];
   actualOrderId?: string;
   createdAt: number;
   /** Lookups that still miss the order (a stop accepted but not yet visible). */
@@ -165,6 +171,12 @@ export interface FakeBinanceExchangeOptions {
   restEntryPriceRoundingDelta?: number;
   /** Account position mode reported to the portfolio port (default one-way). */
   hedgeMode?: boolean;
+  /**
+   * Testnet RESULT responses carry neither `avgPrice` nor `cumQuote`; when the adapter's
+   * derivation is inconclusive the entry receipt reports `avgPrice: 0` and the bot must
+   * take the identified lookup path for the fill price.
+   */
+  resultWithoutAvgPrice?: boolean;
 }
 
 export type SimAccountEvent = { kind: 'PROTECTIVE_FILL' | 'POSITION_CLOSED'; symbol: string };
@@ -217,6 +229,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   private readonly spreadTicks: number;
   private readonly depthQty: number;
   private readonly serverClockOffsetMs: number;
+  private readonly resultWithoutAvgPrice: boolean;
   private readonly restEntryPriceRoundingDelta: number;
   private readonly hedgeMode: boolean;
   private readonly lotLimits = new Map<string, { minQty: number; maxQty: number }>();
@@ -232,6 +245,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     this.serverClockOffsetMs = options.serverClockOffsetMs ?? 0;
     this.restEntryPriceRoundingDelta = options.restEntryPriceRoundingDelta ?? 0;
     this.hedgeMode = options.hedgeMode ?? false;
+    this.resultWithoutAvgPrice = options.resultWithoutAvgPrice ?? false;
     for (const [symbol, config] of Object.entries(options.symbols)) {
       this.marks.set(symbol, config.price);
       this.filters.set(symbol, { ...DEFAULT_FILTERS, ...config.filters });
@@ -306,7 +320,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       Math.abs(position.amt),
       true,
     );
-    if (options.cancelStops) for (const stop of this.workingStops(symbol)) stop.status = 'CANCELED';
+    if (options.cancelStops)
+      for (const stop of this.workingStops(symbol)) this.setAlgoStatus(stop, 'CANCELED');
     this.emitIfFlat(symbol);
     return order.orderId;
   }
@@ -619,7 +634,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       order.status = 'EXPIRED';
     }
     return {
-      avgPrice: order.avgPrice,
+      avgPrice: this.resultWithoutAvgPrice ? 0 : order.avgPrice,
       orderId: order.orderId,
       executedQty: order.executedQty,
       status: order.status,
@@ -779,7 +794,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     const stop = this.algoOrders.get(orderId);
     if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
       throw new SimExchangeError('Unknown order sent.', -2011);
-    stop.status = 'CANCELED';
+    this.setAlgoStatus(stop, 'CANCELED');
   }
 
   async placeStopClose(symbol: string, side: Side, stopPrice: number, qty?: number) {
@@ -1004,7 +1019,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     const stop = this.algoOrders.get(algoId);
     if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
       throw new SimExchangeError('Unknown order sent.', -2011);
-    stop.status = 'CANCELED';
+    this.setAlgoStatus(stop, 'CANCELED');
   }
 
   private stopState(stop: SimAlgoOrder): PortfolioStopState {
@@ -1195,6 +1210,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       closePosition: request.closePosition,
       ...(request.closePosition ? {} : { quantity: request.quantity }),
       status: 'NEW',
+      statusHistory: ['NEW'],
       createdAt: this.now(),
       hiddenReads: 0,
     };
@@ -1232,16 +1248,20 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       (stop.side === 'SELL' ? position.amt > 0 : position.amt < 0);
     if (!closes) {
       // Reduce-only/close-position with nothing to reduce: the venue expires it.
-      stop.status = 'EXPIRED';
+      this.setAlgoStatus(stop, 'EXPIRED');
       return;
     }
     const quantity = stop.closePosition
       ? Math.abs(position!.amt)
       : Math.min(stop.quantity ?? 0, Math.abs(position!.amt));
-    const order = this.executeMarket(stop.symbol, stop.side, quantity, true);
-    stop.status = 'FINISHED';
+    stop.statusHistory.push('TRIGGERING');
+    // The venue's MARKET order carries the stop's own client id (c = caid, bot_sl_…) and
+    // its fill (ORDER_TRADE_UPDATE) arrives before the ALGO_UPDATE TRIGGERED/FINISHED.
+    const order = this.executeMarket(stop.symbol, stop.side, quantity, true, stop.clientAlgoId);
     stop.actualOrderId = order.orderId;
     this.emit({ kind: 'PROTECTIVE_FILL', symbol: stop.symbol });
+    stop.statusHistory.push('TRIGGERED');
+    this.setAlgoStatus(stop, 'FINISHED');
     this.emitIfFlat(stop.symbol);
   }
 
@@ -1380,7 +1400,17 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   }
 
   private emitIfFlat(symbol: string): void {
-    if (!this.position(symbol)) this.emit({ kind: 'POSITION_CLOSED', symbol });
+    if (this.position(symbol)) return;
+    // A closePosition stop has nothing left to close: Binance expires it (EXPIRED, not
+    // CANCELED), as testnet did after a manual close.
+    for (const stop of this.workingStops(symbol))
+      if (stop.closePosition) this.setAlgoStatus(stop, 'EXPIRED');
+    this.emit({ kind: 'POSITION_CLOSED', symbol });
+  }
+
+  private setAlgoStatus(stop: SimAlgoOrder, status: SimAlgoOrder['status']): void {
+    stop.status = status;
+    stop.statusHistory.push(status);
   }
 
   private emit(event: SimAccountEvent): void {

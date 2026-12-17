@@ -199,3 +199,46 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(await settle(bot.open())).toBe(false);
   });
 });
+
+describe('e2e testnet 2026-12 re-run: venue shapes seen on testnet', () => {
+  it('RESULT without avgPrice/cumQuote: the fill price comes from the identified lookup', async () => {
+    const bot = await boot({ resultWithoutAvgPrice: true });
+    expect(await settle(bot.open())).toBe(true);
+    const position = bot.exchange.position(SIM_SYMBOL)!;
+    expect(bot.state().lastEntryPrice).toBe(position.entryPrice);
+    expect(bot.state().lastEntryPrice).toBeGreaterThan(0);
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
+  });
+
+  it('a triggered stop goes NEW → TRIGGERING → TRIGGERED → FINISHED; its MARKET order is bot_sl_', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    bot.exchange.setMarkPrice(SIM_SYMBOL, stop.triggerPrice - 0.05);
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    expect(stop.statusHistory).toEqual(['NEW', 'TRIGGERING', 'TRIGGERED', 'FINISHED']);
+    const market = [...bot.exchange.orders.values()].find((o) => o.orderId === stop.actualOrderId);
+    expect(market).toMatchObject({ clientOrderId: stop.clientAlgoId, status: 'FILLED' });
+    await settle(bot.supervise());
+    await settle(bot.reconcile());
+    expect(bot.state()).toMatchObject({ mode: 'IDLE' });
+    expect(bot.logged('micro_burst_net_settlement_verified')).toHaveLength(1);
+  });
+
+  it('a manual close without cancelling expires the closePosition stop (EXPIRED) and is reconciled', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    await settle(bot.reconcile());
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    bot.exchange.closeExternally(SIM_SYMBOL);
+    expect(stop.statusHistory).toEqual(['NEW', 'EXPIRED']);
+    await settle(bot.supervise());
+    for (let i = 0; i < 4; i += 1) await settle(bot.reconcile());
+    expect(bot.state()).toMatchObject({
+      microBurstPnlUnverified: false,
+      lastExitReason: 'MICRO_EXTERNAL_CLOSE_VERIFIED',
+    });
+    expect(bot.trading.runtime.getRuntimeSnapshot().entryMutationBlockedReason).toBeUndefined();
+    expect(await settle(bot.open())).toBe(true);
+  });
+});
