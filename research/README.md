@@ -22,11 +22,17 @@ the Binance read-only credentials of `research:audit:account`, loaded through
 | `monitor/` | Monthly re-run of the frozen candidates on new public data (no retuning); report, history and optional Telegram summary. |
 | `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
 | `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
+| `bench/`   | Offline synthetic market-data replay benchmark (order book, aggTrade buffer, micro context build, outcome tracker) and a `.cpuprofile` summarizer. |
 | `shared/`  | Small CLI helpers.                                                                                                                                              |
 
 ## Commands
 
 ```bash
+# CPU/heap benchmark of the market-data path (offline, synthetic; profile lands in .cpu-profiles/)
+npm run bench:market-data -- --minutes 10
+npm run bench:market-data:profile -- --minutes 10
+npx ts-node --transpile-only research/bench/summarizeCpuProfile.ts .cpu-profiles/<file>.cpuprofile 15
+
 # Record: snapshot the code into a frozen collector, then run a bounded capture with it
 npm run research:record:freeze -- /srv/captures/collector-2026-12-16
 npm run research:record:supervise -- run-plan.json

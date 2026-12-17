@@ -61,3 +61,6 @@ research/data/cache/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# CPU profiles from npm run bench:market-data:profile
+.cpu-profiles/
