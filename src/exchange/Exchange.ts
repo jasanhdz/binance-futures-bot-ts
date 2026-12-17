@@ -281,6 +281,9 @@ export type {
   BasisSnapshot,
   BinanceDepthDiffEvent,
   BinanceDepthSnapshot,
+  FundingRateEvent,
   FundingSnapshot,
+  HistoricalKline,
+  HistoricalMarketDataPort,
   MarketDataPort,
 } from '../market-data/MarketData';
