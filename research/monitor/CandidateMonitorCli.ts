@@ -53,8 +53,9 @@ Options:
                       up to 2 months while data.binance.vision has not published it)
   --no-download       use the cache only
   --seeds <n>         random-control seeds per candidate (default 100, seeds 1..n)
-  --telegram          send the 5-line summary if TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are
-                      set (skipped with a log line otherwise)
+  --telegram          send the 5-line summary to the reports channel
+                      (TELEGRAM_REPORTS_BOT_TOKEN/TELEGRAM_REPORTS_CHAT_ID, else the alerts
+                      bot TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID; skipped with a log line if none)
   --env-file <path>   secrets file for --telegram (default .env at the repo root)
   --help              show this help
 

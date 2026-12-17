@@ -136,15 +136,18 @@ terminar el mes:
 
 ### Telegram
 
-Con `--telegram`, si `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` están en el fichero de
-`--env-file` (o en el entorno), envía las 5 líneas del resumen. Si faltan, lo omite y lo
-anota en el log. Los secretos se leen solo con `src/config/secrets.ts` y nunca se imprimen.
+Con `--telegram` envía las 5 líneas del resumen al **canal de reportes** (bot "Logs"):
+`TELEGRAM_REPORTS_BOT_TOKEN` + `TELEGRAM_REPORTS_CHAT_ID` del fichero de `--env-file` (o
+del entorno); si faltan, usa el bot de alertas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`),
+igual que el bot (ver "Telegram: dos bots" en [RUNBOOK](../RUNBOOK.md)). Si no hay ninguno,
+lo omite y lo anota en el log. Los secretos se leen solo con `src/config/secrets.ts` y nunca
+se imprimen.
 
 ## Programarlo con cron
 
 `scripts/monthly-candidate-monitor.sh` va a la raíz del repositorio, ejecuta
 `npm run -s research:monitor:candidates -- --telegram --env-file .env`, añade la salida a
-`research/data/cache/reports/monitor/cron.log` y usa `flock` para que dos ejecuciones no
+`research/data/cache/reports/monitor/cron.log` (el `.env` real es el de abajo) y usa `flock` para que dos ejecuciones no
 se solapen (la segunda sale sin hacer nada). No se instala solo: lo añade el propietario
 con `crontab -e`.
 
@@ -171,8 +174,11 @@ comprobarlo sin esperar al día 3, ejecuta el script a mano y mira `cron.log`.
 
 ### Credenciales de Telegram para reportes
 
-Los reportes (monitor mensual y, más adelante, el resumen semanal del shadow) usan un bot
-de Telegram dedicado a logs y reportes. El script lee sus credenciales de
-`~/.config/berzerker/bot-reports.env` (permisos `600`, fuera del repo; solo
-`TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`) o, si no existe, del `.env` del bot.
-`REPORTS_ENV_FILE=<ruta>` cambia el fichero.
+Los reportes (monitor mensual y el resumen semanal del shadow) van al bot de logs y
+reportes. El script usa por defecto **el mismo fichero de entorno que el bot**:
+`~/.config/berzerker/bot-shadow.env` si existe (permisos `600`, fuera del repo) o, si no,
+el `.env` del repositorio. Basta con que ese fichero tenga `TELEGRAM_REPORTS_BOT_TOKEN` y
+`TELEGRAM_REPORTS_CHAT_ID` (además de las variables de alertas del bot); sin ellas el resumen
+va al bot de alertas. `REPORTS_ENV_FILE=<ruta>` cambia el fichero (por ejemplo, el antiguo
+`~/.config/berzerker/bot-reports.env`, cuyo `TELEGRAM_BOT_TOKEN` era ya el bot de logs:
+sigue funcionando por el respaldo).
