@@ -150,7 +150,11 @@ export interface ForcedEntryRuntime {
   };
   entries: { open(request: MicroBurstLiveEntryRequest): Promise<boolean> };
   states: { forSymbol(symbol: string): StateStore };
-  locks: { tryAcquire(key: string): (() => void) | null };
+  locks: {
+    tryAcquire(key: string): (() => void) | null;
+    /** Waits for the key; waiters are woken first when the holder releases it. */
+    acquire(key: string): Promise<() => void>;
+  };
   closeCoordinator: Pick<DurableCloseCoordinator, 'closeManaged'>;
   protection: PositionProtectionService;
   loop: { requestSupervision(symbol: string): boolean };
@@ -367,7 +371,7 @@ export async function runForcedEntry(
   logger.warn('testnet_force_entry_hold_close', { symbol, tradeId, holdMs: options.holdMs });
   const closeDeadline = clock.now() + (options.closeTimeoutMs ?? 60_000);
   while (isOpen(store) && clock.now() <= closeDeadline) {
-    const release = runtime.locks.tryAcquire(symbol);
+    const release = await lockWithin(runtime, symbol, closeDeadline, options, clock);
     if (release) {
       try {
         await runtime.closeCoordinator.closeManaged(symbol, store, runtime.protection);
@@ -389,6 +393,32 @@ export async function runForcedEntry(
         tradeId,
       }
     : { status: 'CLOSED_AFTER_HOLD', detail: 'closed after the hold time', geometry, tradeId };
+}
+
+/**
+ * Waits in the symbol lock's queue until `deadline` (testnet N3). Polling `tryAcquire`
+ * every `pollMs` lost the race against a supervision cycle that held the lock most of
+ * the time and re-took it on its next tick: the hold close went out 14 s late (the exit
+ * policy closed first). A queued waiter is woken as soon as the holder releases it.
+ * A lock granted after the deadline is released at once.
+ */
+async function lockWithin(
+  runtime: ForcedEntryRuntime,
+  symbol: string,
+  deadline: number,
+  options: ForcedEntryOptions,
+  clock: ForcedEntryClock,
+): Promise<(() => void) | undefined> {
+  const pending = runtime.locks.acquire(symbol);
+  let release: (() => void) | undefined;
+  while (!release && clock.now() <= deadline) {
+    release = await Promise.race([
+      pending,
+      clock.sleep(options.pollMs ?? 1_000).then(() => undefined),
+    ]);
+  }
+  if (!release) void pending.then((late) => late()).catch(() => undefined);
+  return release;
 }
 
 async function waitFlat(

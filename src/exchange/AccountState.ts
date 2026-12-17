@@ -216,6 +216,8 @@ const PROTECTIVE_TYPES = new Set(['STOP_MARKET', 'STOP', 'TAKE_PROFIT_MARKET', '
 /** Algo statuses after which the stop's market order exists (or has filled). */
 const ALGO_TRIGGERED = new Set(['TRIGGERED', 'FINISHED']);
 const MAX_ORDER_UPDATES = 200;
+/** Client ids of the bot's stops (durable `bot_sl_` and legacy bracket `se_sl_`). */
+const STOP_CLIENT_ID = /^(?:bot_sl_|se_sl_)/;
 
 const num = (value: unknown): number => {
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -497,7 +499,13 @@ export class AccountState {
       positionSide: o.ps,
       eventTimeMs: raw.E,
       source: 'ORDER_TRADE_UPDATE',
-      conditional: PROTECTIVE_TYPES.has(o.ot ?? '') || PROTECTIVE_TYPES.has(o.o) || o.cp === true,
+      // The triggered algo stop's MARKET order carries o/ot = MARKET and the stop's own
+      // client id (testnet 2026-12-17): its identity marks it conditional, not only cp.
+      conditional:
+        PROTECTIVE_TYPES.has(o.ot ?? '') ||
+        PROTECTIVE_TYPES.has(o.o) ||
+        o.cp === true ||
+        STOP_CLIENT_ID.test(String(o.c ?? '')),
     };
     this.orderUpdates.push(record);
     if (this.orderUpdates.length > MAX_ORDER_UPDATES) this.orderUpdates.shift();

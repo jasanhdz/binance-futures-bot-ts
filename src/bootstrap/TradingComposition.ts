@@ -56,6 +56,7 @@ import {
   calculateRoe,
   entryMargin,
   pnlFromRoe,
+  verifiedCloseTrigger,
 } from '../positions/CloseAccounting';
 import { createMicroPositionActions } from '../positions/MicroPositionActions';
 import { MicroEntryRecoveryService } from '../positions/MicroEntryRecoveryService';
@@ -247,6 +248,8 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
           pnl: netPnlUsdt,
           exitPrice,
           closedAtMs: identity.closedAtMs,
+          trigger: verifiedCloseTrigger(state, identity),
+          settlementVerified: true,
         },
       ),
   });
@@ -673,11 +676,11 @@ function registerEntryPositionRecovery(
         )
           return;
         const result = await entryRecovery.recover(request, order);
-        logger.info('entry_position_recovery', {
-          symbol,
-          tradeId: request.parentTradeId,
-          ...result,
-        });
+        const context = { symbol, tradeId: request.parentTradeId, ...result };
+        // A trade the live path already projected is the normal case: debug, not info.
+        if (result.reason === 'RECOVERY_ALREADY_PROJECTED')
+          logger.debug('entry_position_recovery', context);
+        else logger.info('entry_position_recovery', context);
       } finally {
         release();
       }

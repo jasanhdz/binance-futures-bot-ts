@@ -1,3 +1,5 @@
+import { snapUnits } from '../shared/stepMath';
+
 export interface QuantityFilters {
   stepSize: number;
   qtyPrecision: number;
@@ -54,7 +56,8 @@ export function roundQuantityDown(
     Math.abs(scaledStep - step) > Number.EPSILON * Math.abs(scaledStep) * 4
   )
     return NaN;
-  const units = Math.floor(quantity * scale);
+  // Decimal-safe: 0.57 * 100 is 56.99999999999999 (testnet N2 rounding class).
+  const units = snapUnits(quantity * scale, 'floor');
   if (!Number.isSafeInteger(units)) return NaN;
   let stepped = Math.floor(units / step) * step;
   if (stepped / scale > quantity) stepped -= step;

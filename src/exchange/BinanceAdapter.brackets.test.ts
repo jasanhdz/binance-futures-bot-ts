@@ -1141,4 +1141,96 @@ describe('BinanceExchange bracket placement', () => {
     );
     vi.unstubAllGlobals();
   });
+  describe('unknown order lookups (testnet N1)', () => {
+    const request = {
+      symbol: 'ETHUSDT',
+      side: 'LONG' as const,
+      positionSide: 'BOTH' as const,
+      triggerPrice: 1481.25,
+      closePosition: true,
+      workingType: 'MARK_PRICE' as const,
+      clientOrderId: `bot_sl_${'d'.repeat(28)}`,
+    };
+    // The real answer of GET /fapi/v1/algoOrder for a stop the venue refused (-2021).
+    const unknownOrder = () =>
+      new Response(JSON.stringify({ code: -2013, msg: 'Order does not exist.' }), {
+        status: 400,
+      });
+
+    it('maps HTTP 400 -2013 on the algo stop lookups to null (not found)', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => unknownOrder());
+      try {
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('testnet'));
+        expect(await exchange.readStopCloseState(request)).toBeNull();
+        expect(await exchange.readStopCloseByClientOrderId(request)).toBeNull();
+        expect(await exchange.readTriggeredStop(request, 1)).toBeNull();
+        expect(
+          await exchange.readCancelTarget({
+            symbol: 'ETHUSDT',
+            side: 'LONG',
+            positionSide: 'BOTH',
+            orderId: 'ALGO_77',
+            type: 'STOP_MARKET',
+            stopPrice: 1481.25,
+          }),
+        ).toBeNull();
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('maps -2013 on the normal order lookup of a triggered stop and a cancel target to null', async () => {
+      const finished = {
+        symbol: request.symbol,
+        clientAlgoId: request.clientOrderId,
+        algoId: 457,
+        algoStatus: 'FINISHED',
+        algoType: 'CONDITIONAL',
+        orderType: 'STOP_MARKET',
+        side: 'SELL',
+        positionSide: 'BOTH',
+        triggerPrice: '1481.25',
+        workingType: 'MARK_PRICE',
+        closePosition: true,
+        actualOrderId: '458',
+      };
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => new Response(JSON.stringify(finished)));
+      const unknown = () =>
+        Object.assign(new Error('Order does not exist.'), { code: -2013, status: 400 });
+      mockClient.futuresGetOrder.mockRejectedValueOnce(unknown()).mockRejectedValueOnce(unknown());
+      try {
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('testnet'));
+        expect(await exchange.readTriggeredStop(request, 1)).toBeNull();
+        expect(
+          await exchange.readCancelTarget({
+            symbol: 'ETHUSDT',
+            side: 'LONG',
+            positionSide: 'BOTH',
+            orderId: '77',
+            type: 'STOP_MARKET',
+            stopPrice: 1481.25,
+          }),
+        ).toBeNull();
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('still throws transient lookup failures (never mistaken for not found)', async () => {
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(
+          async () =>
+            new Response(JSON.stringify({ code: -1001, msg: 'Internal error' }), { status: 503 }),
+        );
+      try {
+        const exchange = new BinanceExchange(logger, publicBinanceConnection('testnet'));
+        await expect(exchange.readStopCloseState(request)).rejects.toThrow();
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+  });
 });

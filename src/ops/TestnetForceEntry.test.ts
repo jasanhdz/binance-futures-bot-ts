@@ -7,6 +7,7 @@ import { validateMicroBurstInputFreshness } from '../strategies/micro-burst/doma
 import { validateMicroBurstEntryMarket } from '../strategies/micro-burst/domain/MicroBurstEntryMarketGuard';
 import { createMicroBurstExecutionIntent } from '../strategies/micro-burst/domain/MicroBurstExecutionIntentFactory';
 import { testConfig } from '../testing/testConfig';
+import { KeyedMutex } from '../shared/KeyedMutex';
 import {
   forcedEntryGeometry,
   forcedMinTargetBps,
@@ -82,7 +83,7 @@ function harness(
       }),
     },
     states: { forSymbol: () => store },
-    locks: { tryAcquire: vi.fn(() => release) },
+    locks: { tryAcquire: vi.fn(() => release), acquire: vi.fn(async () => release) },
     closeCoordinator: {
       closeManaged: vi.fn(async () => {
         if (opts.closeFlattens !== false) store.set({ mode: 'IDLE' });
@@ -338,6 +339,47 @@ describe('runForcedEntry', () => {
       h.clock,
     );
     expect(outcome.status).toBe('CLOSE_PENDING');
+  });
+
+  it('gets the symbol lock as soon as a busy supervision releases it (testnet N3)', async () => {
+    const h = harness();
+    // A supervision that holds the symbol lock almost all the time: it releases it at the
+    // end of each cycle and re-takes it on its next timer (a macrotask). Polling with
+    // tryAcquire always finds it busy (testnet: hold close 14 s late, then the policy).
+    const locks = new KeyedMutex();
+    let cycles = 0;
+    let stopped = false;
+    const cycle = () => {
+      if (stopped) return;
+      const release = locks.tryAcquire('BTCUSDT');
+      cycles += 1;
+      setTimeout(() => {
+        release?.();
+        setTimeout(cycle, 0);
+      }, 1);
+    };
+    cycle();
+    const sleep = h.clock.sleep;
+    h.clock.sleep = vi.fn(async (ms: number) => {
+      await sleep(ms);
+      await new Promise((r) => setTimeout(r, 2)); // real time passes: supervision cycles
+      // The tool always wakes up while supervision holds the lock.
+      while (!locks.isLocked('BTCUSDT')) await new Promise((r) => setImmediate(r));
+    });
+    (h.runtime as { locks: unknown }).locks = locks;
+    try {
+      const outcome = await runForcedEntry(
+        h.runtime,
+        { symbol: 'BTCUSDT', side: 'LONG', stopBps: 30, holdMs: 2_000, closeTimeoutMs: 10_000 },
+        config,
+        h.clock,
+      );
+      expect(outcome.status).toBe('CLOSED_AFTER_HOLD');
+      expect(h.runtime.closeCoordinator.closeManaged).toHaveBeenCalledTimes(1);
+      expect(cycles).toBeGreaterThan(0);
+    } finally {
+      stopped = true;
+    }
   });
 });
 

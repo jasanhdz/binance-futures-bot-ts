@@ -44,6 +44,18 @@ async function boot(options: Partial<FakeBinanceExchangeOptions> = {}) {
   return bot;
 }
 
+function closedRows(bot: SimulatedBot): Array<Record<string, any>> {
+  const dir = `${bot.logsDir}/trade-history`;
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.startsWith('trades-'))
+    .flatMap((file) => fs.readFileSync(`${dir}/${file}`, 'utf8').trim().split('\n'))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((row) => row.status === 'CLOSED');
+}
+
 function denials(bot: SimulatedBot): unknown[] {
   return [
     ...bot.logged('micro_burst_live_entry_denied'),
@@ -104,6 +116,55 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(denials(bot)).not.toContain('MARKET_OPEN_AMBIGUOUS');
   });
 
+  it('N1: the venue answers the refused stop lookup with -2013 and entries are admitted again', async () => {
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    // Faithful venue: the refused stop does not exist (HTTP 400 -2013), it is not null.
+    await expect(
+      bot.exchange.readStopCloseState({
+        symbol: SIM_SYMBOL,
+        side: 'LONG',
+        positionSide: 'BOTH',
+        triggerPrice: 99,
+        closePosition: true,
+        workingType: 'MARK_PRICE',
+        clientOrderId: `bot_sl_${'0'.repeat(28)}`,
+      }),
+    ).rejects.toMatchObject({ code: -2013, status: 400 });
+    bot.composed.microNetLossLedger!.clearSymbolBlocks({
+      reason: 'testnet session 3 (re-run)',
+      actor: 'operator',
+      nowMs: Date.now(),
+    });
+    // Two loop passes: settlement, then retirement of the refused stop's mutation.
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    expect(bot.logged('stop_retirement_lookup_failed')).toHaveLength(0);
+    expect(bot.trading.runtime.getRuntimeSnapshot().entryMutationBlockedReason).toBeUndefined();
+    expect(await settle(bot.open())).toBe(true);
+    expect(denials(bot)).not.toContain('STOP_MUTATION_PENDING');
+  });
+
+  it('N2: a SHORT stop at 45700.2 (tick 0.1) is recognised as its own on every supervision', async () => {
+    const bot = await boot({
+      symbols: {
+        [SIM_SYMBOL]: { price: 45_480, filters: { tickSize: 0.1, pricePrecision: 1 } },
+      },
+    });
+    expect(
+      await settle(
+        bot.open({ side: 'SHORT', structuralStopPrice: 45700.2, destinationPrice: 44_800 }),
+      ),
+    ).toBe(true);
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    expect(stop.triggerPrice).toBe(45700.2);
+    for (let i = 0; i < 3; i += 1) await settle(bot.supervise());
+    expect(bot.logged('micro_stop_supervision_unknown')).toHaveLength(0);
+    expect(bot.state().microProtectionBlocked).not.toBe(true);
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
+  });
+
   it('F9: a manual close is reconciled from the fills and recorded as an external close', async () => {
     const bot = await boot();
     expect(await settle(bot.open())).toBe(true);
@@ -148,5 +209,79 @@ describe('e2e testnet 2026-12 regressions', () => {
       bot.alerts.filter((alert) => alert.includes('MICRO EXTERNAL CLOSE NOT RECONCILED')),
     ).toHaveLength(1);
     expect(await settle(bot.open())).toBe(false);
+  });
+});
+
+describe('e2e testnet 2026-12 re-run: venue shapes seen on testnet', () => {
+  it('RESULT without avgPrice/cumQuote: the fill price comes from the identified lookup', async () => {
+    const bot = await boot({ resultWithoutAvgPrice: true });
+    expect(await settle(bot.open())).toBe(true);
+    const position = bot.exchange.position(SIM_SYMBOL)!;
+    expect(bot.state().lastEntryPrice).toBe(position.entryPrice);
+    expect(bot.state().lastEntryPrice).toBeGreaterThan(0);
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
+  });
+
+  it('a triggered stop goes NEW → TRIGGERING → TRIGGERED → FINISHED; its MARKET order is bot_sl_', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    bot.exchange.setMarkPrice(SIM_SYMBOL, stop.triggerPrice - 0.05);
+    expect(bot.exchange.position(SIM_SYMBOL)).toBeNull();
+    expect(stop.statusHistory).toEqual(['NEW', 'TRIGGERING', 'TRIGGERED', 'FINISHED']);
+    const market = [...bot.exchange.orders.values()].find((o) => o.orderId === stop.actualOrderId);
+    expect(market).toMatchObject({ clientOrderId: stop.clientAlgoId, status: 'FILLED' });
+    await settle(bot.supervise());
+    await settle(bot.reconcile());
+    expect(bot.state()).toMatchObject({ mode: 'IDLE' });
+    expect(bot.logged('micro_burst_net_settlement_verified')).toHaveLength(1);
+    // N4: the exit is labelled by what closed it (the bot's stop), not by its PnL sign.
+    const closed = closedRows(bot);
+    expect(closed).toHaveLength(1);
+    expect(closed[0].metadata).toMatchObject({
+      canonical_exit_type: 'STOP_LOSS',
+      display_exit_label: 'STOP LOSS (SL)',
+    });
+  });
+
+  it('a manual close without cancelling expires the closePosition stop (EXPIRED) and is reconciled', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    await settle(bot.reconcile());
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    bot.exchange.closeExternally(SIM_SYMBOL);
+    expect(stop.statusHistory).toEqual(['NEW', 'EXPIRED']);
+    await settle(bot.supervise());
+    for (let i = 0; i < 4; i += 1) await settle(bot.reconcile());
+    expect(bot.state()).toMatchObject({
+      microBurstPnlUnverified: false,
+      lastExitReason: 'MICRO_EXTERNAL_CLOSE_VERIFIED',
+    });
+    expect(bot.trading.runtime.getRuntimeSnapshot().entryMutationBlockedReason).toBeUndefined();
+    expect(await settle(bot.open())).toBe(true);
+  });
+});
+
+describe('e2e testnet 2026-12 re-run: N5 records and log noise', () => {
+  it('an unprotected close (-2021) settled by the ledger is in the trade history', async () => {
+    const bot = await boot();
+    bot.exchange.inject('sendStopCloseOnce', { type: 'error', code: -2021 });
+    expect(await settle(bot.open())).toBe(false);
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    expect(bot.logged('micro_burst_net_settlement_verified')).toHaveLength(1);
+    expect(bot.logged('excluded_position_close_not_recorded')).toHaveLength(0);
+    const closed = closedRows(bot);
+    expect(closed).toHaveLength(1);
+    expect(closed[0].pnl_usdt).toBeLessThan(0);
+  });
+
+  it('a normal entry does not log a recovery CONFLICT for its own projected trade', async () => {
+    const bot = await boot();
+    expect(await settle(bot.open())).toBe(true);
+    for (let i = 0; i < 2; i += 1) await settle(bot.reconcile());
+    const conflicts = bot
+      .logged('entry_position_recovery')
+      .filter((entry) => entry.context?.status === 'CONFLICT');
+    expect(conflicts).toHaveLength(0);
   });
 });

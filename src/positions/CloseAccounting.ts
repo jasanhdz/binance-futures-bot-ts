@@ -13,9 +13,13 @@ import type { StrategyLossStateRegistry } from '../persistence/StrategyLossState
 import type { TradeProvenance } from '../persistence/TradeProvenance';
 import type { StrategyRiskSessionService } from '../risk/StrategyRiskSessionService';
 import { isMicroBurstStrategy } from '../strategies/MicroBurstLegacy';
-import { describeExit, formatSignedUsd } from '../notifications/ExitMessageFormatter';
+import {
+  describeExit,
+  formatSignedUsd,
+  type ExitTrigger,
+} from '../notifications/ExitMessageFormatter';
 import type { TradeNotifier } from '../notifications/TradeNotifier';
-import { isVerifiedBotOwnedState } from './PositionOwnership';
+import { isVerifiedBotOwnedState, isVerifiedBotPosition } from './PositionOwnership';
 
 export interface ExitFacts {
   exitPrice?: number;
@@ -24,6 +28,14 @@ export interface ExitFacts {
   pnlEstimated?: boolean;
   /** When the position actually closed (defaults to now). */
   closedAtMs?: number;
+  /** What closed it, when the close evidence identifies it (labels the exit). */
+  trigger?: ExitTrigger;
+  /**
+   * The exact net PnL comes from a verified settlement (ledger, account fills). A bot
+   * position excluded from metrics only while its entry awaited recovery (protection
+   * failed, unprotected close) is then recorded: the ledger already counts it (N5).
+   */
+  settlementVerified?: boolean;
 }
 
 export function calculateRoe(
@@ -49,6 +61,20 @@ export function entryMargin(state: BotState): number {
 export function pnlFromRoe(margin: number, roe: number): number {
   if (!Number.isFinite(margin) || !Number.isFinite(roe)) return 0;
   return margin * roe;
+}
+
+/**
+ * The trigger of a verified micro close from its settlement evidence: the bot's stop
+ * when one of the settled close orders is the executed order of its stop, an external
+ * close when the settlement was attributed to a close made outside the bot.
+ */
+export function verifiedCloseTrigger(
+  state: Pick<BotState, 'microBurstStopCloseOrderIds' | 'microBurstExternalClose'>,
+  identity: { closeOrderIds: readonly string[] },
+): ExitTrigger | undefined {
+  const stopFills = new Set(state.microBurstStopCloseOrderIds ?? []);
+  if (identity.closeOrderIds.some((id) => stopFills.has(id))) return 'STOP';
+  return state.microBurstExternalClose ? 'EXTERNAL' : undefined;
 }
 
 export interface CloseAccountingDeps {
@@ -87,7 +113,12 @@ export class CloseAccounting {
     exit?: ExitFacts,
   ): Promise<void> {
     const { exchange, logger, provenance } = this.deps;
-    if (!isVerifiedBotOwnedState(botState)) {
+    const settledRecoveryPending =
+      exit?.settlementVerified === true &&
+      exit.pnl !== undefined &&
+      botState.metricsExclusionReason === 'ENTRY_RECOVERY_PENDING' &&
+      isVerifiedBotPosition(botState);
+    if (!isVerifiedBotOwnedState(botState) && !settledRecoveryPending) {
       logger.warn('excluded_position_close_not_recorded', {
         symbol,
         side,
@@ -111,6 +142,7 @@ export class CloseAccounting {
     const exitType = describeExit({
       reason,
       pnl,
+      trigger: exit?.trigger,
       botState,
       side,
       exitPrice,

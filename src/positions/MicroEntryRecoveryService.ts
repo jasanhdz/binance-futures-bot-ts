@@ -65,6 +65,17 @@ export class MicroEntryRecoveryService {
             state.microBurstTradePolicy.digest ===
               (contextualPolicy as { digest: string }).digest)) &&
         state.mode === (intent.side === 'LONG' ? 'LONG_RIDE' : 'SHORT_RIDE');
+      // The live entry path already projected this very trade (normal open, or kept owned
+      // after a protection failure): there is nothing to rebuild. Benign and expected once
+      // per entry while its journal waits for the handoff, so it is not a CONFLICT.
+      if (
+        !matches(initial) &&
+        initial.lastTradeId === request.parentTradeId &&
+        initial.lastOrderId === receipt.orderId &&
+        initial.lastSide === intent.side &&
+        initial.positionOwner === 'BOT'
+      )
+        return { status: 'NOT_APPLICABLE', reason: 'RECOVERY_ALREADY_PROJECTED' };
       if (!blank(initial) && !matches(initial))
         return { status: 'CONFLICT', reason: 'RECOVERY_STATE_OCCUPIED' };
       if (!store.flush || !this.deps.exchange.readRecoverableEntryPosition) {

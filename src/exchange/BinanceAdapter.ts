@@ -21,6 +21,8 @@ import {
   type PortfolioStopState,
   type PortfolioSymbolRules,
   type PortfolioTradingPort,
+  isUnknownOrderError,
+  nullIfUnknownOrder,
 } from './Exchange';
 import { type Candle, type Side } from '../shared/types';
 import type { BinanceConnection } from '../config/views';
@@ -199,17 +201,6 @@ function bracketClientId(kind: 'sl' | 'tp', symbol: string, side: Side): string 
   // Keep the ownership prefix while making retries and concurrent positions distinct.
   const nonce = randomBytes(10).toString('hex');
   return `se_${kind}_${nonce}_${symbol}_${side}`.slice(0, 36);
-}
-
-function isUnknownOrderError(error: unknown): boolean {
-  const candidate = error as {
-    code?: unknown;
-    response?: { data?: { code?: unknown } };
-    body?: { code?: unknown };
-  };
-  return [candidate?.code, candidate?.response?.data?.code, candidate?.body?.code]
-    .map((code) => Number(code))
-    .some((code) => code === -2013);
 }
 
 import { WebSocketManager } from '../market-data/WebSocketManager';
@@ -2091,10 +2082,12 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort, Port
       !/^[A-Z0-9]+$/.test(request.symbol)
     )
       return null;
-    const algo = await this.enqueue(
-      () => this.placeAlgoOrderRaw({ clientAlgoId: request.clientOrderId }, 'GET'),
-      1,
-      'micro_triggered_stop',
+    const algo = await nullIfUnknownOrder(
+      this.enqueue(
+        () => this.placeAlgoOrderRaw({ clientAlgoId: request.clientOrderId }, 'GET'),
+        1,
+        'micro_triggered_stop',
+      ),
     );
     if (
       !algo ||
@@ -2114,13 +2107,19 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort, Port
       !Number.isSafeInteger(Number(algo.actualOrderId))
     )
       return null;
-    const order = await this.enqueue(
-      () =>
-        this.cli.futuresGetOrder({ symbol: request.symbol, orderId: Number(algo.actualOrderId) }),
-      1,
-      'micro_triggered_stop_order',
+    const order = await nullIfUnknownOrder(
+      this.enqueue(
+        () =>
+          this.cli.futuresGetOrder({
+            symbol: request.symbol,
+            orderId: Number(algo.actualOrderId),
+          }),
+        1,
+        'micro_triggered_stop_order',
+      ),
     );
     if (
+      !order ||
       String(order.orderId) !== String(algo.actualOrderId) ||
       order.symbol !== request.symbol ||
       order.side !== algo.side ||
@@ -2141,10 +2140,14 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort, Port
   ): Promise<import('./Exchange').StopOrderState | null> {
     if (!validIdentifiedStop(request)) throw new Error('STOP_REQUEST_INVALID');
     // Only NEW protection and definitive terminal cancellation/expiry are interpreted.
-    // Not-found and triggered/unexpected statuses never authorize retirement.
-    const order = await this.enqueue(
-      () => this.placeAlgoOrderRaw({ clientAlgoId: request.clientOrderId }, 'GET'),
-      DEFAULT_REQUEST_WEIGHT,
+    // Triggered/unexpected statuses never authorize retirement. The venue's -2013 (a stop
+    // it refused or never received) is "not found": null, never a thrown lookup failure
+    // (testnet N1); transient failures still throw.
+    const order = await nullIfUnknownOrder(
+      this.enqueue(
+        () => this.placeAlgoOrderRaw({ clientAlgoId: request.clientOrderId }, 'GET'),
+        DEFAULT_REQUEST_WEIGHT,
+      ),
     );
     if (
       !order ||
@@ -2669,10 +2672,12 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort, Port
     const algo = request.orderId.startsWith('ALGO_');
     const id = algo ? request.orderId.slice(5) : request.orderId;
     if (!/^\d+$/.test(id) || (!algo && !Number.isSafeInteger(Number(id)))) return null;
-    const order = await this.enqueue(() =>
-      algo
-        ? this.placeAlgoOrderRaw({ algoId: id }, 'GET')
-        : this.cli.futuresGetOrder({ symbol: request.symbol, orderId: Number(id) }),
+    const order = await nullIfUnknownOrder(
+      this.enqueue(() =>
+        algo
+          ? this.placeAlgoOrderRaw({ algoId: id }, 'GET')
+          : this.cli.futuresGetOrder({ symbol: request.symbol, orderId: Number(id) }),
+      ),
     );
     if (!order || typeof order !== 'object' || Array.isArray(order)) return null;
     const raw = order as Record<string, unknown>;

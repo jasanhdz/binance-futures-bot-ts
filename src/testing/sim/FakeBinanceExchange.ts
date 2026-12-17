@@ -12,8 +12,10 @@
  *   (`EXPIRED` with executedQty > 0) and zero-fill `EXPIRED`;
  * - conditional algo STOP_MARKET orders (closePosition or reduce-only quantity) that
  *   trigger on the mark price, with the venue's -2021 "would immediately trigger" check;
- * - exact identity lookups by clientOrderId/orderId with the adapter's null semantics
- *   (null = no positive evidence, never "absent");
+ * - exact identity lookups by clientOrderId/orderId: an order the venue does not know
+ *   (never placed, refused with -2021, or not yet visible) answers like Binance does,
+ *   HTTP 400 `-2013 Order does not exist.` (thrown), never a silent null; an order that
+ *   exists but does not match the expected identity/status is null (no positive evidence);
  * - fault injection per method (`inject`): timeouts that did or did not execute,
  *   coded errors (-2021, -1021, -1003/429, 418), EXPIRED entries, hidden stops;
  * - user-data events (`onAccountEvent`) for protective fills and closed positions;
@@ -95,6 +97,12 @@ export interface SimAlgoOrder {
   closePosition: boolean;
   quantity?: number;
   status: 'NEW' | 'CANCELED' | 'EXPIRED' | 'FINISHED';
+  /**
+   * Every status the algo order went through, as the venue reports it on ALGO_UPDATE:
+   * NEW → TRIGGERING → TRIGGERED → FINISHED when it fires, or NEW → EXPIRED when its
+   * position was closed another way (closePosition), or NEW → CANCELED.
+   */
+  statusHistory: string[];
   actualOrderId?: string;
   createdAt: number;
   /** Lookups that still miss the order (a stop accepted but not yet visible). */
@@ -163,6 +171,12 @@ export interface FakeBinanceExchangeOptions {
   restEntryPriceRoundingDelta?: number;
   /** Account position mode reported to the portfolio port (default one-way). */
   hedgeMode?: boolean;
+  /**
+   * Testnet RESULT responses carry neither `avgPrice` nor `cumQuote`; when the adapter's
+   * derivation is inconclusive the entry receipt reports `avgPrice: 0` and the bot must
+   * take the identified lookup path for the fill price.
+   */
+  resultWithoutAvgPrice?: boolean;
 }
 
 export type SimAccountEvent = { kind: 'PROTECTIVE_FILL' | 'POSITION_CLOSED'; symbol: string };
@@ -185,6 +199,11 @@ export class SimExchangeError extends Error {
     super(message);
     this.name = 'SimExchangeError';
   }
+}
+
+/** Binance's answer to an exact lookup of an order it does not know (HTTP 400). */
+export function simUnknownOrder(): SimExchangeError {
+  return new SimExchangeError('Order does not exist.', -2013, 400);
 }
 
 export type SimMethod = (keyof Exchange | keyof PortfolioTradingPort) & string;
@@ -210,6 +229,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   private readonly spreadTicks: number;
   private readonly depthQty: number;
   private readonly serverClockOffsetMs: number;
+  private readonly resultWithoutAvgPrice: boolean;
   private readonly restEntryPriceRoundingDelta: number;
   private readonly hedgeMode: boolean;
   private readonly lotLimits = new Map<string, { minQty: number; maxQty: number }>();
@@ -225,6 +245,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     this.serverClockOffsetMs = options.serverClockOffsetMs ?? 0;
     this.restEntryPriceRoundingDelta = options.restEntryPriceRoundingDelta ?? 0;
     this.hedgeMode = options.hedgeMode ?? false;
+    this.resultWithoutAvgPrice = options.resultWithoutAvgPrice ?? false;
     for (const [symbol, config] of Object.entries(options.symbols)) {
       this.marks.set(symbol, config.price);
       this.filters.set(symbol, { ...DEFAULT_FILTERS, ...config.filters });
@@ -299,7 +320,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       Math.abs(position.amt),
       true,
     );
-    if (options.cancelStops) for (const stop of this.workingStops(symbol)) stop.status = 'CANCELED';
+    if (options.cancelStops)
+      for (const stop of this.workingStops(symbol)) this.setAlgoStatus(stop, 'CANCELED');
     this.emitIfFlat(symbol);
     return order.orderId;
   }
@@ -612,7 +634,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       order.status = 'EXPIRED';
     }
     return {
-      avgPrice: order.avgPrice,
+      avgPrice: this.resultWithoutAvgPrice ? 0 : order.avgPrice,
       orderId: order.orderId,
       executedQty: order.executedQty,
       status: order.status,
@@ -626,7 +648,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   ): Promise<{ avgPrice: number; orderId: string } | null> {
     this.before('readMarketOpenByClientOrderId');
     const order = this.orderByClientId(symbol, clientOrderId);
-    if (!order || order.reduceOnly) throw new SimExchangeError('Order does not exist.', -2013);
+    if (!order || order.reduceOnly) throw simUnknownOrder();
     if (!['NEW', 'PARTIALLY_FILLED', 'FILLED'].includes(order.status))
       throw new Error(`market open reconciliation returned non-accepted status: ${order.status}`);
     if (
@@ -732,9 +754,9 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
 
   async readCancelTarget(target: CancelTarget): Promise<'NEW' | 'CANCELED' | 'FILLED' | null> {
     this.before('readCancelTarget');
-    const stop = this.algoOrders.get(target.orderId);
-    if (!stop || stop.symbol !== target.symbol || stop.triggerPrice !== target.stopPrice)
-      return null;
+    const stop = this.algoOrders.get(target.orderId.replace(/^ALGO_/, ''));
+    if (!stop) throw simUnknownOrder();
+    if (stop.symbol !== target.symbol || stop.triggerPrice !== target.stopPrice) return null;
     if (stop.status === 'NEW') return 'NEW';
     if (stop.status === 'CANCELED' || stop.status === 'EXPIRED') return 'CANCELED';
     return 'FILLED';
@@ -772,7 +794,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     const stop = this.algoOrders.get(orderId);
     if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
       throw new SimExchangeError('Unknown order sent.', -2011);
-    stop.status = 'CANCELED';
+    this.setAlgoStatus(stop, 'CANCELED');
   }
 
   async placeStopClose(symbol: string, side: Side, stopPrice: number, qty?: number) {
@@ -836,7 +858,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   ): Promise<IdentifiedCloseEvidence | null> {
     this.before('readMarketCloseByClientOrderId');
     const order = this.orderByClientId(request.symbol, request.clientOrderId);
-    if (!order || !order.reduceOnly || order.origQty !== request.quantity) return null;
+    if (!order) throw simUnknownOrder();
+    if (!order.reduceOnly || order.origQty !== request.quantity) return null;
     if (order.status === 'FILLED' && order.executedQty !== request.quantity) return null;
     return {
       clientOrderId: request.clientOrderId,
@@ -947,7 +970,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   ): Promise<PortfolioOrderResult | null> {
     this.before('readPortfolioOrder');
     const order = this.orderByClientId(symbol, clientOrderId);
-    return order ? this.portfolioResult(order) : null;
+    if (!order) throw simUnknownOrder();
+    return this.portfolioResult(order);
   }
 
   async placePortfolioStopOnce(request: PortfolioStopRequest): Promise<PortfolioStopState> {
@@ -986,7 +1010,8 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     const stop = [...this.algoOrders.values()].find(
       (o) => o.symbol === symbol && o.clientAlgoId === clientOrderId,
     );
-    return stop ? this.stopState(stop) : null;
+    if (!stop) throw simUnknownOrder();
+    return this.stopState(stop);
   }
 
   async cancelPortfolioStop(symbol: string, algoId: string): Promise<void> {
@@ -994,7 +1019,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     const stop = this.algoOrders.get(algoId);
     if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
       throw new SimExchangeError('Unknown order sent.', -2011);
-    stop.status = 'CANCELED';
+    this.setAlgoStatus(stop, 'CANCELED');
   }
 
   private stopState(stop: SimAlgoOrder): PortfolioStopState {
@@ -1185,6 +1210,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       closePosition: request.closePosition,
       ...(request.closePosition ? {} : { quantity: request.quantity }),
       status: 'NEW',
+      statusHistory: ['NEW'],
       createdAt: this.now(),
       hiddenReads: 0,
     };
@@ -1192,14 +1218,15 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     return stop;
   }
 
+  /** Throws the venue's -2013 when the stop is unknown or not yet visible. */
   private matchingStop(request: IdentifiedStopRequest): SimAlgoOrder | null {
     const stop = [...this.algoOrders.values()].find(
       (o) => o.clientAlgoId === request.clientOrderId,
     );
-    if (!stop) return null;
+    if (!stop) throw simUnknownOrder();
     if (stop.hiddenReads > 0) {
       stop.hiddenReads -= 1;
-      return null;
+      throw simUnknownOrder();
     }
     const side: OrderSide = request.side === 'LONG' ? 'SELL' : 'BUY';
     const coverage = request.closePosition
@@ -1221,16 +1248,20 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
       (stop.side === 'SELL' ? position.amt > 0 : position.amt < 0);
     if (!closes) {
       // Reduce-only/close-position with nothing to reduce: the venue expires it.
-      stop.status = 'EXPIRED';
+      this.setAlgoStatus(stop, 'EXPIRED');
       return;
     }
     const quantity = stop.closePosition
       ? Math.abs(position!.amt)
       : Math.min(stop.quantity ?? 0, Math.abs(position!.amt));
-    const order = this.executeMarket(stop.symbol, stop.side, quantity, true);
-    stop.status = 'FINISHED';
+    stop.statusHistory.push('TRIGGERING');
+    // The venue's MARKET order carries the stop's own client id (c = caid, bot_sl_…) and
+    // its fill (ORDER_TRADE_UPDATE) arrives before the ALGO_UPDATE TRIGGERED/FINISHED.
+    const order = this.executeMarket(stop.symbol, stop.side, quantity, true, stop.clientAlgoId);
     stop.actualOrderId = order.orderId;
     this.emit({ kind: 'PROTECTIVE_FILL', symbol: stop.symbol });
+    stop.statusHistory.push('TRIGGERED');
+    this.setAlgoStatus(stop, 'FINISHED');
     this.emitIfFlat(stop.symbol);
   }
 
@@ -1369,7 +1400,17 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   }
 
   private emitIfFlat(symbol: string): void {
-    if (!this.position(symbol)) this.emit({ kind: 'POSITION_CLOSED', symbol });
+    if (this.position(symbol)) return;
+    // A closePosition stop has nothing left to close: Binance expires it (EXPIRED, not
+    // CANCELED), as testnet did after a manual close.
+    for (const stop of this.workingStops(symbol))
+      if (stop.closePosition) this.setAlgoStatus(stop, 'EXPIRED');
+    this.emit({ kind: 'POSITION_CLOSED', symbol });
+  }
+
+  private setAlgoStatus(stop: SimAlgoOrder, status: SimAlgoOrder['status']): void {
+    stop.status = status;
+    stop.statusHistory.push(status);
   }
 
   private emit(event: SimAccountEvent): void {

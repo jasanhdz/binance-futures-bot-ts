@@ -5,6 +5,7 @@ import {
   calculateSizing,
   type SizingInput,
 } from './SizingEngine';
+import { GRID_STEPS, onGridValues } from '../testing/tickGrid';
 
 function baseInput(overrides: Partial<SizingInput> = {}): SizingInput {
   return {
@@ -291,5 +292,19 @@ describe('calculateSizing', () => {
     // Should be capped by margin (10 * 20 = 200).
     expect(result.valid).toBe(true);
     expect(result.notional).toBeLessThanOrEqual(200 * 1.0001);
+  });
+});
+
+describe('roundQuantityDown property (testnet N2 rounding class)', () => {
+  it.each(GRID_STEPS)('an on-grid quantity is its own floor (step %s)', (step) => {
+    const qtyPrecision = (step.split('.')[1] ?? '').length;
+    for (const value of onGridValues(step, 4_000, 1e9)) {
+      const floored = roundQuantityDown(value, { stepSize: Number(step), qtyPrecision });
+      if (floored !== value) throw new Error(`${value} step ${step} -> ${floored}`);
+    }
+  });
+
+  it('0.57 with precision 2 stays 0.57', () => {
+    expect(roundQuantityDown(0.57, { stepSize: 0.01, qtyPrecision: 2 })).toBe(0.57);
   });
 });

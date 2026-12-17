@@ -308,7 +308,9 @@ el -1021 real y el ledger tras un cierre completo).
       Esperado: cierre inmediato a mercado reduce-only, alerta en Telegram
       (`UNPROTECTED_POSITION_CLOSED`), símbolo bloqueado
       (`SYMBOL_BLOCKED_AFTER_STOP_FAILURE`) y desbloqueo con `npm run risk:reset` o `/reset_risk`
-      (`npm run risk:reset -- --status` lista el bloqueo).
+      (`npm run risk:reset -- --status` lista el bloqueo). Tras el reset se admite una
+      entrada nueva (sin `STOP_MUTATION_PENDING`); la operación cerrada aparece en el
+      historial de operaciones.
 - [ ] **Stop que no llega:** bloquea la colocación del stop (p. ej. cortando la red justo
       tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s) + bloqueo.
 - [ ] **User-data stream:** eventos `ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` llegan y
@@ -415,6 +417,7 @@ build o restaura la copia.
 | `MICRO_NET_LOSS_STORAGE_NOT_OWNED` / `_NOT_PRIVATE` | Directorio del ledger de otro usuario o con permisos > 0700 | `chown` al usuario del proceso y `chmod 700`. |
 | Entradas denegadas `CONSECUTIVE_NET_LOSSES_LATCHED` (antes `MICRO_THREE_NET_LOSSES_LATCHED`) | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
 | `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
+| Entradas denegadas `STOP_MUTATION_PENDING` | Una mutación de stop sigue sin resolver: el bot espera confirmar en Binance que el stop se canceló, expiró, se ejecutó o nunca existió (un rechazo -2021 se retira solo en la siguiente reconciliación) | Si aparece `stop_retirement_lookup_failed` la consulta del stop falla (red, claves, límite): se reintenta con espera creciente; con la alerta `stop_retirement_lookup_escalated` (5 fallos seguidos) revisa conectividad/credenciales y el stop en Binance. No borres el journal. |
 | `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
 | Entradas denegadas `MICRO_SAFETY_RECONCILIATION_PENDING` tras cerrar a mano | Cierre externo pendiente de atribuir (≥ 30 s) | Espera `micro_burst_external_close_attributed` / `_net_settlement_verified`; si llega `micro_burst_external_close_unattributed` (alerta), el cierre no se pudo atribuir: pide revisión. |
 | Error `micro_close_identity_mismatch` / alerta `MICRO CLOSE REFUSED` | El bot quiso cerrar pero la posición de Binance ya no coincide (cantidad u otra operación) | La posición **sigue abierta**: comprueba en Binance que tiene stop; ciérrala a mano si hace falta. La supervisión reintenta. |
