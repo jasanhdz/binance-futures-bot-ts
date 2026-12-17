@@ -134,6 +134,25 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(denials(bot)).not.toContain('STOP_MUTATION_PENDING');
   });
 
+  it('N2: a SHORT stop at 45700.2 (tick 0.1) is recognised as its own on every supervision', async () => {
+    const bot = await boot({
+      symbols: {
+        [SIM_SYMBOL]: { price: 45_480, filters: { tickSize: 0.1, pricePrecision: 1 } },
+      },
+    });
+    expect(
+      await settle(
+        bot.open({ side: 'SHORT', structuralStopPrice: 45700.2, destinationPrice: 44_800 }),
+      ),
+    ).toBe(true);
+    const [stop] = bot.exchange.workingStops(SIM_SYMBOL);
+    expect(stop.triggerPrice).toBe(45700.2);
+    for (let i = 0; i < 3; i += 1) await settle(bot.supervise());
+    expect(bot.logged('micro_stop_supervision_unknown')).toHaveLength(0);
+    expect(bot.state().microProtectionBlocked).not.toBe(true);
+    expect(bot.exchange.workingStops(SIM_SYMBOL)).toHaveLength(1);
+  });
+
   it('F9: a manual close is reconciled from the fills and recorded as an external close', async () => {
     const bot = await boot();
     expect(await settle(bot.open())).toBe(true);

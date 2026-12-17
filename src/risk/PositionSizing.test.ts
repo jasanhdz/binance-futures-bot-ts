@@ -5,6 +5,7 @@ import {
   sizePosition,
   type PositionSizingInput,
 } from './PositionSizing';
+import { GRID_STEPS, onGridValues } from '../testing/tickGrid';
 
 const base: PositionSizingInput = {
   side: 'LONG',
@@ -139,5 +140,14 @@ describe('sizePosition', () => {
   it('estimates liquidation on the correct side of entry', () => {
     expect(estimateLiquidationPrice('LONG', 100, 5, 0.005)).toBeLessThan(100);
     expect(estimateLiquidationPrice('SHORT', 100, 5, 0.005)).toBeGreaterThan(100);
+  });
+});
+
+describe('floorToStep property (testnet N2 rounding class)', () => {
+  it.each(GRID_STEPS)('an on-grid quantity is its own floor (step %s)', (step) => {
+    for (const value of onGridValues(step)) {
+      const floored = floorToStep(value, Number(step));
+      if (floored !== value) throw new Error(`${value} step ${step} -> ${floored}`);
+    }
   });
 });

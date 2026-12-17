@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type BotState } from '../shared/types';
 import { type StateStore } from '../persistence/StateStore';
 import { PositionProtectionService } from './PositionProtectionService';
+import { GRID_STEPS, onGridValues } from '../testing/tickGrid';
 
 function stateStore(initial: Partial<BotState> = {}): StateStore {
   let state = { mode: 'LONG_RIDE', ...initial } as BotState;
@@ -442,6 +443,26 @@ describe('PositionProtectionService', () => {
     expect(service.bracketPrice('SHORT', 100, 0.3, 10, 'TP')).toBe(97);
     expect(service.isBetterStop('LONG', 99, 98)).toBe(true);
     expect(service.isBetterStop('SHORT', 101, 102)).toBe(true);
+  });
+
+  it('recognises its own stop: 45700.2 on tick 0.1 stays 45700.2 for a SHORT and a LONG (testnet N2)', () => {
+    const { service } = fixture();
+    const filters = { tickSize: 0.1, stepSize: 0.001, pricePrecision: 1, qtyPrecision: 3 };
+    expect(service.roundStopPriceForSide('SHORT', 45700.2, filters as any)).toBe(45700.2);
+    expect(service.roundStopPriceForSide('LONG', 45700.2, filters as any)).toBe(45700.2);
+    expect(service.roundQuantity(0.57, { ...filters, qtyPrecision: 2 } as any)).toBe(0.57);
+  });
+
+  it.each(GRID_STEPS)('an on-grid stop is its own rounding for both sides (tick %s)', (tick) => {
+    const { service } = fixture();
+    const decimals = (tick.split('.')[1] ?? '').length;
+    const filters = { tickSize: Number(tick), pricePrecision: decimals } as any;
+    for (const price of onGridValues(tick)) {
+      for (const side of ['LONG', 'SHORT'] as const) {
+        const rounded = service.roundStopPriceForSide(side, price, filters);
+        if (rounded !== price) throw new Error(`${side} ${price} tick ${tick} -> ${rounded}`);
+      }
+    }
   });
 
   it('recreates only missing brackets and preserves the best remembered stop', async () => {

@@ -17,6 +17,7 @@
  *
  * No strategy policy is evaluated here; entry admission lives in MicroEntryExecutor.
  */
+import { roundToStep } from '../shared/stepMath';
 import { createHash } from 'node:crypto';
 import {
   definiteEntryRejectionCode,
@@ -732,11 +733,7 @@ function invalidIntent(
 function structuralStopAtTick(intent: StrategyExecutionIntent, filters: SymbolFilters): number {
   const raw = Number(intent.structuralStopPrice);
   if (!Number.isFinite(filters.tickSize) || filters.tickSize <= 0) return raw;
-  const units =
-    intent.side === 'LONG'
-      ? Math.ceil(raw / filters.tickSize - 1e-12)
-      : Math.floor(raw / filters.tickSize + 1e-12);
-  return Number((units * filters.tickSize).toFixed(filters.pricePrecision));
+  return roundToStep(raw, filters.tickSize, intent.side === 'LONG' ? 'ceil' : 'floor');
 }
 
 function isValidStructuralStopGeometry(

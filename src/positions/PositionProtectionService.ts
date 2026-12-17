@@ -11,6 +11,7 @@ import { type ProtectionConfig } from './ProtectionConfig';
 import { type StateStore } from '../persistence/StateStore';
 import type { DurableStopCoordinator } from '../execution/DurableStopCoordinator';
 import { isDeepStrictEqual } from 'node:util';
+import { roundToStep } from '../shared/stepMath';
 import {
   type LifecycleTradeEventInput,
   type SafeStopMoveInput,
@@ -733,8 +734,7 @@ export class PositionProtectionService {
   }
 
   roundQuantity(quantity: number, filters: SymbolFilters): number {
-    const scale = 10 ** filters.qtyPrecision;
-    return Number((Math.floor(quantity * scale) / scale).toFixed(filters.qtyPrecision));
+    return roundToStep(quantity, 10 ** -filters.qtyPrecision, 'floor');
   }
 
   roundPrice(price: number, filters: SymbolFilters): number {
@@ -742,12 +742,11 @@ export class PositionProtectionService {
     return Number(price.toFixed(precision));
   }
 
+  /** Stop on the tick grid away from the mark (LONG up, SHORT down), decimal-safe (N2). */
   roundStopPriceForSide(side: Side, price: number, filters: SymbolFilters): number {
     const tickSize = filters.tickSize;
     if (!Number.isFinite(tickSize) || tickSize <= 0) return this.roundPrice(price, filters);
-    const ticks = price / tickSize;
-    const roundedTicks = side === 'LONG' ? Math.ceil(ticks - 1e-12) : Math.floor(ticks + 1e-12);
-    return Number((roundedTicks * tickSize).toFixed(filters.pricePrecision));
+    return roundToStep(price, tickSize, side === 'LONG' ? 'ceil' : 'floor');
   }
 
   isBetterStop(side: Side, next: number, previous?: number): boolean {

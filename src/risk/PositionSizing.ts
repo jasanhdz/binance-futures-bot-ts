@@ -14,6 +14,8 @@
  * The quantity is floored to the step size, rejected below min notional, and
  * the (stressed) stop must sit well inside the estimated liquidation price.
  */
+
+import { roundToStep } from '../shared/stepMath';
 export type PositionSide = 'LONG' | 'SHORT';
 
 export interface PositionSizingInput {
@@ -86,9 +88,7 @@ const positive = (value: number | undefined): value is number =>
 /** Floors a quantity to the exchange step without binary-float drift (0.3 → 0.299999…). */
 export function floorToStep(quantity: number, stepSize: number): number {
   if (!positive(quantity) || !positive(stepSize)) return 0;
-  const decimals = Math.max(0, Math.ceil(-Math.log10(stepSize) - 1e-9));
-  const steps = Math.floor(quantity / stepSize + 1e-9);
-  return Number((steps * stepSize).toFixed(Math.min(decimals, 12)));
+  return roundToStep(quantity, stepSize, 'floor');
 }
 
 /** Isolated-margin liquidation estimate (conservative: ignores the cumulative maintenance credit). */

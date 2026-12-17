@@ -27,6 +27,7 @@ import type { StateStore } from '../persistence/StateStore';
 import { RuntimeShutdownError } from '../runtime/RuntimeShutdown';
 import { isMicroBurstTradePolicy } from '../strategies/micro-burst/domain/MicroBurstTradePolicy';
 import { sameEntryPrice } from '../shared/entryPrice';
+import { roundToStep } from '../shared/stepMath';
 
 /** A never-acknowledged stop is only retired once its last send attempt is this old. */
 export const STOP_ABSENCE_GRACE_MS = 10_000;
@@ -626,13 +627,7 @@ export class DurableStopCoordinator {
         filters.pricePrecision > 18
       )
         return false;
-      const ticks = target / filters.tickSize;
-      target = Number(
-        (
-          (side === 'LONG' ? Math.ceil(ticks - 1e-12) : Math.floor(ticks + 1e-12)) *
-          filters.tickSize
-        ).toFixed(filters.pricePrecision),
-      );
+      target = roundToStep(target, filters.tickSize, side === 'LONG' ? 'ceil' : 'floor');
     }
     const key = pending?.key ?? `${policyDigest}:${target}`;
     const same = () => {

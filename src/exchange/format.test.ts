@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatDecimal, formatPrice, formatQuantity, stepDecimals } from './format';
+import { GRID_STEPS, onGridValues } from '../testing/tickGrid';
 
 describe('stepDecimals', () => {
   it.each([
@@ -79,5 +80,22 @@ describe('formatDecimal', () => {
     [1234.5, '1234.5'],
   ] as const)('%s → %s', (value, expected) => {
     expect(formatDecimal(value)).toBe(expected);
+  });
+});
+
+describe('tick/step property (testnet N2 rounding class)', () => {
+  it.each(GRID_STEPS)('on-grid quantities and prices format to themselves (step %s)', (step) => {
+    const decimals = stepDecimals(step);
+    for (const value of onGridValues(step)) {
+      const expected = value.toFixed(decimals);
+      const qty = formatQuantity(value, step);
+      const price = formatPrice(value, step);
+      if (qty !== expected || price !== expected)
+        throw new Error(`${value} step ${step}: qty ${qty} price ${price}`);
+    }
+  });
+
+  it('a large on-grid quantity is not floored one step down', () => {
+    expect(formatQuantity(16835.795, '0.001')).toBe('16835.795');
   });
 });
