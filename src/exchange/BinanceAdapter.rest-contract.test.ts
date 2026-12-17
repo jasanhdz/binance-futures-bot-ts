@@ -141,4 +141,115 @@ describe('BinanceExchange over the in-house REST client', () => {
     const time = sent.find((s) => s.path === '/fapi/v1/time')!;
     expect(time.params.has('signature')).toBe(false);
   });
+
+  describe('market entry RESULT without avgPrice (testnet 2026-12, F6)', () => {
+    /** Keys the testnet RESULT carried (15:23:27): no avgPrice, no cumQuote. */
+    const TESTNET_RESULT = {
+      orderId: 4_051_210_993,
+      symbol: 'ETHUSDT',
+      status: 'FILLED',
+      clientOrderId: 'se_f6_entry',
+      price: '0.00',
+      origQty: '0.915',
+      executedQty: '0.915',
+      cumQty: '0.915',
+      timeInForce: 'GTC',
+      type: 'MARKET',
+      reduceOnly: false,
+      closePosition: false,
+      side: 'BUY',
+      positionSide: 'BOTH',
+      stopPrice: '0.00',
+      workingType: 'CONTRACT_PRICE',
+      priceProtect: false,
+      origType: 'MARKET',
+      updateTime: 1_797_520_000_000,
+    };
+    const routes = (extra: Record<string, unknown>) => ({
+      'GET /fapi/v1/positionSide/dual': { dualSidePosition: false },
+      'POST /fapi/v1/order': TESTNET_RESULT,
+      ...extra,
+    });
+
+    it('takes the fill price from the exact order query and keeps status/executedQty', async () => {
+      const { sent } = stubBinance(
+        routes({
+          'GET /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '1467.04926776', time: 1 },
+        }),
+      );
+      const exchange = new BinanceExchange(logger, testBinanceConnection());
+      await expect(exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry')).resolves.toEqual({
+        avgPrice: 1467.04926776,
+        orderId: '4051210993',
+        executedQty: 0.915,
+        status: 'FILLED',
+      });
+      const query = sent.find((s) => s.method === 'GET' && s.path === '/fapi/v1/order')!;
+      expect(query.params.get('orderId')).toBe('4051210993');
+    });
+
+    it('uses cumQuote / executedQty when the response carries cumQuote', async () => {
+      const { sent } = stubBinance(
+        routes({ 'POST /fapi/v1/order': { ...TESTNET_RESULT, cumQuote: '1342.35' } }),
+      );
+      const exchange = new BinanceExchange(logger, testBinanceConnection());
+      const receipt = await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      expect(receipt.avgPrice).toBeCloseTo(1342.35 / 0.915, 9);
+      expect(sent.some((s) => s.method === 'GET' && s.path === '/fapi/v1/order')).toBe(false);
+    });
+
+    it('falls back to the order trades, then to 0 (identified lookup path)', async () => {
+      stubBinance(
+        routes({
+          'GET /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '0' },
+          'GET /fapi/v1/userTrades': [
+            {
+              ...F.USER_TRADES[0],
+              symbol: 'ETHUSDT',
+              orderId: 4_051_210_993,
+              price: '1467',
+              qty: '0.5',
+            },
+            {
+              ...F.USER_TRADES[0],
+              symbol: 'ETHUSDT',
+              orderId: 4_051_210_993,
+              price: '1468',
+              qty: '0.415',
+            },
+          ],
+        }),
+      );
+      const exchange = new BinanceExchange(logger, testBinanceConnection());
+      const receipt = await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      expect(receipt.avgPrice).toBeCloseTo((1467 * 0.5 + 1468 * 0.415) / 0.915, 9);
+
+      stubBinance(routes({ 'GET /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '0' } }));
+      const unknown = await new BinanceExchange(logger, testBinanceConnection()).marketOpen(
+        'ETHUSDT',
+        'LONG',
+        0.915,
+        'se_f6_entry',
+      );
+      expect(unknown).toMatchObject({ avgPrice: 0, executedQty: 0.915, status: 'FILLED' });
+    });
+
+    it('sends the signed order as a form body with the signature last (accepted by Binance)', async () => {
+      const { fetcher } = stubBinance(
+        routes({ 'POST /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '1467.1' } }),
+      );
+      const exchange = new BinanceExchange(logger, testBinanceConnection());
+      await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      const [url, init] = fetcher.mock.calls.find(
+        ([, i]) => (i as RequestInit).method === 'POST',
+      ) as [string, RequestInit & { headers: Record<string, string> }];
+      expect(new URL(url).search).toBe('');
+      expect(init.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+      expect(init.headers['X-MBX-APIKEY']).toBe('synthetic-key');
+      const body = String(init.body);
+      expect(body).toMatch(
+        /^symbol=ETHUSDT&type=MARKET&quantity=0\.915&newOrderRespType=RESULT&side=BUY&newClientOrderId=se_f6_entry&recvWindow=20000&timestamp=\d+&signature=[0-9a-f]{64}$/,
+      );
+    });
+  });
 });

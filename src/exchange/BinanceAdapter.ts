@@ -1756,8 +1756,11 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
         });
       // newOrderRespType RESULT: the fill itself (status/executedQty/avgPrice), not just an ACK.
       const executedQty = Number(res.executedQty);
+      let avgPrice = Number(res.avgPrice);
+      if (!(Number.isFinite(avgPrice) && avgPrice > 0) && executedQty > 0)
+        avgPrice = await this.resultFillPrice(symbol, res, executedQty);
       return {
-        avgPrice: +(res.avgPrice || 0),
+        avgPrice: Number.isFinite(avgPrice) && avgPrice > 0 ? avgPrice : 0,
         orderId: String(res.orderId),
         ...(Number.isFinite(executedQty) && res.executedQty !== undefined ? { executedQty } : {}),
         ...(typeof res.status === 'string' ? { status: res.status } : {}),
@@ -1769,6 +1772,79 @@ export class BinanceExchange implements Exchange, HistoricalMarketDataPort {
       if (BinanceExchange.posSideMismatch(e)) this.hedgeCache = undefined;
       throw e;
     }
+  }
+
+  /**
+   * Average fill price of a filled RESULT response that omits `avgPrice` (testnet
+   * 2026-12 sent `executedQty`/`cumQty` without `avgPrice`/`cumQuote`; other respTypes
+   * omit it too). In order: `cumQuote / executedQty`, the exact order by orderId, the
+   * order's own trades. 0 when none is conclusive (the entry then takes the identified
+   * lookup path, as before).
+   */
+  private async resultFillPrice(
+    symbol: string,
+    res: FuturesOrderResult,
+    executedQty: number,
+  ): Promise<number> {
+    const cumQuote = Number(res.cumQuote);
+    if (Number.isFinite(cumQuote) && cumQuote > 0) {
+      this.log.info('entry_fill_price_derived', {
+        symbol,
+        orderId: res.orderId,
+        source: 'CUM_QUOTE',
+      });
+      return cumQuote / executedQty;
+    }
+    try {
+      const order = await this.enqueue(
+        () => this.cli.futuresGetOrder({ symbol, orderId: Number(res.orderId) }),
+        1,
+        'entry_fill_price_order',
+      );
+      const price = Number(order?.avgPrice);
+      if (
+        String(order?.orderId) === String(res.orderId) &&
+        order.symbol === symbol &&
+        Number(order.executedQty) === executedQty &&
+        Number.isFinite(price) &&
+        price > 0
+      ) {
+        this.log.info('entry_fill_price_derived', {
+          symbol,
+          orderId: res.orderId,
+          source: 'ORDER',
+        });
+        return price;
+      }
+      const trades = await this.enqueue(
+        () => this.cli.futuresUserTrades({ symbol, orderId: Number(res.orderId) }),
+        5,
+        'entry_fill_price_trades',
+      );
+      const own = (Array.isArray(trades) ? trades : []).filter(
+        (t) => String(t.orderId) === String(res.orderId),
+      );
+      const qty = own.reduce((sum, t) => sum + Number(t.qty), 0);
+      const quote = own.reduce((sum, t) => sum + Number(t.qty) * Number(t.price), 0);
+      if (own.length && Math.abs(qty - executedQty) <= 1e-9 * executedQty && quote > 0) {
+        this.log.info('entry_fill_price_derived', {
+          symbol,
+          orderId: res.orderId,
+          source: 'TRADES',
+        });
+        return quote / qty;
+      }
+    } catch (error) {
+      noteRateLimitFromError(error);
+      this.log.warn('entry_fill_price_unavailable', {
+        symbol,
+        orderId: res.orderId,
+        error: String(error),
+      });
+      return 0;
+    }
+    this.log.warn('entry_fill_price_unavailable', { symbol, orderId: res.orderId });
+    return 0;
   }
 
   async readMarketOpenByClientOrderId(
