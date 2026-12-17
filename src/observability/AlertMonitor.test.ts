@@ -108,7 +108,7 @@ describe('AlertMonitor', () => {
 
     expect(keys(await alerts.check())).toEqual(['MARKET_DATA_STALE:BTCUSDT']);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('🚨 ALERT MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[0][0]).toContain('🚨 ALERTA MARKET_DATA_STALE:BTCUSDT');
     expect(logger.warn).toHaveBeenCalledWith(
       'health_alert_raised',
       expect.objectContaining({ key: 'MARKET_DATA_STALE:BTCUSDT' }),
@@ -128,7 +128,7 @@ describe('AlertMonitor', () => {
     state.lastTickAtMs = state.now;
     await alerts.check();
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][0]).toContain('STILL ACTIVE MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[1][0]).toContain('SIGUE ACTIVA MARKET_DATA_STALE:BTCUSDT');
 
     // Data flows again: resolved.
     state.now += MINUTE;
@@ -136,7 +136,7 @@ describe('AlertMonitor', () => {
     state.btcAgeMs = 50;
     expect(await alerts.check()).toEqual([]);
     expect(send).toHaveBeenCalledTimes(3);
-    expect(send.mock.calls[2][0]).toContain('✅ RESOLVED MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[2][0]).toContain('✅ RESUELTA MARKET_DATA_STALE:BTCUSDT');
     expect(logger.info).toHaveBeenCalledWith(
       'health_alert_resolved',
       expect.objectContaining({ key: 'MARKET_DATA_STALE:BTCUSDT' }),

@@ -3,7 +3,7 @@ import type { BotState } from '../shared/types';
 import type { StateStore } from '../persistence/StateStore';
 import { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import { testTradingSettings } from '../testing/testConfig';
-import { reportStartup, type StartupReportDeps } from './StartupReport';
+import { reportStartup, type StartupReportDeps, type StartupStatus } from './StartupReport';
 import { createPublicOnlyExchange } from '../exchange/PublicOnlyExchange';
 
 function memoryStore(initial: Partial<BotState> = {}): StateStore {
@@ -106,6 +106,8 @@ describe('startup report', () => {
           states,
           history: { logAccountSnapshot: vi.fn(async () => undefined) },
           tradingMode: 'MICRO_LIVE',
+          formatNotice: (status: StartupStatus) =>
+            `notice host=${status.identity.hostname} positions=${status.positions.length}`,
           ...(startupNotice === undefined ? {} : { startupNotice }),
         } as unknown as StartupReportDeps,
       };
@@ -120,11 +122,8 @@ describe('startup report', () => {
         account: { walletBalance: 10_000, availableBalance: 10_000, equityTotal: 10_000 },
       });
       await vi.waitFor(() => expect(notifier.send).toHaveBeenCalledTimes(1));
-      expect(notifier.send).toHaveBeenCalledWith(
-        'alerts',
-        expect.stringContaining('Startup configuration'),
-      );
-      expect(notifier.send.mock.calls[0]?.[1]).toContain('No configured entry strategies');
+      // One notice, built by the composition's formatter from the runtime status.
+      expect(notifier.send).toHaveBeenCalledWith('alerts', 'notice host=h positions=0');
       // Not on the trades route: `telegram.notifications.trades` cannot drop it.
       expect(notifier.sendMessage).not.toHaveBeenCalled();
     });

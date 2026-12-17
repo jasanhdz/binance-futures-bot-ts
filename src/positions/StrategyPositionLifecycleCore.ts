@@ -263,7 +263,7 @@ export class StrategyPositionLifecycleCore {
               error: String(bracketError),
             });
             await notifier.sendAlert(
-              'BRACKET RECREATE FAILED',
+              'Fallo al recrear brackets',
               `${symbol} | ${side}\n${String(bracketError).slice(0, 180)}`,
             );
           }
@@ -311,7 +311,7 @@ export class StrategyPositionLifecycleCore {
               error: String(bracketError),
             });
             await notifier.sendAlert(
-              'MANUAL POSITION UNPROTECTED',
+              'Posición manual sin protección',
               `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(bracketError).slice(0, 180)}`,
             );
           }
@@ -518,7 +518,7 @@ export class StrategyPositionLifecycleCore {
               },
             );
             await notifier.sendMessage(
-              `🟢 **BREAK-EVEN ACTIVADO**\n${symbol} ${side}\nSL movido a BE: $${breakEvenPrice}\nROE: ${this.ports.formatRoe(currentRoe)}`,
+              `🟢 **Break-even activado**\n${symbol} ${side}\nSL movido a break-even: $${breakEvenPrice}\nROE: ${this.ports.formatRoe(currentRoe)}`,
             );
           } else if (moveResult.reason === 'exchange_error') {
             logger.error('position_break_even_stop_move_failed', {
@@ -556,7 +556,7 @@ export class StrategyPositionLifecycleCore {
               },
             );
             await notifier.sendAlert(
-              'BREAK-EVEN FAILED',
+              'Fallo al mover el SL a break-even',
               `${symbol} ${side}\nSL BE: ${breakEvenPrice}\n${String(moveResult.error || '').slice(0, 180)}`,
             );
           }

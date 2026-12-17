@@ -30,6 +30,7 @@
  * downtime executes only the latest day's targets (positions are absolute, so the missed
  * days need no orders of their own).
  */
+import { esPct, esSignedPct, esUsdt } from '../../../shared/spanishFormat';
 import type {
   PortfolioAccountSnapshot,
   PortfolioOrderResult,
@@ -430,13 +431,15 @@ export class TrendLiveExecutor {
     });
     await this.notifyText(
       [
-        `📈 trend-ensemble LIVE (${this.options.environment.toUpperCase()}) ${paper.day} [${cycle}] ${status}`,
-        `Equity ${tracking.liveEquity.toFixed(2)} USDT (${(tracking.liveReturnSinceStart * 100).toFixed(2)}% on ${settings.capitalUsdt} allocated)` +
+        `📈 Tendencia (live ${this.options.environment}) · ${paper.day} [${cycle}] · ` +
+          (status === 'COMPLETE' ? 'completo' : 'incompleto'),
+        `Capital ${esUsdt(tracking.liveEquity)} · total ${esSignedPct(tracking.liveReturnSinceStart)} ` +
+          `sobre ${esUsdt(settings.capitalUsdt)} asignados` +
           (tracking.trackingDifference === null
             ? ''
-            : `, vs paper ${(tracking.trackingDifference * 100).toFixed(2)}%`),
-        `Orders ${tracking.orders} · traded ${tracking.tradedNotional.toFixed(2)} USDT` +
-          (residualSymbols.length ? ` · residual ${residualSymbols.join(',')}` : ''),
+            : ` · frente al papel ${esSignedPct(tracking.trackingDifference)}`),
+        `Órdenes ${tracking.orders} · negociado ${esUsdt(tracking.tradedNotional)}` +
+          (residualSymbols.length ? ` · pendiente ${residualSymbols.join(', ')}` : ''),
       ].join('\n'),
     );
     return { status: 'PROCESSED', cycle, detail: { status, residualSymbols } };
@@ -524,7 +527,7 @@ export class TrendLiveExecutor {
         action: 'no position increases until the next UTC day',
       });
       void this.alertText(
-        `⚠️ trend-ensemble LIVE daily loss stop: ${(view.dailyReturn * 100).toFixed(2)}% today; increases blocked until next UTC day`,
+        `⚠️ Tendencia live: stop de pérdida diaria (${esSignedPct(view.dailyReturn)} hoy); no se aumentan posiciones hasta el próximo día UTC`,
       );
     }
     this.saveState();
@@ -547,7 +550,7 @@ export class TrendLiveExecutor {
     this.options.logger.error('trend_live_kill_switch', { cycle, ...detail });
     await this.flattenPositions(account, cycle, 'MAX_DRAWDOWN');
     await this.alertText(
-      `🛑 trend-ensemble LIVE kill switch: drawdown ${(risk.drawdown * 100).toFixed(2)}% >= ${(this.options.settings.maxDrawdownPct * 100).toFixed(1)}%. Book flattened and HALTED until \`npm run risk:reset -- --trend\`.`,
+      `🛑 Tendencia live: kill switch por drawdown ${esPct(Math.abs(risk.drawdown))} (límite ${esPct(this.options.settings.maxDrawdownPct, 1)}). Cartera cerrada y DETENIDA hasta \`npm run risk:reset -- --trend\`.`,
     );
   }
 
@@ -970,7 +973,7 @@ export class TrendLiveExecutor {
               positionNow: position.quantity,
             });
             await this.alertText(
-              `🚨 trend-ensemble LIVE emergency stop TRIGGERED on ${symbol} at ${known.triggerPrice}. Position now ${position.quantity}; the next rebalance re-plans it.`,
+              `🚨 Tendencia live: stop de emergencia EJECUTADO en ${symbol} a ${known.triggerPrice}. Posición ahora ${position.quantity}; el próximo rebalanceo la vuelve a planificar.`,
             );
             delete state.stops[symbol];
           } else if (!st || st.status === 'CANCELED' || st.status === 'EXPIRED') {
@@ -1101,7 +1104,7 @@ export class TrendLiveExecutor {
       if (this.liquidationAlerted.get(position.symbol) !== day) {
         this.liquidationAlerted.set(position.symbol, day);
         void this.alertText(
-          `⚠️ trend-ensemble LIVE ${position.symbol}: liquidation ${(distance * 100).toFixed(1)}% away (< ${(this.options.settings.minLiquidationDistancePct * 100).toFixed(0)}%)`,
+          `⚠️ Tendencia live ${position.symbol}: liquidación a ${esPct(distance, 1)} (mínimo ${esPct(this.options.settings.minLiquidationDistancePct, 0)})`,
         );
       }
     }

@@ -141,15 +141,22 @@ export function composeHealth(input: HealthCompositionInput) {
     monitor,
     liveness,
     readiness,
-    /** Persists this boot in <data_dir>/boot-history.json (restart-loop detection). */
-    recordBoot: () => {
+    /**
+     * Persists this boot in <data_dir>/boot-history.json (restart-loop detection). Returns
+     * the time since the previous retained boot (≥ 24 h of history), or undefined when
+     * this is the first one: the startup notice says "reiniciado" instead of "iniciado".
+     */
+    recordBoot: (): number | undefined => {
       const retainMs = Math.max(alerts.restart_window_ms, 86_400_000);
-      const boots = bootHistory.record(now(), retainMs);
+      const at = now();
+      const boots = bootHistory.record(at, retainMs);
       logger.info('boot_recorded', {
-        bootsInWindow: bootHistory.bootsWithin(now(), alerts.restart_window_ms),
+        bootsInWindow: bootHistory.bootsWithin(at, alerts.restart_window_ms),
         windowMs: alerts.restart_window_ms,
         retainedBoots: boots.length,
       });
+      const previous = boots.filter((bootAt) => bootAt < at).at(-1);
+      return previous === undefined ? undefined : at - previous;
     },
     start: () => {
       if (alerts.enabled) monitor.start();

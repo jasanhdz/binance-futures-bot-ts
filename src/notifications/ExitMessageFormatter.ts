@@ -53,6 +53,21 @@ export function formatSignedUsd(value: number): string {
   return safe >= 0 ? `+$${safe.toFixed(2)}` : `-$${Math.abs(safe).toFixed(2)}`;
 }
 
+/** Spanish title of the exit message (Telegram); the persisted labels stay unchanged. */
+export const EXIT_TITLES_ES: Readonly<Record<string, string>> = {
+  STOP_LOSS: 'Stop loss',
+  EXTERNAL_CLOSE: 'Cierre externo',
+  TIME_LIMIT_EXIT: 'Cierre por tiempo',
+  BREAK_EVEN_EXIT: 'Cierre en break-even',
+  TRAILING_STOP_EXIT: 'Trailing stop',
+  AI_GUARDIAN_EXIT: 'Cierre del guardian',
+  RISK_CONTROL_EXIT: 'Cierre por control de riesgo',
+  TAKE_PROFIT: 'Take profit',
+  CLOSE_OUTCOME_UNKNOWN: 'Cierre con resultado desconocido',
+  PROFIT_EXIT_UNCLASSIFIED: 'Cierre en ganancia',
+  LOSS_EXIT_UNCLASSIFIED: 'Cierre en pérdida',
+};
+
 export function describeExit(input: ExitDescriptionInput): ExitDescription {
   const { reason, pnl, trigger, botState, side, exitPrice, computeBracketPrice } = input;
   const normalized = String(reason || '').toUpperCase();
@@ -64,7 +79,7 @@ export function describeExit(input: ExitDescriptionInput): ExitDescription {
     mismatchReason?: string,
   ): ExitDescription => ({
     emoji,
-    title: displayExitLabel,
+    title: EXIT_TITLES_ES[canonicalExitType] ?? displayExitLabel,
     reason: detail,
     canonicalExitType,
     displayExitLabel,

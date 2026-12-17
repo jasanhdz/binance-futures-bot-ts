@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased — Berzerker: mensajes de Telegram en español y aviso de arranque único
+
+- **Nombre:** `bot.name` pasa de `micro-burst` a `berzerker` (`config/base.yaml`, default del
+  esquema; overlays `berzerker-testnet-validation` y `berzerker-trend-testnet-live`). Es
+  solo el nombre visible (banner y aviso de arranque): ninguna ruta, diario, ledger ni
+  identidad persistida depende de él.
+- **Un solo aviso de arranque** (canal de alertas) en lugar de dos (banner en inglés +
+  "Startup configuration"): `🟢 Berzerker iniciado` o `🔄 … reiniciado (arranque anterior
+  hace …)` según `boot-history.json`; entorno y modo; versión (commit corto), cadena de
+  config y hash; host (sin usuario ni SO); cuenta, que en un shadow sin llaves dice
+  `sin llaves (solo datos públicos)` en vez de mostrar el capital de papel
+  (`execution.shadow_paper_equity_usdt`) como si fuera un wallet; y una sección por
+  estrategia **activa**: carteras con modo, capital de papel, universo, último día procesado
+  y exposición bruta; micro-burst (símbolos y riesgo) solo si no está en `off`. La consola y
+  `--check` mantienen el banner detallado en inglés, construido con los mismos datos.
+- **Resúmenes diarios** de tendencia, funding y combo H6 con un formato común en español:
+  `📈 Tendencia (shadow) · 2026-12-16`, `Capital … · día … · total … · DD …`,
+  `Exposición bruta … · neta … · costes … · funding … pagado/cobrado`, `Pesos: …`.
+- **Formato numérico único** para todo texto humano nuevo: es-ES con miles agrupados
+  (`10.000,00 USDT`, `+0,12 %`, `1,00×`; `src/shared/spanishFormat.ts`), también en el
+  resumen semanal de los shadow.
+- **Resto de textos de Telegram en español:** avisos de salud (`🚨 ALERTA`, `🚨 SIGUE ACTIVA`,
+  `✅ RESUELTA`, con el detalle traducido), títulos de alertas de posición (brackets,
+  break-even, cierre externo sin conciliar, identidad de posición), títulos de salida
+  (`Stop loss`, `Take profit`, `Cierre externo`...), errores (`Símbolo:`), `/config` y el
+  ciclo y las alertas de trend live. Los eventos del log y las claves de alerta no cambian;
+  tampoco las etiquetas persistidas en el historial (`display_exit_label`).
+
 ## Unreleased — Telegram en dos canales (alertas y reportes)
 
 - **Dos bots:** `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` pasan a ser el canal de

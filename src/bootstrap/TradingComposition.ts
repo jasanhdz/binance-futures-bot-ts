@@ -88,7 +88,7 @@ import { RuntimeTasks } from '../runtime/RuntimeTasks';
 import type { PortfolioStrategyRuntime } from '../runtime/DailyPortfolioScheduler';
 import { SupervisionLoop } from '../runtime/SupervisionLoop';
 import { StrategyRuntimeCoordinator } from '../runtime/StrategyRuntimeCoordinator';
-import { reportStartup } from '../runtime/StartupReport';
+import { reportStartup, type StartupStatus } from '../runtime/StartupReport';
 
 export interface TradingRuntimeDeps {
   exchange: Exchange;
@@ -124,6 +124,8 @@ export interface TradingRuntimeConfig {
   decisionBlackBox?: DecisionBlackBoxSettings;
   /** `telegram.notifications.startup` (default true): startup notice on the alerts channel. */
   startupNotice?: boolean;
+  /** Builds the startup notice (config, version, strategies + the runtime's account view). */
+  formatStartupNotice?: (status: StartupStatus) => string;
 }
 
 export type TradingRuntime = ReturnType<typeof composeTradingRuntime>;
@@ -590,6 +592,7 @@ export function composeTradingRuntime(deps: TradingRuntimeDeps, config: TradingR
           history,
           tradingMode,
           startupNotice: config.startupNotice ?? true,
+          formatNotice: config.formatStartupNotice,
         },
         input,
       ),

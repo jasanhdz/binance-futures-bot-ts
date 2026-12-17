@@ -171,7 +171,7 @@ Columnas: tipo y rango aceptado, default del esquema, significado, y valor efect
 
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
-| `bot.name` | string no vacío | `micro-burst` | Etiqueta en logs y banner. | |
+| `bot.name` | string no vacío | `berzerker` | Nombre visible del bot: banner de consola y aviso de arranque en Telegram (`🟢 Berzerker iniciado`). Solo visualización: no forma parte de rutas, diarios ni identidades persistidas. | |
 | `bot.environment` | `testnet` \| `mainnet` | `testnet` | Venue de Binance. | `mainnet` |
 | `bot.mode` | `off` \| `shadow` \| `live` | `shadow` | `off`: no evalúa (sí supervisa posiciones); `shadow`: evalúa y registra, nunca envía órdenes; `live`: envía órdenes reales. Es el **techo** de cada estrategia (`off` < `shadow` < `live`): el `mode` de una estrategia solo puede bajarlo. | |
 
@@ -436,7 +436,7 @@ lectura (nunca envía órdenes).
 | Clave | Tipo | Default | Significado | mainnet |
 | ----- | ---- | ------- | ----------- | ------- |
 | `telegram.enabled` | booleano | `true` | Interruptor general (necesita `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en `.env`). | |
-| `telegram.notifications.startup` | booleano | `true` | Aviso de arranque (banner + resumen de arranque) en el canal de **alertas**. | |
+| `telegram.notifications.startup` | booleano | `true` | Aviso de arranque en el canal de **alertas**: un único mensaje en español (`🟢 Berzerker iniciado` o `🔄 … reiniciado`) con entorno, modo, versión, config, cuenta y una sección por estrategia activa (ver RUNBOOK, "Ejemplos de mensajes"). | |
 | `telegram.notifications.trades` | `reports` \| `alerts` \| `off` (o booleano: `true` = `reports`, `false` = `off`) | `reports` | Entradas, salidas, break-even y posiciones. Las alertas de posición (sin protección, fallos de stop/brackets, errores de supervisión) van **siempre** a alertas, sea cual sea este valor. | |
 | `telegram.notifications.system_errors` | booleano | `true` | Errores registrados (deduplicados), en el canal de alertas. | |
 | `telegram.notifications.trend_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la cartera de papel de trend-ensemble (equity, retorno, drawdown, pesos) y del ciclo live de testnet. Los eventos de riesgo de trend live (stop de pérdida diaria, kill switch, stop de emergencia, distancia a liquidación) van siempre a alertas. | |
@@ -482,7 +482,7 @@ Telegram. Detalle operativo en [RUNBOOK.md](RUNBOOK.md#salud-readiness-y-alertas
 | `alerts.telegram` | booleano | `true` | Enviar los avisos a Telegram (además hace falta `telegram.enabled` y credenciales). Siempre se registran en el log. | |
 | `alerts.check_interval_ms` | entero ≥ 5000 | `60000` | Periodo de evaluación. | |
 | `alerts.repeat_after_ms` | entero ≥ 60000 | `3600000` | Un aviso todavía activo se reenvía tras este tiempo (deduplicación). | |
-| `alerts.notify_recovery` | booleano | `true` | Mensaje "RESOLVED" cuando una condición desaparece. | |
+| `alerts.notify_recovery` | booleano | `true` | Mensaje "✅ RESUELTA" cuando una condición desaparece. | |
 | `alerts.market_data_stale_ms` | entero ≥ 10000 | `300000` | Aviso: un símbolo suscrito sin datos de mercado (book, trades o mensajes del stream) durante este tiempo. | |
 | `alerts.ready_market_data_max_age_ms` | entero ≥ 1000 | `30000` | `/ready`: edad máxima de los datos de mercado de cada símbolo suscrito. | |
 | `alerts.ws_disconnected_ms` | entero ≥ 10000 | `300000` | Aviso: un WebSocket de mercado no abierto durante este tiempo. (`/ready` exige todos abiertos ya.) | |
@@ -503,7 +503,7 @@ Inyección de fallos **solo para testnet**, para provocar a demanda caminos de f
 no se pueden forzar de otro modo (guía: [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
 Todo vale 0 (apagado) por defecto. Cualquier valor distinto de 0 con
 `bot.environment: mainnet` es un error de configuración. Con algún fallo activo, el
-banner de arranque (consola y Telegram) lo anuncia en mayúsculas y se registra
+banner de consola y el aviso de arranque de Telegram lo anuncian en mayúsculas y se registra
 `testnet_faults_active`. Se implementan como decoradores del puerto `Exchange` y de las
 fábricas de WebSocket, conectados solo en `src/bootstrap/` (no hay código de fallos en la
 lógica de dominio).

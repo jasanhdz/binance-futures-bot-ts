@@ -115,7 +115,9 @@ async function main(argv: readonly string[]): Promise<number> {
   infrastructure.logger.info('startup_banner', { ...startupBannerFields(ctx), forcedEntry: args });
   if (infrastructure.telegram && ctx.config.telegram.notifications.startup)
     await infrastructure.telegram
-      .sendAlert(`${banner}\n🧪 TESTNET FORCED ENTRY: ${args.side} ${args.symbol}`)
+      .sendAlert(
+        `🧪 Entrada forzada en TESTNET: ${args.side} ${args.symbol}, stop ${args.stopBps} bps`,
+      )
       .catch(() => undefined);
 
   const composed = composeStrategyRuntime(infrastructure);

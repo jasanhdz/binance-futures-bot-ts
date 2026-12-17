@@ -115,9 +115,9 @@ Tabla de enrutado completa:
 
 | Mensaje | Origen | Canal | Configurable con |
 | ------- | ------ | ----- | ---------------- |
-| Aviso de arranque (banner + resumen de arranque) | bot | alertas | `telegram.notifications.startup` (on/off) |
+| Aviso de arranque (`🟢 Berzerker iniciado` / `🔄 … reiniciado`, un solo mensaje) | bot | alertas | `telegram.notifications.startup` (on/off) |
 | Errores reenviados desde el log (`SYSTEM ERROR`) | bot | alertas | `telegram.notifications.system_errors` (on/off) |
-| Avisos de salud `🚨 ALERT` / `✅ RESOLVED` (incluye `PORTFOLIO_DISABLED` / `PORTFOLIO_STALE` de trend, funding-xs y combo) | bot (AlertMonitor) | alertas | `alerts.telegram` |
+| Avisos de salud `🚨 ALERTA` / `🚨 SIGUE ACTIVA` / `✅ RESUELTA` (incluye `PORTFOLIO_DISABLED` / `PORTFOLIO_STALE` de trend, funding-xs y combo) | bot (AlertMonitor) | alertas | `alerts.telegram` |
 | Halts de riesgo, bloqueos de símbolo, posiciones sin protección, fallos de stop/brackets/break-even/cierre | bot | alertas | — (siempre) |
 | Trend live (testnet): stop de pérdida diaria, kill switch, stops de emergencia, distancia a liquidación | bot | alertas | — (siempre) |
 | Entradas, salidas, break-even activado, entradas bloqueadas | bot | reportes | `telegram.notifications.trades` |
@@ -138,6 +138,59 @@ Tabla de enrutado completa:
   si no, el `.env` del repo.
 - `npm run config:check -- --env-file <fichero>` muestra si cada variable está (`set` /
   `missing`), nunca su valor.
+
+### Ejemplos de mensajes
+
+Todos los textos de Telegram están en español y usan una sola convención numérica
+(es-ES: coma decimal y punto de miles, `10.000,00 USDT`, `+0,12 %`, `1,00×`;
+`src/shared/spanishFormat.ts`). Los eventos del log (`health_alert_raised`,
+`trend_ensemble_daily_summary`...) no cambian.
+
+**Aviso de arranque** (alertas). Un único mensaje cuando el runtime ya leyó la cuenta.
+Dice `🔄 … reiniciado (arranque anterior hace …)` si `boot-history.json` tiene un arranque
+previo en las últimas 24 h. Sin llaves de Binance dice `cuenta sin llaves (solo datos
+públicos)`: el capital de papel de `execution.shadow_paper_equity_usdt` nunca se muestra como
+wallet. Solo aparecen las estrategias activas; micro-burst (símbolos y riesgo) solo si no
+está en `off`. Ejemplo del shadow de mainnet:
+
+```text
+🟢 Berzerker iniciado
+Entorno MAINNET · modo SHADOW (sin órdenes)
+Versión c3da1cf · config config/mainnet.yaml ← config/base.yaml · sha256 b4704038a3c6
+Host vps-1 · cuenta sin llaves (solo datos públicos)
+
+📈 Tendencia (ens-1d-LS) · shadow
+Capital papel 10.000,00 USDT · 12 símbolos · último día 2026-12-16 · exposición bruta 1,00×
+
+💱 Funding (xs-7d-r1d) · shadow
+Capital papel 10.012,50 USDT (inicial 10.000,00) · 12 símbolos · último día 2026-12-16 · exposición bruta 0,80×
+
+🧩 Combo H6 (combo-trend-funding-v1) · shadow
+Capital papel 10.000,00 USDT · desde 2026-12-18 · último día pendiente
+```
+
+Con llaves (testnet live) la cabecera de cuenta pasa a `cuenta: wallet … · equity … ·
+disponible …`, se añade la sección `⚡ Micro-burst · live` con símbolos y la línea de riesgo,
+y al final `💼 Posiciones: ninguna` (o las posiciones abiertas). La consola y `--check`
+siguen imprimiendo el banner detallado en inglés (mismos datos).
+
+**Resumen diario** (reportes), mismo formato para tendencia, funding y combo:
+
+```text
+📈 Tendencia (shadow) · 2026-12-16
+Capital 10.000,00 USDT · día +0,00 % · total +0,00 % · DD 0,00 %
+Exposición bruta 1,00× · neta +0,00× · operaciones 8 · costes 8,00 USDT · funding 0,00 USDT
+Pesos: SOL -13 %, ETH +20 %
+```
+
+`(+2 días recuperados)` tras la fecha indica una puesta al día. El combo cambia la última
+parte: `Coste de reasignación 0,01 % · desde 2026-12-18` y
+`Pesos: tendencia 55 % · funding 45 %` (o `día base (50/50)`); el funding indica
+`pagado`/`cobrado`.
+
+**Alertas de salud** (alertas): `🚨 ALERTA MARKET_DATA_STALE:BTCUSDT` + el detalle,
+`🚨 SIGUE ACTIVA … (desde hace 1,0 h)` al repetirse y `✅ RESUELTA … tras 12 min`. La clave
+(`MARKET_DATA_STALE:…`) se mantiene en inglés porque es la misma que en el log.
 
 Para un CLI nuevo que envíe a Telegram, usa (como `ops:shadow:weekly` y el monitor mensual,
 vía el envoltorio `research/monitor/telegram.ts`) la API compartida `src/notifications/TelegramChannels.ts`:
@@ -199,8 +252,8 @@ liveness (con mercado parado un rato fallaría sin que reiniciar ayude).
 | `PORTFOLIO_DISABLED:<nombre>` | La cartera diaria (trend-ensemble) se desactivó sola (estado ilegible, definición incompatible...). |
 | `PORTFOLIO_STALE:<nombre>` | El último día procesado por la cartera diaria tiene > 3 días (se perdió al menos un rebalanceo), con el runtime en marcha. |
 
-Cada aviso se envía una vez (`🚨 ALERT <clave>`), se reenvía cada `repeat_after_ms` (1 h)
-mientras siga activo (`STILL ACTIVE`) y se cierra con `✅ RESOLVED`. Todos los avisos de una
+Cada aviso se envía una vez (`🚨 ALERTA <clave>`), se reenvía cada `repeat_after_ms` (1 h)
+mientras siga activo (`🚨 SIGUE ACTIVA`) y se cierra con `✅ RESUELTA`. Todos los avisos de una
 evaluación van en un solo mensaje, prefijado con `[<entorno>/<modo>]`. En el log aparecen
 como `health_alert_raised` / `health_alert_still_active` (warn) y `health_alert_resolved`
 (info). A Telegram solo van si `alerts.telegram` y `telegram.enabled` están activos y hay

@@ -20,6 +20,9 @@ import {
   U12,
   candidateFingerprint,
 } from '../strategies/trend-ensemble/domain/TrendEnsembleDefinition';
+import type { PortfolioSummaryKind } from '../notifications/PortfolioSummaryMessage';
+import type { StartupNoticeInput, StartupPortfolioSection } from '../notifications/StartupMessage';
+import type { StartupStatus } from '../runtime/StartupReport';
 import type { AppContext } from './AppContext';
 
 export interface StartupBannerFields {
@@ -235,4 +238,109 @@ function trendLine(trend: NonNullable<StartupBannerFields['trendEnsemble']>): st
     `Strategy trend-ensemble: SHADOW - paper portfolio ${trend.paperEquityUsdt} USDT, no orders, ` +
     `${frozen}, daily after 00:00 UTC`
   );
+}
+
+/** What the composition root knows at boot besides the config (startup notice). */
+export interface StartupNoticeContext {
+  /** Shadow/off without API keys: public data only, a local paper account for the rest. */
+  readonly keyless: boolean;
+  /** Time since the previous recorded boot (boot-history.json); undefined = first boot. */
+  readonly previousBootAgoMs?: number;
+  /** Runtime snapshots of the enabled daily portfolios (`snapshot()`), by kind. */
+  readonly portfolios: Partial<Record<PortfolioSummaryKind, Record<string, unknown>>>;
+}
+
+/**
+ * The startup notice (Telegram, alerts channel) from the same fields as the console banner,
+ * plus the runtime status: one message, Spanish, enabled strategies only.
+ */
+export function startupNoticeInput(
+  fields: StartupBannerFields,
+  status: StartupStatus,
+  context: StartupNoticeContext,
+): StartupNoticeInput {
+  const portfolios: StartupPortfolioSection[] = [];
+  const trend = fields.trendEnsemble;
+  if (trend && trend.mode !== 'off')
+    portfolios.push({
+      kind: 'trend',
+      mode: trend.mode,
+      definitionId: trend.candidateId,
+      paperEquityUsdt: trend.paperEquityUsdt,
+      symbols: trend.symbols.length,
+      ...portfolioStatus(context.portfolios.trend ?? {}),
+      ...(trend.mode === 'live'
+        ? {
+            live: {
+              environment: trend.environment ?? fields.environment,
+              capitalUsdt: trend.liveCapitalUsdt ?? Number.NaN,
+              leverage: trend.liveLeverage ?? Number.NaN,
+              maxDrawdownPct: trend.maxDrawdownPct ?? Number.NaN,
+              testRebalanceEveryMs: trend.testRebalanceEveryMs,
+            },
+          }
+        : {}),
+    });
+  const xs = fields.fundingXs;
+  if (xs && xs.mode !== 'off')
+    portfolios.push({
+      kind: 'funding',
+      mode: xs.mode,
+      definitionId: xs.candidateId,
+      paperEquityUsdt: xs.paperEquityUsdt,
+      symbols: xs.symbols.length,
+      ...portfolioStatus(context.portfolios.funding ?? {}),
+    });
+  const combo = fields.combo;
+  if (combo && combo.mode !== 'off')
+    portfolios.push({
+      kind: 'combo',
+      mode: combo.mode,
+      definitionId: combo.definitionId,
+      paperEquityUsdt: combo.paperEquityUsdt,
+      startDay: combo.startDay,
+      ...portfolioStatus(context.portfolios.combo ?? {}),
+    });
+  const micro = fields.microBurst;
+  return {
+    botName: fields.name,
+    previousBootAgoMs: context.previousBootAgoMs,
+    environment: fields.environment,
+    mode: fields.mode,
+    commit: fields.commit,
+    configPath: fields.configPath,
+    configExtends: fields.configExtends ?? [],
+    configHash: fields.configHash,
+    host: status.identity.hostname,
+    testnetFaults: fields.testnetFaults ?? [],
+    account: context.keyless ? { keyless: true } : { keyless: false, ...status.account },
+    micro:
+      micro && micro.mode !== 'off'
+        ? {
+            mode: micro.mode,
+            symbols: fields.symbols,
+            perTradePct: fields.perTradePct,
+            maxLeverage: fields.maxLeverage,
+            maxOpenPositions: fields.maxOpenPositions,
+            maxTradesPerDay: fields.maxTradesPerDay,
+            dailyLossStopPct: fields.dailyLossStopPct,
+            maxConsecutiveNetLosses: fields.maxConsecutiveNetLosses,
+          }
+        : undefined,
+    portfolios,
+    positions: status.positions,
+  };
+}
+
+function portfolioStatus(snapshot: Record<string, unknown>) {
+  const num = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  const live = snapshot.live as Record<string, unknown> | undefined;
+  return {
+    equityUsdt: num(snapshot.equity),
+    lastProcessedDay: str(snapshot.lastProcessedDay),
+    grossExposure: num(snapshot.grossExposure),
+    disabledReason: str(snapshot.disabledReason) ?? str(live?.disabledReason),
+  };
 }

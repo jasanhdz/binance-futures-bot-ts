@@ -210,7 +210,7 @@ describe('e2e testnet 2026-12 regressions', () => {
     expect(bot.state().microBurstPnlUnverified).toBe(true);
     expect(bot.logged('micro_burst_external_close_unattributed')).toHaveLength(1);
     expect(
-      bot.alerts.filter((alert) => alert.includes('MICRO EXTERNAL CLOSE NOT RECONCILED')),
+      bot.alerts.filter((alert) => alert.includes('Micro: cierre externo sin conciliar')),
     ).toHaveLength(1);
     expect(await settle(bot.open())).toBe(false);
   });

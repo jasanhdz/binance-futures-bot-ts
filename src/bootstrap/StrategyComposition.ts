@@ -17,10 +17,20 @@ import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingCompo
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { composeFundingXsShadow } from './FundingXsComposition';
 import { composeComboTrendFunding } from './ComboTrendFundingComposition';
+import { formatStartupNotice } from '../notifications/StartupMessage';
+import { startupBannerFields, startupNoticeInput } from './StartupBanner';
 import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
 
+export interface StrategyRuntimeOptions {
+  /** Time since the previous recorded boot, read when the startup notice is built. */
+  readonly previousBootAgoMs?: () => number | undefined;
+}
+
 /** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
-export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure) {
+export function composeStrategyRuntime(
+  infrastructure: ApplicationInfrastructure,
+  options: StrategyRuntimeOptions = {},
+) {
   const { ctx, exchange, logger, stateStore, notifier, settings } = infrastructure;
   const { config, secrets } = ctx;
   const isTestnet = config.bot.environment === 'testnet';
@@ -85,6 +95,18 @@ export function composeStrategyRuntime(infrastructure: ApplicationInfrastructure
   const portfolioStrategies = [trendEnsemble, fundingXs, comboTrendFunding].filter(
     (runtime) => runtime !== undefined,
   );
+  runtimeConfig.formatStartupNotice = (status) =>
+    formatStartupNotice(
+      startupNoticeInput(startupBannerFields(ctx), status, {
+        keyless: infrastructure.keyless === true,
+        previousBootAgoMs: options.previousBootAgoMs?.(),
+        portfolios: {
+          trend: trendEnsemble?.snapshot(),
+          funding: fundingXs?.snapshot(),
+          combo: comboTrendFunding?.snapshot(),
+        },
+      }),
+    );
 
   const trading = composeTradingRuntime(
     {

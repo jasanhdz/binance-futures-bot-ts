@@ -13,6 +13,8 @@
  */
 import path from 'node:path';
 import type { Logger } from '../../../observability/Logger';
+import { formatPortfolioDailySummary } from '../../../notifications/PortfolioSummaryMessage';
+import { esNumber, esPct } from '../../../shared/spanishFormat';
 import {
   appendJsonLine,
   readJson,
@@ -182,6 +184,12 @@ export class ComboTrendFundingShadow {
       if (state.paperEquityUsdt !== options.paperEquityUsdt)
         problems.push(`paper_equity_usdt ${state.paperEquityUsdt} != ${options.paperEquityUsdt}`);
       if (problems.length) this.disable('STATE_INCOMPATIBLE_WITH_CONFIG', { problems });
+      else
+        try {
+          this.lastRecord = options.store.loadDays(state).at(-1);
+        } catch {
+          // Only the startup view (exposure) uses it; processing re-reads the files.
+        }
     }
   }
 
@@ -335,16 +343,25 @@ export class ComboTrendFundingShadow {
     const last = this.lastRecord;
     const state = this.state;
     if (!this.options.notify || !last || !state) return;
-    const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
     const weights = last.weights
-      ? `trend ${(last.weights.trend * 100).toFixed(0)}% · funding ${(last.weights.funding * 100).toFixed(0)}%`
-      : 'base day (50/50)';
-    const text = [
-      `🧩 combo-trend-funding SHADOW ${last.day}${processed.length > 1 ? ` (+${processed.length - 1} catch-up)` : ''}`,
-      `Equity ${last.equity.toFixed(2)} USDT (${pct(last.equity / state.paperEquityUsdt - 1)} since ${this.definition.startDay}), day ${pct(last.dailyReturn)}, DD ${pct(last.drawdown)}`,
-      `Gross ${last.grossExposure.toFixed(2)}x · rebalance cost ${pct(last.rebalanceCost)} · funding ${last.fundingPaid.toFixed(2)} · costs ${last.tradingCosts.toFixed(2)}`,
-      `Weights: ${weights}`,
-    ].join('\n');
+      ? `Pesos: tendencia ${esNumber(last.weights.trend * 100, 0)} % · funding ${esNumber(last.weights.funding * 100, 0)} %`
+      : 'Pesos: día base (50/50)';
+    const text = formatPortfolioDailySummary({
+      kind: 'combo',
+      mode: 'shadow',
+      day: last.day,
+      processedDays: processed.length,
+      equityUsdt: last.equity,
+      dailyReturn: last.dailyReturn,
+      totalReturn: last.equity / state.paperEquityUsdt - 1,
+      drawdown: last.drawdown,
+      grossExposure: last.grossExposure,
+      netExposure: last.netExposure,
+      costsUsdt: last.tradingCosts,
+      fundingPaidUsdt: last.fundingPaid,
+      extraLine: `Coste de reasignación ${esPct(last.rebalanceCost)} · desde ${this.definition.startDay}`,
+      weightsLine: weights,
+    });
     try {
       await this.options.notify(text);
     } catch (error) {
@@ -406,6 +423,7 @@ export class ComboTrendFundingShadow {
       equity: state?.book.equity ?? null,
       peakEquity: state?.book.peakEquity ?? null,
       drawdown: state ? state.book.equity / state.book.peakEquity - 1 : null,
+      grossExposure: this.lastRecord?.grossExposure ?? null,
       nextWeights: state
         ? state.book.history.trend.length >= this.definition.minObservations
           ? 'inverse-vol'

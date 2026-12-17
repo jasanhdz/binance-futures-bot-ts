@@ -351,11 +351,11 @@ export class SettlementReconciler {
     ) {
       this.escalated.add(tradeId);
       const detail =
-        `${symbol} ${tradeId}: the position was closed outside the bot and its fills could ` +
-        `not be attributed within ${EXTERNAL_CLOSE_ATTRIBUTION_WINDOW_MS / 60_000} min. ` +
-        'New entries stay blocked (MICRO_SAFETY_RECONCILIATION_PENDING); see RUNBOOK.';
+        `${symbol} ${tradeId}: la posición se cerró fuera del bot y sus ejecuciones no se ` +
+        `pudieron atribuir en ${EXTERNAL_CLOSE_ATTRIBUTION_WINDOW_MS / 60_000} min. ` +
+        'Las entradas nuevas siguen bloqueadas (MICRO_SAFETY_RECONCILIATION_PENDING); ver RUNBOOK.';
       this.deps.logger.error('micro_burst_external_close_unattributed', { symbol, tradeId });
-      await this.deps.alert?.('MICRO EXTERNAL CLOSE NOT RECONCILED', detail).catch(() => undefined);
+      await this.deps.alert?.('Micro: cierre externo sin conciliar', detail).catch(() => undefined);
     }
     return identity;
   }

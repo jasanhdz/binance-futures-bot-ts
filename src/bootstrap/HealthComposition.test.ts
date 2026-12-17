@@ -134,7 +134,19 @@ describe('composeHealth', () => {
     ).toHaveLength(2);
     const conditions = await health.monitor.check();
     expect(conditions.map((condition) => condition.key)).toEqual(['RESTART_LOOP']);
-    expect(sendAlert).toHaveBeenCalledWith(expect.stringContaining('[testnet/shadow] 🚨 ALERT'));
+    expect(sendAlert).toHaveBeenCalledWith(expect.stringContaining('[testnet/shadow] 🚨 ALERTA'));
+  });
+
+  it('returns the time since the previous boot (startup notice: "reiniciado")', () => {
+    const { root, health } = harness();
+    fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'data', 'boot-history.json'),
+      JSON.stringify({ boots: [NOW - 3_600_000, NOW - 180_000] }),
+    );
+    expect(health.recordBoot()).toBe(180_000);
+    const first = harness();
+    expect(first.health.recordBoot()).toBeUndefined();
   });
 
   it.each([

@@ -73,7 +73,7 @@ export class TradeNotifier {
     const message =
       `${unprotected ? '⚠️ Micro: protección pendiente' : '⚠️ Micro: entrada bloqueada'}\n${symbol} · ${side}\n` +
       `Motivo: ${reason}\nEtapa: ${stage}\nTiempo transcurrido: ${elapsedText}\n` +
-      `Orden: ${orderState}\nDecisionId: ${decisionId}`;
+      `Orden: ${orderState}\nDecisión: ${decisionId}`;
     void this.sendEntryNotification(message, unprotected, {
       symbol,
       side,
@@ -88,14 +88,14 @@ export class TradeNotifier {
       `${message.emoji} **${message.title}**\n` +
         `${message.symbol} | ${message.side}\n` +
         `Entrada: $${message.entryPrice.toFixed(2)} → Salida: $${message.exitPrice.toFixed(2)}\n` +
-        `ROE Final: **${formatRoe(message.finalRoe)}**\n` +
+        `ROE final: **${formatRoe(message.finalRoe)}**\n` +
         `PnL: **${message.pnlText}**\n` +
         `Margen: **$${message.margin.toFixed(2)} USDT**\n` +
         `Duración: ${message.durationHours}h\n` +
-        `MFE Pico: ${formatRoe(message.peakRoe)}\n` +
+        `MFE máximo: ${formatRoe(message.peakRoe)}\n` +
         `MAE: ${formatRoe(message.lowestRoe)}\n` +
         `Balance: **$${message.balance.toFixed(2)}**\n` +
-        `Razón: ${message.reason}`,
+        `Motivo: ${message.reason}`,
     );
     this.deps.logger.info('📱 [TELEGRAM_REPORT] EXIT SENT', {
       message: `${message.emoji} **${message.title}** PnL: ${message.pnlText} ROE: ${formatRoe(message.finalRoe)}`,
@@ -111,7 +111,7 @@ export class TradeNotifier {
     try {
       await this.deps.notifier.send(
         'alerts',
-        `🚨 **${type}**\nSymbol: ${symbol}\nError: \`${String(error).slice(0, 150)}\``,
+        `🚨 **${type}**\nSímbolo: ${symbol}\nError: \`${String(error).slice(0, 150)}\``,
       );
     } catch (e) {
       this.deps.logger.warn('Failed to notify error', { error: String(e) });

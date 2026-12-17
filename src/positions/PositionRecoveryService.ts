@@ -245,7 +245,7 @@ export class PositionRecoveryService {
               error: String(error),
             });
             await notifier.sendAlert(
-              'MANUAL POSITION UNPROTECTED',
+              'Posición manual sin protección',
               `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(error).slice(0, 180)}`,
             );
           }
@@ -356,7 +356,7 @@ export class PositionRecoveryService {
             error: String(error),
           });
           await notifier.sendAlert(
-            'MANUAL POSITION UNPROTECTED',
+            'Posición manual sin protección',
             `${symbol} | ${side}\nNo se pudieron completar los brackets: ${String(error).slice(0, 180)}`,
           );
         }

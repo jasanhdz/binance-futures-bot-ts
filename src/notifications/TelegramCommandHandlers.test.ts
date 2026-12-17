@@ -247,9 +247,9 @@ describe('TelegramCommandHandlers', () => {
 
     const text = await handlers.handleConfig();
 
-    expect(text).toContain('⚖️ Leverage: **20x**');
-    expect(text).toContain('Max trades/día: **20**');
-    expect(text).toContain('Daily loss stop: **5.0%**');
+    expect(text).toContain('⚖️ Apalancamiento: **20x**');
+    expect(text).toContain('Máx. operaciones/día: **20**');
+    expect(text).toContain('Stop de pérdida diaria: **5.0%**');
     expect(text).toContain('Cooldown: **15.0 min**');
     expect(text).not.toMatch(/threshold|short gate|event risk/i);
   });

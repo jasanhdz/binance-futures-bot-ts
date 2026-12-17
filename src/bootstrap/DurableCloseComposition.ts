@@ -26,11 +26,11 @@ export function composeDurableCloseCoordinator(
     logger,
     onIdentityMismatch: (detail) =>
       void alert?.(
-        'MICRO CLOSE REFUSED: POSITION IDENTITY MISMATCH',
-        `${String(detail.symbol)} ${String(detail.reason)}: the position stays open and ` +
-          `supervision keeps retrying. State qty/entry ${String(detail.stateQty)}/` +
-          `${String(detail.stateEntryPrice)}, exchange ${String(detail.positionQty)}/` +
-          `${String(detail.positionEntryPrice)}. Check the stop on Binance now.`,
+        'Micro: cierre rechazado, la posición no coincide',
+        `${String(detail.symbol)} ${String(detail.reason)}: la posición sigue abierta y ` +
+          `la supervisión reintenta. Cantidad/entrada en estado ${String(detail.stateQty)}/` +
+          `${String(detail.stateEntryPrice)}, en el exchange ${String(detail.positionQty)}/` +
+          `${String(detail.positionEntryPrice)}. Revisa el stop en Binance ya.`,
       ).catch(() => undefined),
     journal: () => {
       const data = dataDir;

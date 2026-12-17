@@ -301,8 +301,8 @@ describe('trend live executor (simulator)', () => {
     expect(h.exchange.position('BTCUSDT')).toBeNull();
     expect(await live.monitor()).toBe('UP_TO_DATE');
     expect(h.events('trend_live_emergency_stop_triggered')).toHaveLength(1);
-    expect(h.alerts.some((n) => n.includes('emergency stop TRIGGERED'))).toBe(true);
-    expect(h.notes.some((n) => n.includes('emergency stop TRIGGERED'))).toBe(false);
+    expect(h.alerts.some((n) => n.includes('stop de emergencia EJECUTADO'))).toBe(true);
+    expect(h.notes.some((n) => n.includes('stop de emergencia EJECUTADO'))).toBe(false);
   });
 
   it('after downtime executes only the latest day targets', async () => {

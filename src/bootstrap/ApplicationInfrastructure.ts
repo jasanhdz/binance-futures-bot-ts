@@ -180,6 +180,8 @@ export function createApplicationInfrastructure(ctx: AppContext) {
     /** Alerts channel client (health alerts, commands, banner); null when disabled. */
     telegram,
     telegramChannels: channels,
+    /** Public-only exchange: the startup notice says "sin llaves" instead of a paper wallet. */
+    keyless,
     exchange: keyless
       ? createPublicOnlyExchange(exchange, {
           paperEquityUsdt: config.execution.shadow_paper_equity_usdt,

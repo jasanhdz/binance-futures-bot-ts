@@ -160,8 +160,9 @@ describe('ComboTrendFundingShadow', () => {
     expect((await combo.runDue()).status).toBe('PROCESSED');
     expect((await combo.runDue()).status).toBe('UP_TO_DATE');
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatch(/^🧩 combo-trend-funding SHADOW 2026-12-20 \(\+2 catch-up\)/);
-    expect(sent[0]).toContain('Weights: trend');
+    expect(sent[0]).toMatch(/^🧩 Combo H6 \(shadow\) · 2026-12-20 \(\+2 días recuperados\)\n/);
+    expect(sent[0]).toMatch(/\nCapital \d{1,2}\.\d{3},\d{2} USDT · día [+-]\d+,\d{2} % · total /);
+    expect(sent[0]).toMatch(/\nPesos: tendencia \d+ % · funding \d+ %$/);
   });
 
   it('a failed summary never affects the book', async () => {

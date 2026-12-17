@@ -14,6 +14,7 @@
  * - "sin datos": the portfolio has not processed any day.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { esPct, esSignedPct, esSignedTimes, esTimes, esUsdt } from '../../src/shared/spanishFormat';
 import { join } from 'node:path';
 import type { LoadedData } from '../backtest/data';
 import { drawdownStats } from '../backtest/metrics';
@@ -263,18 +264,12 @@ export interface WeeklySummary {
   readonly notes: readonly string[];
 }
 
-const pct = (value: number, digits = 2) =>
-  Number.isFinite(value)
-    ? `${value >= 0 ? '+' : ''}${(value * 100).toFixed(digits).replace('.', ',')} %`
-    : 'n/d';
-const ddPct = (value: number) =>
-  Number.isFinite(value) ? `${(value * 100).toFixed(1).replace('.', ',')} %` : 'n/d';
-const usd = (value: number) =>
-  Number.isFinite(value) ? `${value.toFixed(2).replace('.', ',')} USDT` : 'n/d';
-const times = (value: number) =>
-  Number.isFinite(value) ? `${value.toFixed(2).replace('.', ',')}×` : 'n/d';
-const signedTimes = (value: number) =>
-  Number.isFinite(value) ? `${value >= 0 ? '+' : ''}${times(value)}` : 'n/d';
+// One number convention for every human text (es-ES, grouped): src/shared/spanishFormat.ts.
+const pct = (value: number, digits = 2) => esSignedPct(value, digits);
+const ddPct = (value: number) => esPct(value, 1);
+const usd = (value: number) => esUsdt(value);
+const times = (value: number) => esTimes(value);
+const signedTimes = (value: number) => esSignedTimes(value);
 const fundingText = (value: number) =>
   value === 0 ? '0 USDT' : `${usd(Math.abs(value))} ${value > 0 ? 'pagado' : 'cobrado'}`;
 

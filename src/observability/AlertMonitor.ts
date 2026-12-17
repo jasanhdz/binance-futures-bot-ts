@@ -9,6 +9,7 @@
  * `warn`, not `error`: `error` lines are already forwarded to Telegram by the
  * logger, and the alert sends its own deduplicated message.
  */
+import { esDuration, esPct } from '../shared/spanishFormat';
 import type { Logger } from './Logger';
 import { clockProblem, lastLoopActivityMs, type HealthInputs } from './HealthChecks';
 
@@ -70,7 +71,7 @@ export function evaluateAlertConditions(
     if (loopAt !== undefined && nowMs - loopAt > thresholds.loopStalledMs)
       alerts.push({
         key: 'LOOP_STALLED',
-        message: `Supervision loop without a tick for ${seconds(nowMs - loopAt)}`,
+        message: `Bucle de supervisión sin tick desde hace ${seconds(nowMs - loopAt)}`,
         detail: { lastTickAgeMs: nowMs - loopAt },
       });
     // Before any data arrives, staleness counts from the loop start.
@@ -81,7 +82,7 @@ export function evaluateAlertConditions(
       if (ageMs > thresholds.marketDataStaleMs)
         alerts.push({
           key: `MARKET_DATA_STALE:${symbol.symbol}`,
-          message: `${symbol.symbol}: no market data for ${seconds(ageMs)}`,
+          message: `${symbol.symbol}: sin datos de mercado desde hace ${seconds(ageMs)}`,
           detail: { dataAgeMs: symbol.dataAgeMs ?? null },
         });
     }
@@ -90,7 +91,7 @@ export function evaluateAlertConditions(
     if (portfolio.disabledReason) {
       alerts.push({
         key: `PORTFOLIO_DISABLED:${portfolio.name}`,
-        message: `${portfolio.name}: disabled (${portfolio.disabledReason})`,
+        message: `${portfolio.name}: desactivada (${portfolio.disabledReason})`,
         detail: { reason: portfolio.disabledReason },
       });
       continue;
@@ -99,7 +100,7 @@ export function evaluateAlertConditions(
     if (running && dayAt !== undefined && nowMs - dayAt > PORTFOLIO_STALE_AFTER_MS)
       alerts.push({
         key: `PORTFOLIO_STALE:${portfolio.name}`,
-        message: `${portfolio.name}: last processed day ${new Date(dayAt).toISOString().slice(0, 10)} (${seconds(nowMs - dayAt)} ago, last run ${portfolio.lastRunStatus ?? 'none'})`,
+        message: `${portfolio.name}: último día procesado ${new Date(dayAt).toISOString().slice(0, 10)} (hace ${seconds(nowMs - dayAt)}, última ejecución ${portfolio.lastRunStatus ?? 'ninguna'})`,
         detail: {
           lastProcessedDayAgeMs: nowMs - dayAt,
           lastRunStatus: portfolio.lastRunStatus ?? null,
@@ -110,7 +111,7 @@ export function evaluateAlertConditions(
     if (nowMs - since > thresholds.wsDisconnectedMs)
       alerts.push({
         key: `WS_DISCONNECTED:${symbol}`,
-        message: `${symbol}: market-data WebSocket not open for ${seconds(nowMs - since)}`,
+        message: `${symbol}: WebSocket de mercado cerrado desde hace ${seconds(nowMs - since)}`,
         detail: { disconnectedForMs: nowMs - since },
       });
   }
@@ -126,10 +127,10 @@ export function evaluateAlertConditions(
         key: problem,
         message:
           problem === 'CLOCK_OFFSET_TOO_LARGE'
-            ? `Local clock is ${Math.round(clock.offsetMs)} ms off Binance time (max ${thresholds.clockMaxOffsetMs} ms)`
+            ? `El reloj local difiere ${Math.round(clock.offsetMs)} ms de la hora de Binance (máx. ${thresholds.clockMaxOffsetMs} ms)`
             : problem === 'CLOCK_SYNC_STALE'
-              ? `No successful server-time sync for ${seconds(nowMs - (clock.lastSyncAtMs ?? 0))}`
-              : 'Server time never synced',
+              ? `Sin sincronizar la hora del servidor desde hace ${seconds(nowMs - (clock.lastSyncAtMs ?? 0))}`
+              : 'La hora del servidor nunca se ha sincronizado',
         detail: { offsetMs: Math.round(clock.offsetMs), syncs: clock.syncs },
       });
   }
@@ -138,13 +139,13 @@ export function evaluateAlertConditions(
     if (!storage.writable)
       alerts.push({
         key: `STORAGE_NOT_WRITABLE:${storage.label}`,
-        message: `${storage.label} (${storage.path}) is not writable: ${storage.error ?? 'unknown'}`,
+        message: `${storage.label} (${storage.path}) no se puede escribir: ${storage.error ?? 'desconocido'}`,
       });
     if (storage.freeBytes === undefined) continue;
     if (storage.freeBytes < thresholds.diskMinFreeBytes)
       alerts.push({
         key: `DISK_FREE_LOW:${storage.label}`,
-        message: `${storage.label}: only ${Math.floor(storage.freeBytes / MB)} MB free (min ${Math.floor(thresholds.diskMinFreeBytes / MB)} MB)`,
+        message: `${storage.label}: solo ${Math.floor(storage.freeBytes / MB)} MB libres (mín. ${Math.floor(thresholds.diskMinFreeBytes / MB)} MB)`,
         detail: { path: storage.path, freeBytes: storage.freeBytes },
       });
     if (storage.totalBytes) {
@@ -152,7 +153,7 @@ export function evaluateAlertConditions(
       if (used > thresholds.diskMaxUsedFraction)
         alerts.push({
           key: `DISK_USAGE_HIGH:${storage.label}`,
-          message: `${storage.label}: filesystem ${(used * 100).toFixed(1)}% used (max ${(thresholds.diskMaxUsedFraction * 100).toFixed(0)}%)`,
+          message: `${storage.label}: disco al ${esPct(used, 1)} (máx. ${esPct(thresholds.diskMaxUsedFraction, 0)})`,
           detail: { path: storage.path, usedFraction: used },
         });
     }
@@ -161,24 +162,21 @@ export function evaluateAlertConditions(
     if (directory.bytes > directory.maxBytes)
       alerts.push({
         key: `DIRECTORY_SIZE_HIGH:${directory.label}`,
-        message: `${directory.label} (${directory.path}) uses ${Math.round(directory.bytes / MB)} MB (max ${Math.round(directory.maxBytes / MB)} MB)`,
+        message: `${directory.label} (${directory.path}) ocupa ${Math.round(directory.bytes / MB)} MB (máx. ${Math.round(directory.maxBytes / MB)} MB)`,
         detail: { bytes: directory.bytes },
       });
   }
   if (context.recentBoots > thresholds.restartMaxBoots)
     alerts.push({
       key: 'RESTART_LOOP',
-      message: `${context.recentBoots} boots in the last ${seconds(thresholds.restartWindowMs)} (max ${thresholds.restartMaxBoots})`,
+      message: `${context.recentBoots} arranques en ${seconds(thresholds.restartWindowMs)} (máx. ${thresholds.restartMaxBoots})`,
       detail: { boots: context.recentBoots },
     });
   return alerts;
 }
 
 function seconds(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 120) return `${total}s`;
-  if (total < 7_200) return `${Math.round(total / 60)}min`;
-  return `${(total / 3_600).toFixed(1)}h`;
+  return esDuration(ms);
 }
 
 export interface AlertMonitorDeps {
@@ -283,7 +281,7 @@ export class AlertMonitor {
           message: condition.message,
           ...condition.detail,
         });
-        notifications.push(`🚨 ALERT ${condition.key}\n${condition.message}`);
+        notifications.push(`🚨 ALERTA ${condition.key}\n${condition.message}`);
       } else if (nowMs - existing.lastSentAtMs >= this.deps.repeatAfterMs) {
         existing.lastSentAtMs = nowMs;
         this.deps.logger.warn('health_alert_still_active', {
@@ -292,7 +290,7 @@ export class AlertMonitor {
           activeForMs: nowMs - existing.sinceMs,
         });
         notifications.push(
-          `🚨 STILL ACTIVE ${condition.key} (${seconds(nowMs - existing.sinceMs)})\n${condition.message}`,
+          `🚨 SIGUE ACTIVA ${condition.key} (desde hace ${seconds(nowMs - existing.sinceMs)})\n${condition.message}`,
         );
       }
     }
@@ -301,7 +299,7 @@ export class AlertMonitor {
       this.active.delete(key);
       this.deps.logger.info('health_alert_resolved', { key, activeForMs: nowMs - alert.sinceMs });
       if (this.deps.notifyRecovery)
-        notifications.push(`✅ RESOLVED ${key} after ${seconds(nowMs - alert.sinceMs)}`);
+        notifications.push(`✅ RESUELTA ${key} tras ${seconds(nowMs - alert.sinceMs)}`);
     }
     if (notifications.length && this.deps.send) {
       const header = this.deps.label ? `[${this.deps.label}] ` : '';

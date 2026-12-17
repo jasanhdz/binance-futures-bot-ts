@@ -43,8 +43,7 @@ export class TrendEnsembleShadow extends DailyPaperPortfolio {
     super({
       ...options,
       name: 'trend_ensemble',
-      label: 'trend-ensemble',
-      summaryIcon: '📈',
+      summaryKind: 'trend',
       strategyId: 'TREND_ENSEMBLE',
       candidate: {
         id: candidate.id,

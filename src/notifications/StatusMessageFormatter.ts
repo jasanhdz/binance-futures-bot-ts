@@ -1,5 +1,4 @@
 import { type Side } from '../shared/types';
-import type { StartupIdentity } from '../runtime/StartupIdentity';
 
 export interface AccountMessageInput {
   walletBalance?: number;
@@ -24,30 +23,17 @@ export interface PositionMessageInput {
   baseAsset?: string;
 }
 
-export interface StartupMessageInput {
-  identity?: StartupIdentity;
-  microBurst?: { enabled: boolean; mode: string };
-  mode: {
-    tradingMode: string;
-    liveEnabled: boolean;
-    strategy: string;
-    shortsEnabled: boolean;
-    activeSymbols: string[];
-  };
-  account: AccountMessageInput;
-  config: {
-    leverage: number;
-    maxHoldHours: number;
-    trailingEnabled: boolean;
-    trailingActivationRoe?: number;
-    trailingCallbackRoe?: number;
-    stopRoe?: number;
-    takeProfitRoe?: number;
-    maxTradesPerDay?: number;
-    dailyLossStopPct?: number;
-    requireBrackets?: boolean;
-  };
-  activePositions: PositionMessageInput[];
+export interface ConfigMessageInput {
+  leverage: number;
+  maxHoldHours: number;
+  trailingEnabled: boolean;
+  trailingActivationRoe?: number;
+  trailingCallbackRoe?: number;
+  stopRoe?: number;
+  takeProfitRoe?: number;
+  maxTradesPerDay?: number;
+  dailyLossStopPct?: number;
+  requireBrackets?: boolean;
 }
 
 function finiteNumber(value: unknown): value is number {
@@ -89,18 +75,10 @@ function formatPnl(value?: number): string {
   return value >= 0 ? `+$${value.toFixed(2)}` : `-$${Math.abs(value).toFixed(2)}`;
 }
 
-function formatStartupAccount(input: AccountMessageInput): string {
-  return `💰 Wallet ${formatUsd(input.walletBalance, false)} | Equity ${formatUsd(input.equityTotal, false)} | Disp. ${formatUsd(input.availableBalance, false)}`;
-}
-
-function formatCompactSymbols(symbols: string[]): string {
-  const compact = symbols.map(baseAssetFromSymbol).join(' ');
-  return `🎯 Símbolos activos (${symbols.length})\n${compact || 'N/D'}`;
-}
-
-function formatStartupPositions(input: { activePositions: PositionMessageInput[] }): string {
+/** Compact open positions (startup notice). */
+export function formatStartupPositions(input: { activePositions: PositionMessageInput[] }): string {
   if (input.activePositions.length === 0) {
-    return `💼 Posiciones\nNinguna`;
+    return `💼 Posiciones: ninguna`;
   }
 
   return input.activePositions
@@ -109,9 +87,9 @@ function formatStartupPositions(input: { activePositions: PositionMessageInput[]
       const sideIcon = position.side === 'LONG' ? '📈' : '📉';
       return [
         `💼 ${position.symbol} ${position.side} ${sideIcon}`,
-        `Strategy ${position.strategy ?? 'N/D'} | Lev ${finiteNumber(position.leverage) ? `${position.leverage}x` : 'N/D'}`,
+        `Estrategia ${position.strategy ?? 'N/D'} | Apal. ${finiteNumber(position.leverage) ? `${position.leverage}x` : 'N/D'}`,
         `ROI ${formatPct(position.roi, true)} | PnL ${formatPnl(position.pnl)} | ${finiteNumber(position.durationHours) ? `${position.durationHours.toFixed(1)}h` : 'N/D'}`,
-        `Size ${formatNumber(position.size)} ${baseAsset} | Margin ${formatUsd(position.margin, false)}`,
+        `Tamaño ${formatNumber(position.size)} ${baseAsset} | Margen ${formatUsd(position.margin, false)}`,
         `TP ${formatPrice(position.tpPrice)} | SL ${formatPrice(position.slPrice)}`,
       ].join('\n');
     })
@@ -155,42 +133,21 @@ export function formatPositionsMessage(input: { activePositions: PositionMessage
   return `${title}\n${positions}`;
 }
 
-export function formatConfigMessage(input: StartupMessageInput['config']): string {
+export function formatConfigMessage(input: ConfigMessageInput): string {
   const trailing = input.trailingEnabled
     ? `ON desde ${formatPct(input.trailingActivationRoe, true)} ROE`
     : 'OFF';
 
   return (
     `⚙️ **Configuración**\n` +
-    `⚖️ Leverage: **${finiteNumber(input.leverage) ? input.leverage : 'N/D'}x**\n` +
-    `⏳ Max hold: **${finiteNumber(input.maxHoldHours) ? input.maxHoldHours.toFixed(1) : 'N/D'} horas**\n` +
+    `⚖️ Apalancamiento: **${finiteNumber(input.leverage) ? input.leverage : 'N/D'}x**\n` +
+    `⏳ Duración máxima: **${finiteNumber(input.maxHoldHours) ? input.maxHoldHours.toFixed(1) : 'N/D'} horas**\n` +
     `🛡️ Trailing: **${trailing}**\n` +
     `↩️ Callback: **${formatPct(input.trailingCallbackRoe)} ROE**\n` +
     `🛑 SL: **${formatPct(input.stopRoe, true)} ROE**\n` +
     `🎯 TP: **${formatPct(input.takeProfitRoe, true)} ROE**\n` +
-    `📆 Max trades/día: **${finiteNumber(input.maxTradesPerDay) ? input.maxTradesPerDay : 'N/D'}**\n` +
-    `🚨 Daily loss stop: **${formatPct(input.dailyLossStopPct)}**\n` +
-    `🧷 Brackets required: **${formatBool(input.requireBrackets)}**`
+    `📆 Máx. operaciones/día: **${finiteNumber(input.maxTradesPerDay) ? input.maxTradesPerDay : 'N/D'}**\n` +
+    `🚨 Stop de pérdida diaria: **${formatPct(input.dailyLossStopPct)}**\n` +
+    `🧷 Brackets obligatorios: **${formatBool(input.requireBrackets)}**`
   );
-}
-
-export function formatStartupMessage(input: StartupMessageInput): string {
-  const microActive = input.microBurst?.enabled === true && input.microBurst.mode !== 'OFF';
-  const active = [microActive && `MICRO_BURST (${input.microBurst?.mode})`].filter(Boolean);
-  // Plain text: TelegramAdapter owns HTML escaping for all messages.
-  const identity = input.identity;
-
-  return [
-    'Startup configuration',
-    identity &&
-      `OS: ${identity.platform} ${identity.release}\nUser: ${identity.user}\nHost: ${identity.hostname}`,
-    active.length
-      ? `Configured entry strategies: ${active.join(', ')}`
-      : 'No configured entry strategies',
-    formatCompactSymbols(input.mode.activeSymbols),
-    formatStartupAccount(input.account),
-    formatStartupPositions({ activePositions: input.activePositions }),
-  ]
-    .filter((line): line is string => Boolean(line))
-    .join('\n\n');
 }

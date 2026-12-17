@@ -63,8 +63,8 @@ El kit tiene cuatro piezas:
   los journals durables y el segundo proceso falla con `JOURNAL_WRITER_LOCKED`. Para el bot
   (`Ctrl+C` o `pm2 stop micro-burst-testnet`) antes de `ops:testnet:force-entry`.
 - Tras cambiar el YAML hay que **reiniciar** (no hay recarga en caliente). Cuando hay fallos
-  activos, el banner de arranque (consola y Telegram) empieza y acaba con
-  `TESTNET FAULT INJECTION ACTIVE` / `TESTNET FAULTS ACTIVE`.
+  activos, el banner de consola empieza y acaba con
+  `TESTNET FAULT INJECTION ACTIVE` / `TESTNET FAULTS ACTIVE`, y el aviso de Telegram lleva `⚠️ FALLOS DE TESTNET INYECTADOS` bajo la cabecera.
 - **Vuelve a poner a 0** los `testnet_faults` de una sesión antes de la siguiente.
 - **Enfriamiento**: tras cerrar una operación, el riesgo exige 15 min
   (`risk.min_cooldown_ms`) antes de la siguiente entrada; la entrada forzada respeta ese

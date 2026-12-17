@@ -10,10 +10,7 @@ import type { TradingSettings } from '../config/TradingSettings';
 import type { Notifier } from '../notifications/Notifier';
 import type { SymbolStateRegistry } from '../persistence/SymbolStateRegistry';
 import type { StrategyHistoryService } from '../observability/StrategyHistoryService';
-import {
-  formatStartupMessage,
-  type PositionMessageInput,
-} from '../notifications/StatusMessageFormatter';
+import type { PositionMessageInput } from '../notifications/StatusMessageFormatter';
 import { pnlFromRoe } from '../positions/CloseAccounting';
 import type { StartupIdentity } from './StartupIdentity';
 
@@ -21,15 +18,24 @@ export interface StartupReportDeps {
   exchange: TradingExchangePort;
   logger: Logger;
   notifier: Notifier;
-  settings: Pick<
-    TradingSettings,
-    'getMicroBurstConfig' | 'getProtectionConfig' | 'getRiskConfig' | 'getGuardianConfig'
-  >;
+  settings: Pick<TradingSettings, 'getProtectionConfig'>;
   states: SymbolStateRegistry;
   history: Pick<StrategyHistoryService, 'logAccountSnapshot'>;
   tradingMode: string;
   /** `telegram.notifications.startup`: send the startup notice to the alerts channel. */
   startupNotice?: boolean;
+  /**
+   * Builds the single startup notice from what only the runtime knows (account, positions,
+   * host); the composition root adds config, version and strategy status. Absent = no notice.
+   */
+  formatNotice?: (status: StartupStatus) => string;
+}
+
+/** Runtime facts of the startup notice. */
+export interface StartupStatus {
+  identity: StartupIdentity;
+  account: { walletBalance?: number; equityTotal?: number; availableBalance?: number };
+  positions: PositionMessageInput[];
 }
 
 export async function reportStartup(
@@ -44,8 +50,6 @@ export async function reportStartup(
   const { exchange, logger, settings } = deps;
   const { walletBalance, account } = input;
   const protection = settings.getProtectionConfig();
-  const risk = settings.getRiskConfig();
-  const guardian = settings.getGuardianConfig(protection);
   const wallet = account.walletBalance ?? walletBalance ?? undefined;
 
   const positions: PositionMessageInput[] = [];
@@ -129,37 +133,22 @@ export async function reportStartup(
     });
   }
 
-  const micro = settings.getMicroBurstConfig();
-  const message = formatStartupMessage({
-    identity: input.identity,
-    microBurst: micro,
-    mode: {
-      tradingMode: deps.tradingMode,
-      liveEnabled: micro.mode === 'LIVE',
-      strategy: 'MICRO_BURST',
-      shortsEnabled: true,
-      activeSymbols: input.symbols,
-    },
-    account: {
-      walletBalance: wallet,
-      equityTotal: account.equityTotal,
-      availableBalance: account.availableBalance,
-    },
-    config: {
-      leverage: protection.leverage,
-      maxHoldHours: Number(protection.maxHoldMs ?? 0) / 3600000,
-      trailingEnabled: (guardian.trailingActivationRoe ?? 0) > 0,
-      trailingActivationRoe: guardian.trailingActivationRoe,
-      trailingCallbackRoe: guardian.trailingCallbackRoe,
-      stopRoe: protection.hardStopRoe,
-      takeProfitRoe: protection.tpRoe,
-      maxTradesPerDay: risk.maxTradesPerDay,
-      dailyLossStopPct: risk.dailyLossStopPct,
-      requireBrackets: risk.requireBrackets,
-    },
-    activePositions: positions,
-  });
-  if (deps.startupNotice === false) return;
+  if (deps.startupNotice === false || !deps.formatNotice) return;
+  let message: string;
+  try {
+    message = deps.formatNotice({
+      identity: input.identity,
+      account: {
+        walletBalance: wallet,
+        equityTotal: account.equityTotal,
+        availableBalance: account.availableBalance,
+      },
+      positions,
+    });
+  } catch (error) {
+    logger.warn('startup_telegram_notification_failed', { error: String(error) });
+    return;
+  }
   // Alerts channel, independent of `telegram.notifications.trades` (it used to ride on the
   // trades route, so `trades: false` silently dropped the startup notice).
   void Promise.resolve()

@@ -35,6 +35,11 @@ import type {
 import { type Bar, DAY_MS, buildPanel } from '../domain/DailyBars';
 import { type FundingEvent, emptyPaperBook, executeAtOpen, settleBar } from '../domain/PaperBook';
 import type { CostConfig } from '../domain/PortfolioCosts';
+import {
+  type PortfolioSummaryKind,
+  formatPortfolioDailySummary,
+  formatSymbolWeights,
+} from '../../../notifications/PortfolioSummaryMessage';
 import { type PublicDailyMarketDataSource, isoDay } from './PublicDailyMarketDataSource';
 import {
   type ExecutionPriceSource,
@@ -67,10 +72,8 @@ export interface PaperCandidate {
 export interface DailyPaperPortfolioOptions {
   /** Snake-case name: log event prefix (`trend_ensemble`, `funding_xs`). */
   readonly name: string;
-  /** Human label of the daily summary (`trend-ensemble`, `funding-xs`). */
-  readonly label: string;
-  /** Emoji/marker of the daily summary. */
-  readonly summaryIcon: string;
+  /** Title of the daily summary (`📈 Tendencia`, `💱 Funding`). */
+  readonly summaryKind: PortfolioSummaryKind;
   readonly strategyId: PortfolioStrategyId;
   readonly candidate: PaperCandidate;
   readonly strategy: Pick<PortfolioStrategy, 'definitionHash' | 'computeTargetSeries'>;
@@ -426,17 +429,25 @@ export class DailyPaperPortfolio {
     const days = this.options.store.loadDays(state);
     const last = days[days.length - 1];
     if (!last) return;
-    const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
-    const weights = Object.entries(last.targets.weights)
-      .filter(([, weight]) => weight !== 0)
-      .map(([symbol, weight]) => `${symbol.replace(/USDT$/, '')} ${(weight * 100).toFixed(0)}%`)
-      .join(', ');
-    const text = [
-      `${this.options.summaryIcon} ${this.options.label} SHADOW ${last.day}${processed.length > 1 ? ` (+${processed.length - 1} catch-up)` : ''}`,
-      `Equity ${last.equity.toFixed(2)} USDT (${pct(last.equity / state.paperEquityUsdt - 1)} since ${isoDay(state.firstDecisionDayMs)}), day ${pct(last.dailyReturn)}, DD ${pct(last.drawdown)}`,
-      `Gross ${last.targets.grossExposure.toFixed(2)}x · fills ${last.execution.fills.length} · costs ${(last.execution.fees + last.execution.slippage).toFixed(2)} · funding ${last.fundingPaid.toFixed(2)}`,
-      `Targets: ${weights || 'flat'}`,
-    ].join('\n');
+    const text = formatPortfolioDailySummary({
+      kind: this.options.summaryKind,
+      mode: 'shadow',
+      day: last.day,
+      processedDays: processed.length,
+      equityUsdt: last.equity,
+      dailyReturn: last.dailyReturn,
+      totalReturn: last.equity / state.paperEquityUsdt - 1,
+      drawdown: last.drawdown,
+      grossExposure: last.targets.grossExposure,
+      netExposure: Object.values(last.targets.weights).reduce(
+        (sum, weight) => sum + (Number.isFinite(weight) ? weight : 0),
+        0,
+      ),
+      fills: last.execution.fills.length,
+      costsUsdt: last.execution.fees + last.execution.slippage,
+      fundingPaidUsdt: last.fundingPaid,
+      weightsLine: formatSymbolWeights(last.targets.weights),
+    });
     try {
       await this.options.notify(text);
     } catch (error) {
@@ -481,6 +492,12 @@ export class DailyPaperPortfolio {
       cash: state?.book.cash ?? null,
       positions,
       lastTargets: this.lastTargets ?? null,
+      grossExposure: this.lastTargets
+        ? Object.values(this.lastTargets).reduce(
+            (sum, weight) => sum + (Number.isFinite(weight) ? Math.abs(weight) : 0),
+            0,
+          )
+        : null,
       totals: state?.totals ?? null,
     };
   }

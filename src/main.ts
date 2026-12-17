@@ -13,7 +13,7 @@ import { composeHealth } from './bootstrap/HealthComposition';
 
 export const HELP_TEXT = `Usage: node dist/main.js [options]
 
-Runs the Binance USDT-M micro-burst bot (supervision loop + strategy producers).
+Runs berzerker, the Binance USDT-M futures bot (supervision loop + strategy producers).
 
 Options:
   --config <path>    YAML config (default: $BOT_CONFIG or config/testnet.yaml)
@@ -96,14 +96,12 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
   const banner = startupBannerFields(ctx);
   console.log(formatStartupBanner(banner));
   infrastructure.logger.info('startup_banner', { ...banner });
-  if (infrastructure.telegram && ctx.config.telegram.notifications.startup)
-    void infrastructure.telegram
-      .sendAlert(formatStartupBanner(banner))
-      .catch((error) =>
-        infrastructure.logger.warn('startup_banner_telegram_failed', { error: String(error) }),
-      );
-
-  const runtime = composeStrategyRuntime(infrastructure);
+  // Telegram gets ONE startup notice (Spanish), sent by the runtime once the account and
+  // positions are known (StartupReport); the console banner above is not sent.
+  let previousBootAgoMs: number | undefined;
+  const runtime = composeStrategyRuntime(infrastructure, {
+    previousBootAgoMs: () => previousBootAgoMs,
+  });
   const commands = createCommandListener(infrastructure, runtime);
   const health = composeHealth({
     config: ctx.config,
@@ -113,7 +111,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     runtime: runtime.runtime,
     telegram: infrastructure.telegram,
   });
-  health.recordBoot();
+  previousBootAgoMs = health.recordBoot();
   const diagnostics = new MarketDataDiagnosticsServer({
     getDiagnostics: () => runtime.runtime.getMarketDataDiagnostics(),
     getLiveness: health.liveness,

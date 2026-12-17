@@ -57,8 +57,7 @@ export class FundingXsShadow extends DailyPaperPortfolio {
     super({
       ...options,
       name: 'funding_xs',
-      label: 'funding-xs',
-      summaryIcon: '💱',
+      summaryKind: 'funding',
       strategyId: 'FUNDING_XS',
       candidate: {
         id: candidate.id,
