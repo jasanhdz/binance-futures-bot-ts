@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — respaldo diario
+
+- **`scripts/backup-data.sh`**: instantáneas diarias de `data/` y `logs/` con `rsync
+  --link-dest` (enlaces duros), copias de SQLite consistentes con la API de backup,
+  retención de 30 y `flock`. Programación con pm2 documentada en
+  [RUNBOOK.md](docs/RUNBOOK.md#respaldo-diario-de-data-y-logs).
+
 ## Unreleased — correcciones de la tercera ejecución en testnet (T-1)
 
 Detalle y mapa a commits en

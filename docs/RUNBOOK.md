@@ -332,6 +332,34 @@ el -1021 real y el ledger tras un cierre completo).
 - [ ] **Parada y reinicio con posición abierta:** `pm2 stop` / `pm2 start`; la posición
       se reasocia, conserva su stop y se sigue gestionando.
 
+## Respaldo diario de `data/` y `logs/`
+
+El estado de las carteras en shadow, los journals y el ledger son la evidencia que decide
+si una estrategia pasa a piloto: hay que respaldarlos.
+
+- `scripts/backup-data.sh` crea una instantánea en
+  `~/Develop/archive/backups/bot-daily/<YYYYmmddTHHMMSSZ>/` con `rsync --link-dest`
+  (los ficheros sin cambios son enlaces duros: cada copia solo ocupa lo que cambió).
+- Las bases SQLite (ledger de pérdidas, almacenes de research) se copian con la API de
+  backup en línea de SQLite (`better-sqlite3`), nunca como fichero crudo: la copia es
+  consistente aunque el bot esté escribiendo. Se excluyen los `.lock`.
+- Conserva las 30 instantáneas más recientes (`KEEP`); `BACKUP_ROOT` cambia el destino.
+  `flock` evita ejecuciones solapadas; el log está en `<BACKUP_ROOT>/backup.log`.
+- Programado con pm2 (`cron_restart: '17 2 * * *'`, 02:17 UTC, después del ciclo diario de
+  las 00:00 UTC):
+
+  ```js
+  // pm2 start <fichero>.config.js && pm2 save
+  module.exports = { apps: [{
+    name: 'bot-backup', script: '<repo>/scripts/backup-data.sh', interpreter: '/bin/bash',
+    cwd: '<repo>', cron_restart: '17 2 * * *', autorestart: false, watch: false,
+  }]};
+  ```
+
+- **Restaurar:** detén el bot, copia la instantánea elegida sobre `data/` y `logs/`
+  (`rsync -a --delete <snap>/data/ data/` y lo mismo con `logs/`) y arranca. Una copia
+  local no protege de un fallo del disco: copia periódicamente `bot-daily/` a otro medio.
+
 ## Parada de emergencia
 
 1. **Para el proceso:** `pm2 stop micro-burst-bot` (o `docker stop`). Deja de abrir
