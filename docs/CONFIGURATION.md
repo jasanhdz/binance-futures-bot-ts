@@ -22,10 +22,10 @@ fichero `.env` de la raíz y encima la variable de entorno real del proceso (est
 | `BINANCE_API_KEY`, `BINANCE_API_SECRET` | Credenciales de mainnet. También se usan en testnet si las de testnet están vacías. |
 | `BINANCE_TESTNET_API_KEY`, `BINANCE_TESTNET_API_SECRET` | Credenciales de testnet (opcionales). |
 | `TELEGRAM_BOT_TOKEN` | Token del bot de **alertas** ("Monitor"): lo que requiere atención (avisos de salud, errores, arranque, halts, bloqueos, kill switch, posiciones sin protección, fallos de stop) y los comandos. |
-| `TELEGRAM_CHAT_ID` | Chat de alertas; el único chat del que se aceptan comandos. |
+| `TELEGRAM_CHAT_ID` | Chat de alertas; el único grupo en el que se aceptan comandos (además del chat privado con el bot). |
 | `TELEGRAM_REPORTS_BOT_TOKEN` | Opcional. Token del bot de **reportes** ("Logs"): entradas, salidas, rebalanceos, resúmenes diarios de trend, funding-xs y combo, informes semanales/mensuales. Sin él (o sin el chat), los reportes van al bot de alertas. |
 | `TELEGRAM_REPORTS_CHAT_ID` | Opcional. Chat de reportes; hace falta junto con `TELEGRAM_REPORTS_BOT_TOKEN` (si solo hay uno de los dos se ignoran y se avisa en el log). |
-| `TELEGRAM_ALLOWED_USER_IDS` | Ids de usuario (separados por comas) autorizados a `/reset_risk`. |
+| `TELEGRAM_ALLOWED_USER_IDS` | Ids de usuario (separados por comas): los únicos remitentes a los que el bot responde comandos (consultas y, si `telegram.action_commands_enabled`, `/reset_risk`). |
 | `BOT_CONFIG` | Única variable no secreta: ruta del YAML (equivale a `--config`). |
 
 Cuándo hacen falta las claves:
@@ -443,7 +443,9 @@ lectura (nunca envía órdenes).
 | `telegram.notifications.funding_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la cartera de papel de funding-xs (rebalanceo, fills, costes, funding, equity), si la estrategia corre. | |
 | `telegram.notifications.combo_daily_summary` | `reports` \| `alerts` \| `off` (o booleano) | `reports` | Resumen diario de la combinación H6 `combo-trend-funding` (pesos de las patas, coste de reasignación, equity), si corre. Las alertas `PORTFOLIO_DISABLED`/`PORTFOLIO_STALE` de las tres carteras van siempre a alertas (`alerts.*`). | |
 | `telegram.system_error_dedupe_ms` | entero ≥ 60000 | `900000` | Ventana de deduplicación de errores. | |
-| `telegram.commands_enabled` | booleano | `false` | Comandos entrantes (`/status`, `/risk`, ..., `/reset_risk`). | |
+| `telegram.commands_enabled` | booleano | `false` | Comandos entrantes de solo lectura en el bot de alertas (`/status`, `/portfolio`, `/pnl`, `/health`, `/alerts`, `/help` y las consultas de cuenta). Solo responde a `TELEGRAM_ALLOWED_USER_IDS` (chat privado o `TELEGRAM_CHAT_ID`); ver [RUNBOOK](RUNBOOK.md#telegram-comandos). | `true` |
+| `telegram.action_commands_enabled` | booleano | `false` | Comandos que cambian estado (`/reset_risk`). Necesita también `commands_enabled`. Activar las consultas no activa las acciones. | `false` |
+| `telegram.server_monitor_state_file` | string | `~/.local/state/berzerker-monitor/state.json` | Fichero de estado del monitor del servidor que leen `/health` y `/alerts` (`~` = home; vacío = no se lee). Debe coincidir con `state_file` de `config/server-monitor.yaml`. | |
 
 ### `observability`
 

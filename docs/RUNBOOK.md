@@ -108,7 +108,7 @@ El bot usa dos canales de Telegram con papeles distintos:
 
 | Canal | Variables (`.env` / fichero de `--env-file`) | Papel |
 | ----- | -------------------------------------------- | ----- |
-| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención. También recibe los comandos (`/status`, `/reset_risk`...). |
+| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención. También recibe los comandos (ver [Telegram: comandos](#telegram-comandos)). |
 | **reportes** (bot "Logs") | `TELEGRAM_REPORTS_BOT_TOKEN`, `TELEGRAM_REPORTS_CHAT_ID` (opcionales) | Informativo. Sin estas variables va al bot de alertas (respaldo). |
 
 Tabla de enrutado completa:
@@ -213,6 +213,93 @@ Dentro del bot, el puerto `Notifier` tiene `send(canal, texto)`.
 3. Cada envío correcto registra `telegram_sent` (nivel `debug`, solo con el canal, sin
    contenido). Con `logging.level: debug` se ve la entrega del aviso de arranque; los fallos
    salen siempre como `telegram_send_failed` / `telegram_api_error` (warn).
+
+## Telegram: comandos
+
+El bot de **alertas** también acepta comandos (getUpdates, long-poll). Se activan con
+`telegram.commands_enabled: true` (activo en `config/mainnet.yaml`). Reglas:
+
+- Solo responde a los ids de `TELEGRAM_ALLOWED_USER_IDS`, en el chat privado con el bot o en
+  el chat de alertas (`TELEGRAM_CHAT_ID`). Cualquier otro remitente o grupo se **ignora sin
+  respuesta** y queda en el log (`telegram_command_unauthorized`, como mucho una vez por
+  minuto y remitente). Sin ids permitidos no responde a nadie (`--check` lo avisa).
+- Límite por usuario: 1 comando por segundo y 10 por minuto; al pasarse responde una vez
+  `Demasiados comandos seguidos…` y luego descarta en silencio.
+- El offset de getUpdates se guarda en `data/state/telegram-commands.json` **antes** de
+  ejecutar cada comando: tras un reinicio no se repite ninguno. Los mensajes con más de
+  5 min (enviados con el bot parado) se descartan sin ejecutarse
+  (`telegram_command_stale_ignored`).
+- Todas las consultas son de **solo lectura** (ficheros de las carteras de papel, `/ready`,
+  avisos activos y el estado del monitor del servidor). La única acción es `/reset_risk`, que
+  además necesita `telegram.action_commands_enabled: true` (por defecto `false`, también en
+  mainnet): activar las consultas no activa las acciones.
+
+| Comando | Respuesta |
+| ------- | --------- |
+| `/help` | Lista de comandos; las acciones aparecen marcadas `(acción)` o `(acción, desactivada)`. |
+| `/status` | Entorno, modo, versión, tiempo en marcha, ready sí/no, nº de avisos activos (bot y servidor), estrategias activas. |
+| `/portfolio [trend\|funding\|combo]` | Pesos actuales y exposición bruta/neta de cada cartera (sin argumento, todas las activas). |
+| `/pnl [trend\|funding\|combo]` | Por cartera: capital papel, PnL del día, 7 días y total, DD máx (y actual), costes y funding acumulados. El combo cuenta desde su inicio. |
+| `/health` | Checks de `/ready` y salud del servidor: avisos del monitor del servidor y hace cuánto escribió su estado (aviso si > 10 min); si no hay fichero, solo `/ready`. |
+| `/alerts` | Avisos activos del bot (AlertMonitor) y del monitor del servidor, con desde cuándo. |
+| `/account`, `/positions`, `/trade <SÍMBOLO>`, `/trades`, `/config`, `/risk`, `/brackets` | Consultas de cuenta y posiciones (leen el exchange). |
+| `/reset_risk <motivo>` | **Acción**: libera el halt por pérdidas consecutivas (ver [RISK_POLICY](RISK_POLICY.md)). |
+
+El estado del monitor del servidor se lee de `telegram.server_monitor_state_file` (por
+defecto `~/.local/state/berzerker-monitor/state.json`, el mismo que `state_file` de
+`config/server-monitor.yaml`; vacío = no se lee). Solo cuentan los avisos ya notificados.
+
+Ejemplos (de los fixtures de `src/notifications/TelegramQueryCommands.test.ts`; en Telegram
+los bloques alineados salen en monoespaciado):
+
+```text
+📡 Estado
+Entorno mainnet · modo shadow
+Versión abc123def456
+En marcha desde hace 3,5 h (RUNNING)
+Ready: ✅ sí
+Avisos activos: 0 del bot · 0 del servidor
+Estrategias: trend-ensemble shadow · funding-xs shadow
+```
+
+```text
+📈 Tendencia (shadow) · 2026-12-10
+Exposición bruta 0,33× · neta +0,07×
+BTC  +20,0 %
+ETH  -13,0 %
+```
+
+```text
+📈 Tendencia (shadow) · desde 2026-12-01 · 10 días
+Capital       10.150,00 USDT (inicial 10.000,00)
+Día 12-10     +30,00 USDT  +0,30 %
+Semana (7 d)  +200,00 USDT  +2,01 %
+Total         +150,00 USDT  +1,50 %
+DD máx        2,09 % (actual 0,00 %)
+Costes        8,00 USDT
+Funding       1,23 USDT pagado
+```
+
+```text
+🩺 Salud
+Bot: ❌ no listo (/ready)
+✅ runtime
+❌ market_data  STALE:BTCUSDT
+Servidor: sin datos (el monitor del servidor no ha escrito su estado)
+```
+
+```text
+🚨 Avisos activos
+Bot
+• MARKET_DATA_STALE:BTCUSDT — desde hace 12 min (17/12 09:48 UTC)
+  BTCUSDT: sin datos
+Servidor
+• Disco casi lleno — desde hace 2,0 h (17/12 08:00 UTC)
+  / al 91 %
+```
+
+Para activar `/reset_risk` por Telegram (p. ej. en testnet): `telegram.action_commands_enabled:
+true` en el overlay y reiniciar. En mainnet usa `npm run risk:reset` en el servidor.
 
 ## Salud, readiness y alertas
 

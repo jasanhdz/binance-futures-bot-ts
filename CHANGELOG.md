@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — Comandos de consulta por Telegram
+
+- **Nuevas consultas** en el bot de alertas (solo lectura): `/status` (entorno, modo,
+  versión, tiempo en marcha, ready, avisos activos), `/portfolio [trend|funding|combo]`
+  (pesos y exposición bruta/neta), `/pnl` (capital papel, día, 7 días, total, DD máx, costes y
+  funding; el combo desde su inicio), `/health` (`/ready` + monitor del servidor) y
+  `/alerts` (avisos activos del bot y del servidor, con desde cuándo). `/help` se genera del
+  registro de comandos y marca las acciones.
+- **Autorización solo por `TELEGRAM_ALLOWED_USER_IDS`** (chat privado o `TELEGRAM_CHAT_ID`):
+  el resto se ignora sin respuesta y se registra (`telegram_command_unauthorized`). Antes,
+  cualquier miembro del chat de alertas podía consultar y los chats no autorizados recibían
+  `Unauthorized.`.
+- **Acciones separadas:** nueva clave `telegram.action_commands_enabled` (por defecto
+  `false`, `false` en mainnet) que gobierna `/reset_risk`. `config/mainnet.yaml` activa
+  `telegram.commands_enabled` (consultas) sin activar acciones.
+- **Sin repeticiones tras reiniciar:** el offset de getUpdates se persiste en
+  `data/state/telegram-commands.json` antes de ejecutar cada comando, y los mensajes de más
+  de 5 min se descartan. Límite de 1 comando/s y 10/min por usuario.
+- Respuestas en HTML de Telegram con todo valor dinámico escapado (antes `/help` y el resto
+  se enviaban como HTML sin escapar). Nueva clave `telegram.server_monitor_state_file`.
+  `--check` resume el estado de los comandos.
+
 ## Unreleased — Berzerker: mensajes de Telegram en español y aviso de arranque único
 
 - **Nombre:** `bot.name` pasa de `micro-burst` a `berzerker` (`config/base.yaml`, default del

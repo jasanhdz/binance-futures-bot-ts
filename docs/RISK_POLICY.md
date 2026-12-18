@@ -187,8 +187,10 @@ sobre el capital fijo; el drawdown, sobre la equity del libro.
 - Cada reset queda registrado en la tabla `micro_loss_commands` con motivo y actor
   (`RESET_LOSS_HALT`, `CLEAR_SYMBOL_BLOCKS`).
 
-`/reset_risk` requiere `telegram.commands_enabled: true`, que el mensaje venga de
-`TELEGRAM_CHAT_ID` **y** que el usuario esté en `TELEGRAM_ALLOWED_USER_IDS`.
+`/reset_risk` requiere `telegram.commands_enabled: true` **y**
+`telegram.action_commands_enabled: true` (por defecto `false`, también en mainnet), que el
+usuario esté en `TELEGRAM_ALLOWED_USER_IDS` y que escriba en privado al bot o en
+`TELEGRAM_CHAT_ID`.
 
 Antes de resetear: entender por qué se perdió (journals, historial, Telegram). Un reset
 no es una corrección.

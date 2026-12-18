@@ -257,10 +257,14 @@ símbolo en JSON), `SymbolStateRegistry.ts`,
 Telegram: `TelegramChannels.ts` (dos canales: `alerts`, lo que requiere atención, y
 `reports`, lo informativo, con respaldo al de alertas; API compartida
 `send(canal, texto)`, ver [RUNBOOK](RUNBOOK.md#telegram-dos-bots-alertas-y-reportes)),
-`TelegramAdapter.ts`, `TelegramBotCommandListener.ts`,
-`TelegramCommandRouter.ts` (autorización por chat y usuario), `TelegramCommandHandlers.ts`
-(`/help`, `/status`, `/account`, `/positions`, `/trade`, `/trades`, `/config`, `/risk`,
-`/brackets`, `/reset_risk`), `TradeNotifier.ts`, formateadores de mensajes.
+`TelegramAdapter.ts`, `TelegramBotCommandListener.ts` (getUpdates con offset persistido en
+`data/state/telegram-commands.json`), `TelegramCommandRouter.ts` (registro de comandos
+`TelegramCommandSpec`, autorización por `TELEGRAM_ALLOWED_USER_IDS`, límite por usuario,
+`/help` generado, puerta de acciones `telegram.action_commands_enabled`),
+`TelegramQueryCommands.ts` + `PortfolioQueryView.ts` (`/status`, `/portfolio`, `/pnl`,
+`/health`, `/alerts`, solo lectura), `AccountTelegramCommands.ts` y
+`TelegramCommandHandlers.ts` (`/account`, `/positions`, `/trade`, `/trades`, `/config`,
+`/risk`, `/brackets`, la acción `/reset_risk`), `TradeNotifier.ts`, formateadores de mensajes.
 
 ### `observability/`
 `FsLogger.ts` (consola + `history-YYYY-MM-DD.log`), black box de decisiones
