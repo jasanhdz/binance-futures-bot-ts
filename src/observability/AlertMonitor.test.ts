@@ -12,9 +12,6 @@ const GB = 1_073_741_824;
 const T0 = 1_700_000_000_000;
 
 const thresholds: AlertThresholds = {
-  marketDataStaleMs: 5 * MINUTE,
-  wsDisconnectedMs: 5 * MINUTE,
-  loopStalledMs: MINUTE,
   clockMaxOffsetMs: 1_000,
   clockSyncMaxAgeMs: 10 * MINUTE,
   diskMinFreeBytes: GB,
@@ -27,9 +24,7 @@ const thresholds: AlertThresholds = {
 function world() {
   const state = {
     now: T0,
-    btcAgeMs: 100 as number | undefined,
-    btcOpen: true,
-    lastTickAtMs: T0,
+    offsetMs: 10,
     /** Undefined = a healthy clock synced just now. */
     clock: undefined as { offsetMs: number; syncs: number; lastSyncAtMs: number } | undefined,
     freeBytes: 50 * GB,
@@ -38,28 +33,12 @@ function world() {
   };
   const collect = async (): Promise<HealthInputs> => ({
     nowMs: state.now,
-    runtime: {
-      status: 'RUNNING',
-      startedAtMs: T0 - MINUTE,
-      loopStartedAtMs: T0,
-      lastLoopTickAtMs: state.lastTickAtMs,
-    },
-    marketData: {
-      initialized: true,
-      symbols: [
-        {
-          symbol: 'BTCUSDT',
-          subscribed: true,
-          streamsOpen: state.btcOpen,
-          ...(state.btcAgeMs === undefined ? {} : { dataAgeMs: state.btcAgeMs }),
-        },
-      ],
-    },
-    clock: state.clock ?? { offsetMs: 10, syncs: 1, lastSyncAtMs: state.now },
+    runtime: { status: 'RUNNING', startedAtMs: T0 - MINUTE },
+    clock: state.clock ?? { offsetMs: state.offsetMs, syncs: 1, lastSyncAtMs: state.now },
     storage: [
       {
-        label: 'journals',
-        path: '/data/runtime',
+        label: 'data',
+        path: '/data',
         writable: true,
         freeBytes: state.freeBytes,
         totalBytes: 100 * GB,
@@ -104,98 +83,71 @@ describe('AlertMonitor', () => {
 
   it('raises once, deduplicates, repeats after the window and reports recovery', async () => {
     const { state, alerts, send, logger } = monitor();
-    state.btcAgeMs = 6 * MINUTE;
+    state.offsetMs = 2_000;
 
-    expect(keys(await alerts.check())).toEqual(['MARKET_DATA_STALE:BTCUSDT']);
+    expect(keys(await alerts.check())).toEqual(['CLOCK_OFFSET_TOO_LARGE']);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('🚨 ALERTA MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[0][0]).toContain('🚨 ALERTA CLOCK_OFFSET_TOO_LARGE');
     expect(logger.warn).toHaveBeenCalledWith(
       'health_alert_raised',
-      expect.objectContaining({ key: 'MARKET_DATA_STALE:BTCUSDT' }),
+      expect.objectContaining({ key: 'CLOCK_OFFSET_TOO_LARGE' }),
     );
 
     // Still active one check later: deduplicated.
     state.now += MINUTE;
-    state.btcAgeMs = 7 * MINUTE;
+    state.offsetMs = 2_100;
     await alerts.check();
     expect(send).toHaveBeenCalledTimes(1);
     expect(alerts.activeAlerts()).toEqual([
-      expect.objectContaining({ key: 'MARKET_DATA_STALE:BTCUSDT', sinceMs: T0 }),
+      expect.objectContaining({ key: 'CLOCK_OFFSET_TOO_LARGE', sinceMs: T0 }),
     ]);
 
     // Past repeat_after_ms: re-sent once.
     state.now = T0 + 60 * MINUTE;
-    state.lastTickAtMs = state.now;
     await alerts.check();
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][0]).toContain('SIGUE ACTIVA MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[1][0]).toContain('SIGUE ACTIVA CLOCK_OFFSET_TOO_LARGE');
 
-    // Data flows again: resolved.
+    // The offset is back to normal: resolved.
     state.now += MINUTE;
-    state.lastTickAtMs = state.now;
-    state.btcAgeMs = 50;
+    state.offsetMs = 20;
     expect(await alerts.check()).toEqual([]);
     expect(send).toHaveBeenCalledTimes(3);
-    expect(send.mock.calls[2][0]).toContain('✅ RESUELTA MARKET_DATA_STALE:BTCUSDT');
+    expect(send.mock.calls[2][0]).toContain('✅ RESUELTA CLOCK_OFFSET_TOO_LARGE');
     expect(logger.info).toHaveBeenCalledWith(
       'health_alert_resolved',
-      expect.objectContaining({ key: 'MARKET_DATA_STALE:BTCUSDT' }),
+      expect.objectContaining({ key: 'CLOCK_OFFSET_TOO_LARGE' }),
     );
     expect(alerts.activeAlerts()).toEqual([]);
   });
 
-  it('alerts a WebSocket only after it stays closed longer than the threshold', async () => {
-    const { state, alerts } = monitor();
-    state.btcOpen = false;
-    expect(await alerts.check()).toEqual([]);
-    state.now += 4 * MINUTE;
-    state.lastTickAtMs = state.now;
-    expect(await alerts.check()).toEqual([]);
-    state.now += 2 * MINUTE;
-    state.lastTickAtMs = state.now;
-    expect(keys(await alerts.check())).toEqual(['WS_DISCONNECTED:BTCUSDT']);
-    // Reopened: the timer restarts from zero.
-    state.btcOpen = true;
-    state.now += MINUTE;
-    state.lastTickAtMs = state.now;
-    expect(await alerts.check()).toEqual([]);
-    state.btcOpen = false;
-    state.now += MINUTE;
-    state.lastTickAtMs = state.now;
-    expect(await alerts.check()).toEqual([]);
-  });
-
-  it('detects a stalled loop, clock drift, low disk, a large directory and a restart loop', async () => {
+  it('detects clock drift, low disk, a large directory and a restart loop', async () => {
     const { state, alerts, send } = monitor();
     state.now += 2 * MINUTE;
-    state.btcAgeMs = 100;
     state.clock = { offsetMs: 2_500, syncs: 3, lastSyncAtMs: state.now };
     state.freeBytes = 0.5 * GB;
     state.dirBytes = 11 * GB;
     state.boots = 6;
 
     expect(keys(await alerts.check())).toEqual([
-      'LOOP_STALLED',
       'CLOCK_OFFSET_TOO_LARGE',
-      'DISK_FREE_LOW:journals',
-      'DISK_USAGE_HIGH:journals',
+      'DISK_FREE_LOW:data',
+      'DISK_USAGE_HIGH:data',
       'DIRECTORY_SIZE_HIGH:data_dir',
       'RESTART_LOOP',
     ]);
     // One Telegram message per evaluation, not one per alert.
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0].match(/🚨 ALERT/g)).toHaveLength(6);
+    expect(send.mock.calls[0][0].match(/🚨 ALERT/g)).toHaveLength(5);
   });
 
   it('walks directory sizes at most once per interval', async () => {
     const { state, alerts, directorySize } = monitor();
     await alerts.check();
     state.now += MINUTE;
-    state.lastTickAtMs = state.now;
     await alerts.check();
     expect(directorySize).toHaveBeenCalledTimes(1);
     state.now += 10 * MINUTE;
-    state.lastTickAtMs = state.now;
     await alerts.check();
     expect(directorySize).toHaveBeenCalledTimes(2);
   });
@@ -244,48 +196,27 @@ describe('AlertMonitor', () => {
 });
 
 describe('evaluateAlertConditions', () => {
-  it('gives the first clock sync and the first market data a grace period', () => {
+  it('gives the first clock sync a grace period', () => {
     const inputs: HealthInputs = {
       nowMs: T0 + MINUTE,
-      runtime: { status: 'RUNNING', startedAtMs: T0, loopStartedAtMs: T0, lastLoopTickAtMs: T0 },
-      marketData: {
-        initialized: true,
-        symbols: [{ symbol: 'BTCUSDT', subscribed: true, streamsOpen: true }],
-      },
+      runtime: { status: 'RUNNING', startedAtMs: T0 },
       clock: { offsetMs: 0, syncs: 0 },
       storage: [],
     };
-    const context = { disconnectedSinceMs: new Map(), directorySizes: [], recentBoots: 1 };
+    const context = { directorySizes: [], recentBoots: 1 };
     expect(evaluateAlertConditions(inputs, context, thresholds)).toEqual([]);
-    const later = {
-      ...inputs,
-      nowMs: T0 + 11 * MINUTE,
-      runtime: { ...inputs.runtime, lastLoopTickAtMs: T0 + 11 * MINUTE },
-    };
-    expect(keys(evaluateAlertConditions(later, context, thresholds))).toEqual([
-      'MARKET_DATA_STALE:BTCUSDT',
-      'CLOCK_NOT_SYNCED',
-    ]);
+    const later = { ...inputs, nowMs: T0 + 11 * MINUTE };
+    expect(keys(evaluateAlertConditions(later, context, thresholds))).toEqual(['CLOCK_NOT_SYNCED']);
   });
 
-  it('does not alert on market data or the loop before the runtime is running', () => {
+  it('still alerts storage problems while the runtime is starting', () => {
     const inputs: HealthInputs = {
       nowMs: T0 + 60 * MINUTE,
       runtime: { status: 'STARTING', startedAtMs: T0 },
-      marketData: {
-        initialized: true,
-        symbols: [{ symbol: 'BTCUSDT', subscribed: true, streamsOpen: true }],
-      },
       storage: [{ label: 'logs', path: '/logs', writable: false, error: 'EROFS' }],
     };
     expect(
-      keys(
-        evaluateAlertConditions(
-          inputs,
-          { disconnectedSinceMs: new Map(), directorySizes: [], recentBoots: 1 },
-          thresholds,
-        ),
-      ),
+      keys(evaluateAlertConditions(inputs, { directorySizes: [], recentBoots: 1 }, thresholds)),
     ).toEqual(['STORAGE_NOT_WRITABLE:logs']);
   });
 
@@ -294,8 +225,7 @@ describe('evaluateAlertConditions', () => {
     const now = Date.UTC(2026, 11, 17, 12);
     const base: HealthInputs = {
       nowMs: now,
-      runtime: { status: 'RUNNING', startedAtMs: now - DAY, lastLoopTickAtMs: now },
-      marketData: { initialized: true, symbols: [] },
+      runtime: { status: 'RUNNING', startedAtMs: now - DAY },
       storage: [],
       portfolios: [
         // Bar of the 15th processed after the 16th close: normal.
@@ -305,7 +235,7 @@ describe('evaluateAlertConditions', () => {
         { name: 'first-boot' },
       ],
     };
-    const context = { disconnectedSinceMs: new Map(), directorySizes: [], recentBoots: 1 };
+    const context = { directorySizes: [], recentBoots: 1 };
     expect(keys(evaluateAlertConditions(base, context, thresholds))).toEqual([
       'PORTFOLIO_STALE:stale',
       'PORTFOLIO_DISABLED:broken',

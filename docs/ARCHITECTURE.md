@@ -1,132 +1,93 @@
 # Arquitectura
 
-Un único proceso Node.js. Lee la configuración una vez al arrancar, se conecta a Binance
-USDT-M (REST + WebSockets), evalúa micro-burst para cada símbolo del universo y, solo en
-`mode: live`, envía órdenes protegidas por stop. En paralelo, y sin compartir nada con
-micro salvo el puerto del exchange, corren las estrategias de cartera **trend-ensemble** y
-**funding-xs** en shadow, más la **combinación H6** derivada de ambas (ver
-[Estrategias de cartera](#estrategias-de-cartera)). Todo lo que debe sobrevivir a un
-reinicio (intención de orden, propiedad de la posición, pérdidas) se escribe en disco
-**antes** de actuar.
+Un único proceso Node.js. Lee la configuración una vez al arrancar, sincroniza el reloj con
+Binance USDT-M y ejecuta las **estrategias de cartera diarias**: **trend-ensemble** y
+**funding-xs** en shadow (carteras de papel), la **combinación H6** derivada de ambas y,
+solo en testnet, el **libro live de trend-ensemble** (órdenes reales, ver
+[Ejecución real](#ejecución-real-live-solo-testnet)). Todo lo que debe sobrevivir a un
+reinicio (diario de cada cartera, intención de cada orden live, latch del kill switch) se
+escribe en disco **antes** de actuar.
+
+Micro-burst (la estrategia de corto plazo con su camino de órdenes por operación, journals,
+ledger de pérdidas y supervisión de posiciones) se retiró en diciembre de 2026
+([ADR 0009](decisions/0009-archive-micro-burst.md)); su código está en la etiqueta git
+`archive/micro-burst-20261217`.
 
 ## Flujo de datos y decisiones
 
 ```mermaid
 flowchart TD
   subgraph Binance
-    WSM[WS mercado: depth, aggTrade, kline]
-    REST[REST /fapi]
-    UDS[WS user-data: listenKey]
+    PUB[REST público /fapi: klines 1h, fundingRate, time]
+    SIGNED[REST firmado /fapi: cuenta, órdenes, algo stops]
   end
 
-  WSM --> HUB[CombinedMarketDataHub<br/>backoff + rotación 23 h]
-  HUB --> OB[OrderBookDataPlane<br/>SynchronizedOrderBook]
-  HUB --> AT[AggTradeDataPlane<br/>RollingAggTradeBuffer]
-  HUB --> CD[CandleDataPlane 1m/3m/5m]
-  REST -. snapshots / warm-up .-> OB
-  REST -. warm-up / recuperación .-> CD
-
-  OB & AT & CD --> MBR[MicroBurstRuntime<br/>evaluación cada 5 s por símbolo]
-  MBR --> STRAT[MicroBurstStrategy<br/>dominio puro]
-  STRAT -->|shadow| SHADOW[ShadowTradingEngine<br/>paper trades + journals]
-  STRAT -->|live: intención| MEE[MicroEntryExecutor]
-  MEE --> RISK[RiskEngine<br/>admisión + PositionSizing]
-  RISK --> MEE
-  MEE --> OES[OrderExecutionService]
-  OES --> EJ[(entry journal)] --> REST
-  OES --> SJ[(stop journal)] --> REST
-
-  UDS --> ACC[AccountState<br/>saldos, posiciones, órdenes]
-  REST -. semilla / reconciliación .-> ACC
-  ACC -->|fill de stop / posición cerrada| LOOP
-
-  LOOP[SupervisionLoop<br/>tick runtime.tick_interval_ms] --> SUP[PositionSupervisor]
-  SUP --> PM[MicroBurstPositionManager<br/>política de salida]
-  PM -->|MOVE_STOP| SJ
-  PM -->|CLOSE| CJ[(close journal)] --> REST
-  SUP --> SETTLE[SettlementReconciler]
-  SETTLE --> LEDGER[(net-loss ledger SQLite)]
-  LEDGER -->|halt| RISK
+  RT[BotRuntime<br/>reloj, cuenta, aviso de arranque] --> SCHED
+  SCHED[DailyPortfolioScheduler<br/>00:00 UTC + rebalance_delay_ms] --> TREND[TrendEnsembleShadow]
+  SCHED --> XS[FundingXsShadow]
+  SCHED --> COMBO[ComboTrendFundingShadow]
+  PUB --> SRC[PublicDailyMarketDataSource<br/>caché en data/&lt;cartera&gt;/market]
+  SRC --> TREND & XS
+  TREND --> TDAYS[(trend-ensemble/days.jsonl → state.json)]
+  XS --> XDAYS[(funding-xs/days.jsonl → state.json)]
+  TDAYS & XDAYS --> COMBO
+  COMBO --> CDAYS[(combo-trend-funding/days.jsonl → state.json)]
+  TDAYS -->|últimos pesos| LIVE[TrendLiveExecutor<br/>solo testnet]
+  LIVE --> J[(trend-ensemble/live/orders.jsonl<br/>INTENT antes de enviar)]
+  LIVE --> SIGNED
+  RT --> HEALTH[HealthProbe + AlertMonitor<br/>/health /ready, avisos]
 ```
 
-Lectura del diagrama:
+1. **Arranque.** `BotRuntime` arranca la sesión del exchange (mide el desfase del reloj con
+   `GET /fapi/v1/time`; toda petición firmada usa ese reloj), lee el resumen de la cuenta y
+   las posiciones abiertas, envía **un** aviso de arranque por Telegram y arranca las
+   carteras.
+2. **Carteras.** Cada cartera tiene su `DailyPortfolioScheduler`: tras cada cierre diario
+   (y al arrancar, para recuperar días perdidos) descarga velas 1h y funding públicos,
+   decide pesos objetivo con su dominio congelado y ejecuta en papel. Ver
+   [Estrategias de cartera](#estrategias-de-cartera).
+3. **Live (solo testnet).** Con `strategies.trend_ensemble.mode: live`, el mismo trabajo
+   diario llama después a `TrendLiveExecutor`, que lleva la cuenta hacia los pesos del libro
+   de papel con órdenes reales.
+4. **Salud.** `HealthProbe` reúne el estado del runtime, el reloj, el disco y las carteras;
+   `/ready` y `AlertMonitor` lo evalúan (ver [Salud y alertas](#salud-y-alertas)).
 
-1. **Datos de mercado.** `SharedMarketDataRuntime` abre una sola suscripción por símbolo y
-   la comparte mediante *leases*. El libro se sincroniza con snapshot REST + diffs WS
-   enlazados por secuencia; los aggTrades forman una ventana continua de 5 min; las velas
-   1m/3m/5m llegan por WS con calentamiento y recuperación por REST.
-2. **Evaluación.** `MicroBurstRuntime` construye el contexto (niveles S/R, momentum, presión
-   del libro, contexto BTC, flujo) y llama al dominio puro `MicroBurstStrategy.evaluate`
-   cada 5 s por símbolo. Cada decisión se clasifica y, según
-   `observability.decision_blackbox`, se guarda en la black box (+ telemetría) o solo se
-   cuenta en el resumen periódico (ver [Black box de decisiones](#black-box-de-decisiones)).
-3. **Shadow.** Las intenciones se convierten en operaciones simuladas con costes modelados
-   (`src/execution/shadow/`). Nada llega a Binance.
-4. **Live.** `MicroEntryExecutor` toma el lock del símbolo, pide admisión y tamaño al
-   `RiskEngine`, y `OrderExecutionService` envía la orden de mercado y el stop a través de
-   los journals durables.
-5. **Cuenta.** El user-data stream mantiene `AccountState` (saldos, posiciones, órdenes);
-   REST sigue siendo la fuente de verdad y lo re-siembra periódicamente.
-6. **Supervisión.** `SupervisionLoop` revisa cada tick los símbolos con posición o
-   recuperación pendiente; `PositionSupervisor` confirma el stop y aplica la política de
-   salida. Al cerrar, `SettlementReconciler` registra el PnL neto verificado en el ledger,
-   que puede latchear el halt por pérdidas consecutivas.
+**Posiciones externas.** El bot no adopta ni protege posiciones que no abrió. Al arrancar
+con llaves, lee todas las posiciones abiertas de la cuenta; las que no pertenecen al libro
+live de trend se registran (`external_positions_unmanaged`, warning) y aparecen en el aviso
+de arranque ("el bot no las gestiona ni les pone stop").
 
 ## Carpetas de `src/`
 
 Regla general: cada carpeta tiene una responsabilidad; `bootstrap/` es la única que
-conoce a todas (raíz de composición, sin lógica). El dominio de la estrategia no hace I/O.
+conoce a todas (raíz de composición, sin lógica). El dominio de las estrategias no hace I/O.
 
 ### `main.ts`
 Argumentos (`--config`, `--env-file`, `--check`, `--help`), carga de config + secretos,
-banner de arranque, señales `SIGINT`/`SIGTERM` (parada ordenada con límite de 15 s).
+banner de arranque, servidor de diagnóstico, señales `SIGINT`/`SIGTERM` (parada ordenada con
+límite de 15 s).
 
 ### `bootstrap/`
-Raíz de composición: construye y conecta todo. `ApplicationInfrastructure.ts` (logger,
-exchange, Telegram, state store), `StrategyComposition.ts` (journals, ledger, runtime),
-`TradingComposition.ts` (todo el grafo de trading), `Durable*Composition.ts` (ficheros de
-journal), `MicroNetLossComposition.ts` (ruta y permisos del ledger),
-`CommandComposition.ts` (comandos Telegram), `TrendEnsembleComposition.ts` (cartera de
-papel de trend-ensemble y su programador), `FundingXsComposition.ts` (cartera de papel de
-funding-xs), `ComboTrendFundingComposition.ts` (combinación H6), `StartupCheck.ts` (`--check` offline),
-`StartupBanner.ts`.
+Raíz de composición: `ApplicationInfrastructure.ts` (logger, Telegram, migración de layout,
+exchange), `StrategyComposition.ts` (las tres carteras y el `BotRuntime`),
+`TrendEnsembleComposition.ts`, `FundingXsComposition.ts`, `ComboTrendFundingComposition.ts`,
+`HealthComposition.ts` (probe, `/health`, `/ready`, `AlertMonitor`, historial de
+arranques), `CommandComposition.ts` (comandos de Telegram), `StateComposition.ts` (migración
+de layout), `StartupCheck.ts` (`--check` offline), `StartupBanner.ts`.
 
 ### `config/`
 `schema.ts` (zod: única fuente de claves, tipos y defaults), `loadConfig.ts` (YAML →
 `BotConfig` congelado + sha256), `secrets.ts` (único lector de `process.env`), `views.ts`
-(mapeos puros YAML → formas del runtime), `TradingSettings.ts` (vista inmutable para el
-runtime), `paths.ts` (`runtime.data_dir`, `logging.dir`), `buildInfo.ts` (commit git, solo
-trazabilidad), `configCheck.ts` (`npm run config:check`).
+(mapeos puros YAML → formas del runtime), `paths.ts` (`runtime.data_dir`, `logging.dir`),
+`buildInfo.ts` (commit git, solo trazabilidad), `configCheck.ts` (`npm run config:check`).
 
 ### `runtime/`
-Ciclo de vida. `BotRuntime.ts` (arranque: journals y reconciliación antes de leer el
-exchange; parada: cerrar admisión, drenar tareas, flush; watchdog),
-`SupervisionLoop.ts`, `StrategyRuntimeCoordinator.ts` (crea el runtime de mercado y de
-micro-burst), `DailyPortfolioScheduler.ts` (dispara las estrategias de cartera tras cada
-cierre diario y recupera días perdidos), `RuntimeTasks.ts` (seguimiento de tareas en curso), `RuntimeShutdown.ts`,
-`StartupIdentity.ts`, `StartupReport.ts`.
+`BotRuntime.ts` (arranque, parada, latido, instantáneas y diagnóstico),
+`DailyPortfolioScheduler.ts` (dispara cada cartera tras el cierre diario, reintenta y
+recupera días perdidos), `StartupReport.ts` (aviso de arranque), `StartupIdentity.ts`.
 
 ### `strategies/`
-Contratos genéricos de estrategia (`EntryStrategy.ts`, `PortfolioStrategy.ts`, `StrategyContracts.ts`,
-`StrategyIdentity.ts`, `StrategyDecision.ts`, `StrategyExecution.ts`,
-`StrategyLifecyclePolicy.ts`, `StrategyPositionOwnership.ts`, `StrategyRouter.ts`,
-`PositionManagerRouter.ts`, `MicroBurstLegacy.ts` para ids persistidos antiguos).
-
-`strategies/micro-burst/`:
-
-- `domain/` — lógica pura y determinista: `MicroBurstStrategy.ts` (contrato y
-  `evaluate`), `MicroBurstReactionEntryPolicy.ts` (señal), `MicroBurstEntryPolicy.ts`
-  (geometría stop/objetivo/R:R), `MicroBurstSupportResistance.ts`,
-  `MicroBurstMomentumAnalyzer.ts`, `MicroBurstBookPressureAnalyzer.ts`,
-  `BtcMicroContextProvider.ts`, `MicroBurstExitPolicy.ts` + `MicroBurstExitIntelligence.ts`
-  (salidas), `MicroBurstTradePolicy.ts` (política congelada por operación, con digest),
-  `MicroBurstContextualRiskPolicy.ts`, `MicroBurstTypes.ts` (tipos y
-  `defaultMicroBurstConfig`).
-- `application/` — adaptadores: `MicroBurstRuntime.ts` (bucle de evaluación, shadow),
-  `MicroBurstEvaluator.ts`, `MicroBurstLiveSizing.ts` (tamaño final con evidencia del
-  exchange), `MicroBurstPositionManager.ts` (aplica la política de salida a una posición).
-- `telemetry/` — journals de señales/resultados, captura prospectiva de salidas,
-  almacenamiento SQLite del archivo de mercado.
+`PortfolioStrategy.ts` (contrato: pesos objetivo por símbolo a partir de barras cerradas).
 
 `strategies/trend-ensemble/`:
 
@@ -134,20 +95,19 @@ Contratos genéricos de estrategia (`EntryStrategy.ts`, `PortfolioStrategy.ts`, 
   `research/`: `TrendEnsembleDefinition.ts` (reglas, tamaño, costes, U12, día ancla,
   huella), `TrendSignals.ts` (tsmom, Donchian, cruce de EMAs, promedio),
   `TrendSizing.ts` (covarianza, objetivo de volatilidad, tope bruto, banda de no-operar),
-  `TrendBars.ts` (velas 1h → días UTC completos, panel con relleno), `TrendPaperBook.ts`
-  (contabilidad de papel paso a paso como el motor de research),
-  `TrendEnsembleStrategy.ts` (implementa `PortfolioStrategy`).
-- `application/` — `TrendMarketDataSource.ts` (velas 1h y funding públicos con caché en
-  disco), `TrendPaperStore.ts` (estado y diario durables), `TrendEnsembleShadow.ts`
-  (ejecutor shadow: liquidar el día, decidir, ejecutar en la apertura siguiente). Los tres
-  son nombres de trend sobre las piezas compartidas de `strategies/portfolio/`.
+  `TrendBars.ts`, `TrendPaperBook.ts`, `TrendEnsembleStrategy.ts` (implementa
+  `PortfolioStrategy`), `TrendRebalancePlanner.ts` y `TrendPortfolioRisk.ts` (libro live).
+- `application/` — `TrendMarketDataSource.ts`, `TrendPaperStore.ts`, `TrendEnsembleShadow.ts`
+  (nombres de trend sobre las piezas compartidas de `strategies/portfolio/`),
+  `TrendLiveExecutor.ts`, `TrendLiveStore.ts` (estado, journal de órdenes, seguimiento,
+  latch del kill switch), `TrendOrderErrors.ts`.
 
 `strategies/portfolio/` (compartido por las carteras diarias; no es una estrategia):
 
 - `domain/` — `DailyBars.ts` (velas 1h → días UTC completos, panel con relleno),
   `PaperBook.ts` (contabilidad de papel paso a paso como el motor de research),
   `PortfolioCosts.ts` (modelo de costes), `Rebalance.ts` (tope bruto, banda de no-operar,
-  redondeo de marcas de funding). `TrendBars.ts`/`TrendPaperBook.ts` los reexportan.
+  redondeo de marcas de funding).
 - `application/` — `PublicDailyMarketDataSource.ts` (velas 1h y funding públicos con caché
   en disco), `PaperPortfolioStore.ts` (estado y diario durables), `DurableFiles.ts`,
   `DailyPaperPortfolio.ts` (bucle diario idempotente: liquidar, decidir, ejecutar).
@@ -155,250 +115,91 @@ Contratos genéricos de estrategia (`EntryStrategy.ts`, `PortfolioStrategy.ts`, 
 `strategies/funding-xs/`:
 
 - `domain/` — `FundingXsDefinition.ts` (la candidata congelada `xs-7d-r1d`, fuente única
-  que reexporta `research/backtest/frozenCandidates.ts`), `FundingCarry.ts` (funding
-  acumulado de la ventana, compartido con research), `FundingXsStrategy.ts` (implementa
-  `PortfolioStrategy`; lee el funding de `PortfolioHistory.funding`).
+  que reexporta `research/backtest/frozenCandidates.ts`), `FundingCarry.ts`,
+  `FundingXsStrategy.ts` (implementa `PortfolioStrategy`).
 - `application/` — `FundingXsShadow.ts` (la cartera diaria compartida con esta candidata).
 
 `strategies/combo-trend-funding/`:
 
-- `domain/ComboTrendFunding.ts` — construcción congelada de H6 (pesos inversos a la
-  volatilidad, coste de reasignación), pura.
-- `application/ComboTrendFundingShadow.ts` — cartera derivada: lee los diarios de las dos
-  carteras de papel y persiste la combinación.
+- `domain/ComboTrendFunding.ts` — construcción congelada de H6, pura.
+- `application/ComboTrendFundingShadow.ts` — cartera derivada de los dos diarios de papel.
 
 ### `risk/`
-`RiskEngine.ts` (admisión + reserva de hueco + tamaño), `PositionSizing.ts` (fórmula pura),
-`StrategyRiskSessionService.ts` (trades/día, balance de inicio del día, cooldown),
-`StrategyRiskLedger.ts`, `ConsecutiveLossTracker.ts`, `SizingEngine.ts` (redondeo de
-cantidades), `RiskResetCli.ts` (`npm run risk:reset`).
-
-### `execution/`
-`MicroEntryExecutor.ts` (flujo de entrada live y última comprobación antes de enviar),
-`OrderExecutionService.ts` (orden de mercado + stop protector),
-`DurableEntryCoordinator.ts`, `DurableStopCoordinator.ts`, `DurableCloseCoordinator.ts`,
-`ExecutionJournal.ts` (JSONL con fsync y lock de escritor único), `MicroEntryRecords.ts`.
-`shadow/` contiene el motor de paper trading y sus journals.
-
-### `positions/`
-`PositionSupervisor.ts` (por símbolo: stop primero, luego estrategia),
-`MicroExitContext.ts`, `MicroPositionActions.ts` (cerrar / mover stop vía journals),
-`PositionProtectionService.ts` (confirmación y restauración de stops),
-`PositionRecoveryService.ts` (recuperación tras reinicio y adopción de posiciones
-manuales), `MicroEntryRecoveryService.ts`, `MicroHistoricalCloseService.ts`,
-`SettlementReconciler.ts` (PnL neto → ledger), `CloseAccounting.ts` (registro único del
-cierre), `StrategyPositionLifecycleCore.ts` + `ProfitGuardian.ts` (brackets, break-even y
-trailing para posiciones **no** micro), `PositionOwnership.ts`.
-
-### `market-data/`
-`SharedMarketDataRuntime.ts`, `CombinedMarketDataHub.ts` (WS combinado con reconexión),
-`WebSocketManager.ts`, `OrderBookDataPlane.ts` + `SynchronizedOrderBook.ts` +
-`DepthSnapshotCoordinator.ts` (snapshots espaciados), `AggTradeDataPlane.ts` +
-`RollingAggTradeBuffer.ts`, `CandleDataPlane.ts` + `MarketDataCandleProvider.ts` +
-`CandleIntegrity.ts`, `BenchmarkMarketData.ts` (BTC), `LiquidityVoidDetector.ts` +
-`SharedLiquidityState.ts` (estrés de liquidez), `MarketSnapshotProvider.ts`.
-`OrderBookSide.ts`: un lado del libro como arrays ordenados (peor → mejor), acotado a
-`market_data.book_max_levels_per_side` (ver "Memoria acotada").
+`RiskResetCli.ts` (`npm run risk:reset -- --trend`: ver o liberar el latch del kill switch
+del libro live). Los límites de cartera viven en `strategies/trend-ensemble/domain/TrendPortfolioRisk.ts`.
 
 ### `exchange/`
-`Exchange.ts` (puertos: lo que el resto del código puede pedir al exchange),
-`BinanceAdapter.ts` (implementación), `binance/` (cliente REST USD-M propio, ver abajo),
-`SignedClient.ts` (`recvWindow` y recuperación de -1021 sobre el cliente),
-`ServerClock.ts` (offset con el servidor, -1021), `RequestQueue.ts` (carril prioritario para órdenes),
-`rate-limit.ts` + `shared-binance-rate-limit.js` (presupuesto de peso compartido entre
-procesos), `MetadataCache.ts`, `format.ts` (cantidades/precios como decimales exactos),
-`UserDataStream.ts`, `AccountState.ts`, `ReadOnlyAuditedExchange.ts` (vista de solo
-lectura para la estrategia), `PublicOnlyExchange.ts` (shadow/off sin claves: solo datos
-públicos, cuenta de papel local y ninguna llamada firmada; lo conecta
-`ApplicationInfrastructure`), `TestnetFaultInjection.ts` (decoradores de `testnet_faults`:
-puerto `Exchange`, fábricas de WebSocket y reloj local; solo los conecta
-`ApplicationInfrastructure` en testnet, ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)).
+`Exchange.ts` (puertos: `Exchange` = sesión + resumen de cuenta + historia pública;
+`PortfolioTradingPort` = lo único que envía órdenes), `BinanceAdapter.ts`
+(implementación), `binance/` (cliente REST USD-M propio, ver abajo), `SignedClient.ts`
+(`recvWindow` y recuperación de -1021), `ServerClock.ts` (offset con el servidor),
+`RequestQueue.ts` (carril prioritario para órdenes), `rate-limit.ts` +
+`shared-binance-rate-limit.js` (presupuesto de peso compartido entre procesos),
+`MetadataCache.ts`, `format.ts` (cantidades/precios como decimales exactos),
+`PublicOnlyExchange.ts` (shadow/off sin llaves: solo datos públicos, cuenta de papel local y
+ninguna llamada firmada), `TestnetFaultInjection.ts` (`testnet_faults.clock_skew_ms`).
 
 **Cliente Binance propio (`exchange/binance/`)**, sin dependencias externas
-([ADR 0007](decisions/0007-own-binance-client.md)):
+([ADR 0007](decisions/0007-own-binance-client.md)): `RestClient.ts` (peticiones públicas y
+firmadas sobre `fetch`; la firma es HMAC-SHA256 de la cadena exacta enviada, con `timestamp`
+del `ServerClock`), `errors.ts` (`BinanceApiError` con estado HTTP, código Binance y clase:
+`rate_limited`, `ip_banned`, `timestamp`, `auth`, `server`, `rejected`), `UsdmClient.ts`
+(endpoints tipados) y `types.ts`. Las órdenes algo van por `RestClient` desde
+`BinanceAdapter.signedRaw`.
 
-- `RestClient.ts`: peticiones públicas, con API key (listenKey) y firmadas sobre el
-  `fetch` global. La firma es HMAC-SHA256 de la cadena de parámetros exacta que se envía
-  (`timestamp` al final, tomado de `ServerClock` en cada envío); en POST los parámetros van
-  en el cuerpo `x-www-form-urlencoded`. No encola ni reintenta: la prioridad (carril de
-  órdenes), el presupuesto de peso compartido, el enfriamiento por 418/429, `recvWindow` y
-  el reintento tras -1021 los ponen `BinanceExchange.enqueue`, `SignedClient` y
-  `ServerClock`, como antes.
-- `errors.ts`: `BinanceApiError` con estado HTTP, código Binance, `msg` y `Retry-After`
-  (nunca la query firmada), con la forma que leen los clasificadores existentes
-  (`code`, `response.data.code`, `status`) y una clase (`rate_limited`, `ip_banned`,
-  `timestamp`, `auth`, `server`, `rejected`).
-- `UsdmClient.ts`: los 26 endpoints que usa el adaptador (`USDM_ENDPOINTS`), con los
-  nombres y formas de resultado de la antigua `binance-api-node`, más tipos en `types.ts`.
-  Los endpoints sin método (órdenes algo, comisión, órdenes algo abiertas) van por
-  `RestClient` desde `BinanceAdapter.signedRaw`.
-- Los streams de mercado (profundidad diferencial, aggTrade, kline) los sirve
-  `market-data/CombinedMarketDataHub` (reconexión con backoff y jitter, rotación antes de
-  24 h; el `ping` del servidor lo contesta `ws` automáticamente) y la cuenta,
-  `UserDataStream`; ninguno dependía de la librería.
-
-### `ops/`
-CLIs de operador del kit de validación en testnet: `TestnetForceEntry*.ts`
-(`npm run ops:testnet:force-entry`: una entrada sintética por `MicroEntryExecutor.open`
-sobre el runtime compuesto normal) y `TestnetSessionReport*.ts`
-(`npm run ops:testnet:report`: PASS/FAIL/NOT-SEEN a partir de los logs JSON);
-`UnlockJournals*.ts` (`npm run ops:unlock-journals`) y `MigrateStateCli.ts`
-(`npm run ops:migrate-state`: plan/aplicación de la migración de layout).
+### `market-data/`
+`MarketData.ts`: tipos del puerto histórico público (`HistoricalMarketDataPort`, velas y
+eventos de funding).
 
 ### `persistence/`
-`StateLayout.ts` (rutas del layout v2), `migrations/` (migración versionada del layout,
-ver [Persistencia](#migración-de-layout-v1--v2)), `FsStateStore.ts` (estado global y por
-símbolo en JSON), `SymbolStateRegistry.ts`,
-`MicroBurstNetLossLedger.ts` (SQLite), `MicroUtcClock.ts`, `TradeHistoryLogger.ts` +
-`ClosedTradeHistoryReader.ts`, `StrategyLossStateStore.ts` + `StrategyLossStateRegistry.ts`,
-`TradeOwnership.ts`, `TradeProvenance.ts`.
+`StateLayout.ts` (versión del layout, hoy 3) y `migrations/` (migración versionada, ver
+[Migraciones de layout](#migraciones-de-layout)).
 
 ### `notifications/`
 Telegram: `TelegramChannels.ts` (dos canales: `alerts`, lo que requiere atención, y
 `reports`, lo informativo, con respaldo al de alertas; API compartida
 `send(canal, texto)`, ver [RUNBOOK](RUNBOOK.md#telegram-dos-bots-alertas-y-reportes)),
 `TelegramAdapter.ts`, `TelegramBotCommandListener.ts` (getUpdates con offset persistido en
-`data/state/telegram-commands.json`), `TelegramCommandRouter.ts` (registro de comandos
-`TelegramCommandSpec`, autorización por `TELEGRAM_ALLOWED_USER_IDS`, límite por usuario,
-`/help` generado, puerta de acciones `telegram.action_commands_enabled`),
-`TelegramQueryCommands.ts` + `PortfolioQueryView.ts` (`/status`, `/portfolio`, `/pnl`,
-`/health`, `/alerts`, solo lectura), `AccountTelegramCommands.ts` y
-`TelegramCommandHandlers.ts` (`/account`, `/positions`, `/trade`, `/trades`, `/config`,
-`/risk`, `/brackets`, la acción `/reset_risk`), `TradeNotifier.ts`, formateadores de mensajes.
+`data/telegram-commands.json`; menú de comandos con `setMyCommands`),
+`TelegramCommandRouter.ts` (registro de comandos `TelegramCommandSpec`, autorización por
+`TELEGRAM_ALLOWED_USER_IDS`, límite por usuario, `/help` y menú generados, puerta de acciones
+`telegram.action_commands_enabled`), `TelegramQueryCommands.ts` + `PortfolioQueryView.ts`
+(`/status`, `/portfolio`, `/pnl`, `/health`, `/alerts`, solo lectura),
+`AccountTelegramCommands.ts` y `TelegramCommandHandlers.ts` (`/account`, `/config` y la acción
+`/reset_risk`, que libera el latch de trend-ensemble live), `StartupMessage.ts` (aviso de
+arranque), `PortfolioSummaryMessage.ts` (resúmenes diarios), `StatusMessageFormatter.ts`.
 
 ### `observability/`
-`FsLogger.ts` (consola + `history-YYYY-MM-DD.log`), black box de decisiones
-(`StrategyDecisionBlackBox.ts`, `DecisionBlackBoxPolicy.ts`, `Jsonl*Sink.ts`,
-`RotatingJsonlWriter.ts`, `JsonlRetentionSweeper.ts`), telemetría
-(`StrategyTelemetryBus.ts`), `EntryGateDiagnostics.ts`, servidor de diagnóstico HTTP
-(`MarketDataDiagnosticsServer.ts`: `GET /diagnostics/market-data`, `GET /health`,
-`GET /ready`), salud y alertas: `HealthProbe.ts` (recoge el estado: diagnóstico del runtime,
-reloj del servidor, escritura y espacio en disco), `HealthChecks.ts` (veredicto puro de
-readiness), `AlertMonitor.ts` (avisos periódicos deduplicados a log y Telegram, sección
-`alerts`) y `BootHistory.ts` (contador de arranques en `data_dir/boot-history.json`). Se
-conectan en `bootstrap/HealthComposition.ts`.
+`FsLogger.ts` (consola + `history-YYYY-MM-DD.log`), `DiagnosticsServer.ts`
+(`GET /diagnostics/runtime`, `GET /health`, `GET /ready`; `/diagnostics/market-data` es un
+alias obsoleto), `HealthProbe.ts` (estado del runtime y de las carteras, reloj, escritura y
+espacio en disco), `HealthChecks.ts` (veredicto puro de readiness), `AlertMonitor.ts` (avisos
+periódicos deduplicados a log y Telegram) y `BootHistory.ts` (contador de arranques en
+`data_dir/boot-history.json`).
+
+### `ops/`
+`MigrateStateCli.ts` (`npm run ops:migrate-state`: plan/aplicación de la migración de
+layout); `server-monitor/` (daemon pm2 aparte `ops:server-monitor`: salud del host,
+`config/server-monitor.yaml`; `--once` es de solo lectura).
 
 ### `shared/` y `testing/`
-`shared/`: `KeyedMutex.ts`, `types.ts` (incluye `BotState`), `TechnicalIndicators.ts`.
-`testing/`: utilidades solo para tests (`OfflineTestSetup.ts` elimina credenciales y
-simula dotenv; fixtures; `sim/`: exchange Binance en memoria y arnés end-to-end sobre la
-composición real, ver [CONTRIBUTING.md](../CONTRIBUTING.md)). No se compila en el build.
+`shared/`: `KeyedMutex.ts`, `spanishFormat.ts`, `stepMath.ts`. `testing/`: utilidades solo
+para tests (`OfflineTestSetup.ts` elimina credenciales y simula dotenv; fixtures de config,
+layout heredado y trend; `sim/`: exchange Binance en memoria del `PortfolioTradingPort` y el
+e2e del libro live). No se compila en el build.
 
-## Ciclo de vida de una operación (live)
-
-```mermaid
-sequenceDiagram
-  participant MBR as MicroBurstRuntime
-  participant MEE as MicroEntryExecutor
-  participant RE as RiskEngine
-  participant OES as OrderExecutionService
-  participant J as Journals (entry/stop/close)
-  participant BX as Binance
-  participant SUP as SupervisionLoop + PositionSupervisor
-  participant SR as SettlementReconciler + ledger
-
-  MBR->>MEE: intención (lado, stop estructural, objetivo)
-  MEE->>MEE: lock del símbolo (tryAcquire) + reserva de hueco
-  MEE->>RE: assessEntry (halt, cooldown, límites, pérdida diaria, liquidez)
-  RE-->>MEE: permitido
-  MEE->>RE: planPosition (riesgo por operación → apalancamiento mínimo)
-  MEE->>OES: intención con apalancamiento
-  OES->>BX: margen ISOLATED / leverage (no-op si ya coincide en caché)
-  OES->>OES: tamaño final con evidencia (comisión, tiers, libro visible)
-  OES->>J: PREPARED (clientOrderId) + fsync
-  OES->>BX: MARKET (respuesta RESULT)
-  OES->>J: resultado
-  OES->>J: stop PREPARED
-  OES->>BX: STOP_MARKET reduce-only
-  alt stop rechazado o sin confirmar tras max_unprotected_ms
-    MEE->>J: cierre MARKET reduce-only
-    MEE->>MEE: bloquear símbolo block_symbol_after_stop_failure_ms + alerta
-  else protegido
-    MEE->>MEE: persistir propiedad (state/symbols/SYMBOL.json) + historial
-  end
-  loop cada tick
-    SUP->>BX: confirmar stop
-    SUP->>SUP: política de salida (HOLD / MOVE_STOP / CLOSE)
-    SUP->>J: mover stop o cerrar
-  end
-  BX-->>SUP: ORDER_TRADE_UPDATE / ACCOUNT_UPDATE (supervisión inmediata)
-  SUP->>SR: posición cerrada
-  SR->>BX: fills, comisiones, funding
-  SR->>SR: PnL neto → ledger (puede latchear el halt)
-```
-
-Paso a paso:
-
-1. `MicroBurstRuntime` evalúa y, si hay intención y `mode: live`, llama a
-   `MicroEntryExecutor.open`.
-2. Comprobaciones previas: admisión abierta, settlement no bloqueado, capacidades del
-   exchange, `mode: live` y símbolo habilitado, símbolo no bloqueado por fallo de stop, PnL
-   del cierre anterior verificado, sin reconciliaciones de seguridad pendientes.
-3. Lock del símbolo (`KeyedMutex.tryAcquire`, si está ocupado se descarta) y reserva
-   síncrona de hueco (`RiskEngine.reserveEntry`, cuenta entradas en vuelo).
-4. Admisión (`RiskEngine.assessEntry`) y plan de tamaño/apalancamiento
-   (`RiskEngine.planPosition`). Ver [RISK_POLICY.md](RISK_POLICY.md).
-5. `OrderExecutionService`: ajusta margen/apalancamiento, recalcula el tamaño final con
-   evidencia del exchange (`MicroBurstLiveSizing`), rechaza si ya hay posición, envía la
-   orden de mercado por el journal de entrada, cruza el fill con la posición y coloca el
-   stop por el journal de stops. Justo antes de enviar, `isEntryCurrent` revalida la
-   admisión y la frescura del libro.
-6. Abierta y protegida: se persiste la propiedad (`positionOwner: BOT`, política congelada
-   con digest) y se registra la apertura.
-7. Supervisión cada `runtime.tick_interval_ms` (y de inmediato ante eventos del
-   user-data stream): stop primero, después la política de salida de micro-burst.
-8. Cierre: `SettlementReconciler` obtiene la liquidación neta exacta (fills, comisiones,
-   funding) y la añade al ledger; con ella `CloseAccounting` registra el cierre una vez
-   (fila `CLOSED` del historial con el PnL neto, resultado de sesión para el stop de
-   pérdida diaria y el cooldown, mensaje de salida). Hasta entonces el símbolo queda en
-   cuarentena `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
-
-## Modelo de concurrencia
+## Concurrencia
 
 - **Un hilo de eventos, muchas tareas async.** La exclusión mutua es lógica.
-- **`KeyedMutex` por símbolo** (`src/shared/KeyedMutex.ts`): lo comparten entrada,
-  supervisión y recuperación de entradas. Un símbolo bloqueado nunca bloquea a otro.
-  Entrada y supervisión usan `tryAcquire` (si está ocupado, se salta, no se encola).
-- **Huecos de posición:** `RiskEngine.reserveEntry` es síncrono, así dos símbolos no
-  pueden superar a la vez `risk.max_open_positions`.
-- **Supervisión acotada:** `SupervisionLoop` ejecuta como máximo
-  `runtime.supervision_concurrency` símbolos en paralelo; un símbolo lento se salta en ese
-  tick en lugar de retrasar a los demás. Los símbolos señalados por el user-data stream se
-  atienden en cuanto hay hueco.
+- **Un programador por cartera**: nunca solapa dos ejecuciones de la misma cartera; un
+  resultado `BUSY` se reintenta con backoff acotado (15 s → 5 min).
+- **Libro live**: ciclo y monitor comparten un `KeyedMutex`; el ciclo espera al monitor, el
+  monitor se salta si hay un ciclo en curso (ver abajo).
 - **REST:** `RequestQueue` tiene dos carriles; las órdenes/cancelaciones pasan antes que
   cualquier lectura en espera. Todas respetan el presupuesto de peso compartido y los
   bans 418/429.
-- **Un escritor por journal:** cada journal toma un fichero `.lock` exclusivo (pid,
-  hostname, encarnación y hora de arranque); dos procesos con el mismo `data_dir` y entorno
-  no pueden escribir a la vez. Un lock cuyo proceso está muerto en este host se recupera
-  con un warning (ver RUNBOOK, "Locks de journal tras un crash").
-
-## Memoria acotada
-
-Todo lo que vive en memoria durante una sesión larga tiene un tope por tamaño o por
-tiempo; nada crece con el número de eventos, señales o reconexiones.
-
-| Estructura | Tope | Qué se desaloja |
-| ---------- | ---- | --------------- |
-| Libro de órdenes (`SynchronizedOrderBook` / `OrderBookSide`) | `market_data.book_max_levels_per_side` niveles por lado (1000), con holgura amortizada del 25 % | Los niveles más lejanos del toque. Los precios más allá del último nivel recortado pasan a ser "desconocidos": se ignoran inserciones ahí y, si los 20 niveles que leen los consumidores (`ORDER_BOOK_FEATURE_DEPTH`) dejaran de estar en la zona conocida, el libro se resincroniza (`consumed depth reached trimmed price levels`). Un snapshot REST que llena los 1000 niveles fija la misma frontera. Mínimo de la clave: 100 (5× la profundidad consumida). |
-| Historia temporal del libro | 500 observaciones | La más antigua. |
-| `RollingAggTradeBuffer` | 5 min de tiempo de evento y 50 000 trades | Lo expirado/excedente. |
-| Historia de trades del tracker de outcomes | 10 min de tiempo de evento | Lo expirado. |
-| Tracker de outcomes: pendientes | 500 | El pendiente más antiguo (`EVICTED_CAPACITY`). |
-| Tracker de outcomes: señales conocidas y episodios | Episodios abiertos + 5 min de gracia | Episodios cerrados (todas sus ventanas terminaron más de 5 min antes de la señal más reciente del mismo símbolo/lado) sin pendientes; ya están persistidos. Se poda también al terminar la recuperación de arranque (no durante, para que los episodios recuperados conserven su id). |
-| Tracker de outcomes: ids completados | 1 h de tiempo de señal y 10 000 ids | Los más antiguos (la idempotencia más allá la dan el journal y SQLite). |
-| Observador prospectivo de salidas | `maxEntries` (256) | La entrada completada más antigua; las activas nunca se desalojan. |
-| Guardia de señales duplicadas, dedupe de instantáneas, colas de observación | Tope propio por tamaño/tiempo | Lo más antiguo. |
-
-Mapas por símbolo, por motivo de rechazo o por operación abierta están acotados por el
-universo, el vocabulario de motivos o las posiciones abiertas. Los índices en memoria de
-journals duraderos (`MicroBurstOutcomeJournal.writtenIds`, `ExecutionJournal`) crecen con
-el contenido del journal, no con el tiempo de sesión.
-
-Coste de CPU: `npm run bench:market-data` reproduce offline 11 símbolos con diffs de 100 ms
-y aggTrades por el libro, los buffers, la construcción de contexto micro y el tracker de
-outcomes (ver `research/README.md`); `npm run bench:market-data:profile` añade
-`--cpu-prof`.
+- **Vida del proceso:** `BotRuntime` mantiene un latido cada 10 s (los temporizadores de los
+  programadores no retienen el proceso).
 
 ## Persistencia
 
@@ -407,38 +208,51 @@ Rutas relativas a `runtime.data_dir` (por defecto `data/`) y `logging.dir` (por 
 
 | Ruta | Qué guarda |
 | ---- | ---------- |
-| `data/state/global.json` | Estado global: riesgo del día (`dailyRisk`: trades, balance de inicio). |
-| `data/state/symbols/<SYMBOL>.json` | Estado por símbolo: modo, propiedad, ids de trade/orden, política congelada, stop, cuarentenas. |
-| `data/runtime/entry-mutations-binance-futures-bot-primary-<testnet\|production>.jsonl` | Journal durable de órdenes de entrada (+ `.lock`). |
-| `data/runtime/stop-mutations-…jsonl`, `close-mutations-…jsonl` | Journals de stops y cierres. |
-| `data/runtime/micro-net-loss/micro-net-loss-binance-key-<sha256>-<testnet\|production>.sqlite` | Ledger de pérdidas netas, halt y bloqueos de símbolo tras fallo de stop (WAL). Directorio con permisos 0700. La clave API solo aparece como hash. |
-| `data/runtime/strategy-loss/micro_burst.json` | Racha de pérdidas por estrategia (contador auxiliar). |
-| `data/strategy-telemetry/events-v2.jsonl` | Telemetría de estrategia (mismo presupuesto de disco que la black box). |
-| `data/strategy-blackbox/strategy-decisions/decisions-v2.jsonl` (+ `.timing.jsonl`), `…/market-snapshots/snapshots-v2.jsonl` | Black box: las decisiones que elige `observability.decision_blackbox` y, para las de replay completo, la instantánea de mercado. Rotación a 256 MB con gzip; retención y presupuesto de disco de la misma sección. |
-| `logs/history-YYYY-MM-DD.log` | Log JSON (si `logging.to_file`), retención `logging.retain_days`. |
-| `logs/trade-history/signals-*.jsonl`, `trades-*.jsonl`, `trade-events-*.jsonl`, `account-snapshots-*.jsonl` | Historial de operaciones (señales, aperturas, cierres, eventos), un fichero por día UTC. Se relee al arrancar para cooldown y pérdida diaria. |
-| `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/trades/`, `…/trade-events/` | Señales y operaciones simuladas de shadow. |
-| `logs/micro-burst/prospective-exits.jsonl` | Captura prospectiva de salidas (si `prospective_validation.enabled`). |
-| `data/micro-burst/market-data/`, `data/micro-burst/micro_burst_research.sqlite` | Archivo de mercado para investigación (si `market_archive.enabled`); `market_archive.root_dir` / `sqlite_path`, relativas a `runtime.data_dir`. |
 | `data/trend-ensemble/state.json` | Cartera de papel de trend-ensemble: caja, cantidades, últimas marcas, primer y último día procesados, totales. Reemplazo atómico por día. |
 | `data/trend-ensemble/days.jsonl` | Un registro por día procesado: señales y pesos objetivo, fills de papel (precio y su fuente), funding, equity al cierre, drawdown. Se escribe (fsync) **antes** que `state.json`. |
 | `data/trend-ensemble/market/<SYMBOL>.json` | Caché de días completos (desde 2020-01-01) y eventos de funding de cada símbolo. |
+| `data/trend-ensemble/live/state.json`, `orders.jsonl`, `tracking.jsonl`, `halt.json` | Libro live (solo testnet): estado del libro, journal de órdenes (INTENT con fsync antes de enviar), seguimiento live frente a papel y latch del kill switch ([ADR 0008](decisions/0008-trend-live-execution.md)). |
 | `data/funding-xs/state.json`, `days.jsonl` | Cartera de papel de funding-xs, mismo formato y semántica que trend-ensemble (`strategy: FUNDING_XS`). |
 | `data/funding-xs/market/<SYMBOL>.json` | Caché de días completos (desde 2026-12-01) y funding (desde 14 días antes del primer día de decisión). |
 | `data/combo-trend-funding/state.json`, `days.jsonl` | Combinación H6: libro derivado (equity, historial de rendimientos pareados, pesos derivados, exposición de las patas), un registro por día pareado. Mismo orden diario → estado. |
+| `data/boot-history.json` | Arranques recientes (detección de bucles de reinicio y "reiniciado" en el aviso). |
 | `data/reports/weekly/YYYY-Www.md`, `.json`, `cron.log` | Resumen semanal de los shadow (`npm run ops:shadow:weekly`); solo informes, el bot no los lee. |
+| `logs/history-YYYY-MM-DD.log` | Log JSON (si `logging.to_file`), retención `logging.retain_days`. |
 | `$TMPDIR/trading_system-binance-shared-rate-limit.sqlite3` | Presupuesto de rate-limit compartido entre procesos. |
-| `data/.layout-version` | Versión del layout persistido (hoy `2`; si falta, `1` = layout heredado). |
+| `data/.layout-version` | Versión del layout persistido (hoy `3`; si falta, `1` = layout heredado). |
 | `data/migrations.log` | Registro (append + fsync) de cada paso de las migraciones de layout. |
-| `data/legacy-backup/<id>/` | Ficheros retirados o copiados entre dispositivos por una migración (nunca se borran). `<id>` = hora de inicio de la migración. |
+| `data/legacy-backup/<id>/`, `logs/legacy-backup/<id>/` | Ficheros retirados por una migración (nunca se borran). `<id>` = hora de inicio de la migración. |
 
-### Migración de layout (v1 → v2)
+## Migraciones de layout
 
-Los nombres persistidos de la era Aegis se sustituyeron por nombres neutros. La migración
-(`src/persistence/migrations/`) se ejecuta **sola al arrancar**, en
-`createApplicationInfrastructure`, antes de abrir el estado, los journals, el ledger o
-el historial; también a mano con `npm run ops:migrate-state` (dry-run por defecto). Es el
-único código que conoce los nombres antiguos.
+La migración (`src/persistence/migrations/`) se ejecuta **sola al arrancar**, en
+`createApplicationInfrastructure`, antes de que nada abra `data_dir`; también a mano con
+`npm run ops:migrate-state` (dry-run por defecto). Es el único código que conoce los nombres
+antiguos. Cada versión se vuelve a planificar justo antes de aplicarse, así un `data_dir` v1
+llega a v3 en un solo arranque (v3 ve lo que v2 acaba de mover).
+
+### v2 → v3: retirada de micro-burst
+
+[ADR 0009](decisions/0009-archive-micro-burst.md). Mueve a `legacy-backup/<id>/` (nunca
+borra, no reescribe contenido) lo que solo usaba micro-burst:
+
+| Raíz | Se archiva (si existe) |
+| ---- | ---------------------- |
+| `data` | `state/` (estado global y por símbolo) |
+| `data` | `runtime/{entry,stop,close}-mutations-*` (journals durables, `.lock`, `.takeover`) |
+| `data` | `runtime/micro-net-loss/` (ledger de pérdidas netas), `runtime/strategy-loss/` |
+| `data` | `strategy-telemetry/`, `strategy-blackbox/`, `micro-burst/` (archivo de mercado) |
+| `logs` | `trade-history/`, `micro-burst/` (señales y operaciones de shadow) |
+
+`runtime/` se elimina solo si queda vacío; un fichero desconocido ahí se queda en su sitio y
+aparece en el plan. Las carteras (`trend-ensemble/`, `funding-xs/`, `combo-trend-funding/`),
+`boot-history.json`, informes y logs no se tocan. Un `data_dir` con estado de micro arranca
+limpio: el estado queda archivado y nada lo lee.
+
+### v1 → v2: nombres neutros
+
+Los nombres persistidos de la era Aegis se sustituyeron por nombres neutros (hoy v3 archiva
+casi todo lo que v2 renombró: era estado de micro-burst).
 
 | v1 (heredado) | v2 |
 | ------------- | -- |
@@ -453,9 +267,9 @@ el historial; también a mano con `npm run ops:migrate-state` (dry-run por defec
 
 El historial va a `logs/trade-history/` (no `logs/history/`) para no confundirlo con los
 logs `logs/history-YYYY-MM-DD.log`. Journals, ledger, `strategy-loss`, black box,
-telemetría y trend-ensemble ya tenían nombres neutros y no cambian.
+telemetría y trend-ensemble ya tenían nombres neutros y no cambian en v2.
 
-**Seguridad.**
+**Seguridad (todas las versiones).**
 
 - El plan se calcula sin escribir nada. Si un nombre antiguo y su nombre nuevo existen
   ambos con contenido distinto (**conflicto**), la migración no toca nada y el bot no
@@ -473,18 +287,13 @@ telemetría y trend-ensemble ya tenían nombres neutros y no cambian.
   (`LAYOUT_VERSION_UNSUPPORTED`) también impide arrancar. Las migraciones se re-planifican
   en cada arranque: si reaparecen ficheros heredados (p. ej. al restaurar una copia
   antigua) se migran o se detecta el conflicto.
-- El contenido de los ficheros no se reescribe. Los identificadores heredados dentro del
-  estado y del historial (`positionOwner: 'AEGIS'`, estrategias `AEGIS_TURBO` /
-  `MOMENTUM_RIDE`, ids `AEGIS-TURBO-…` / `MOMENTUM-RIDE-…`, contadores `MICRO_BURST_V1`)
-  son evidencia de propiedad y de contabilidad (resolución de propiedad, ledger, client
-  order ids) y se siguen aceptando al leer: las posiciones retiradas se tratan como
-  externas protegidas.
+- El contenido de los ficheros no se reescribe (los identificadores heredados dentro del
+  estado archivado, como `positionOwner: 'AEGIS'`, quedan intactos como evidencia).
 - `node dist/main.js --check` informa del estado del layout sin modificarlo.
 
 ## Estrategias de cartera
 
-Micro-burst propone operaciones sueltas con stop; una **estrategia de cartera**
-(`src/strategies/PortfolioStrategy.ts`) decide **pesos objetivo por símbolo** (nocional /
+Una **estrategia de cartera** (`src/strategies/PortfolioStrategy.ts`) decide **pesos objetivo por símbolo** (nocional /
 equity, con signo) una vez por barra, a partir de las barras cerradas de todo su universo
 (y, si lo necesita, del funding publicado: `PortfolioHistory.funding`). Hay dos:
 `TrendEnsembleStrategy` (la candidata congelada `ens-1d-LS`) y `FundingXsStrategy`
@@ -530,11 +339,11 @@ veces. Tras una caída se procesan los días perdidos en orden. Si al cierre fal
 de un símbolo, la apertura siguiente o el funding de las 00:00, se reintenta; pasadas 6 h
 se aplica la regla de relleno de research y se registra `trend_ensemble_data_fallback`.
 Si el estado guardado no cuadra con la config (otra equity inicial u otros símbolos), la
-estrategia se desactiva (`trend_ensemble_disabled`) sin afectar a micro-burst.
+estrategia se desactiva (`trend_ensemble_disabled`) sin afectar a las demás.
 
 **Ciclo de vida.** `TrendEnsembleComposition.ts` la crea si su modo efectivo (techo
 `bot.mode`) es `shadow` o `live`; `BotRuntime` la arranca al final del arranque y la para
-antes que micro-burst (la parada cancela una descarga en curso). Su estado aparece en
+la primera (la parada cancela una descarga en curso). Su estado aparece en
 `getRuntimeSnapshot().portfolioStrategies` y en el diagnóstico HTTP.
 
 ### funding-xs y la combinación H6
@@ -607,78 +416,42 @@ a `TrendLiveExecutor.runCycle()`:
 
 Entre ciclos, un temporizador llama a `monitor()`: kill switch, pérdida diaria, stops
 disparados o que faltan, distancia a liquidación y, si el libro está parado con posiciones,
-termina de aplanarlo. Los símbolos del libro live no pueden estar en `universe.symbols`
-(el runtime de posiciones de micro-burst los adoptaría). Decisiones: [ADR 0008](decisions/0008-trend-live-execution.md).
+termina de aplanarlo. Decisiones: [ADR 0008](decisions/0008-trend-live-execution.md).
 
-## Black box de decisiones
+## Salud y alertas
 
-Es observacional: nunca cambia una decisión ni da autoridad de ejecución. En cada
-evaluación de micro-burst, `StrategyRouter` captura la entrada exacta, evalúa y pasa la
-decisión al hook de observación (`MicroBurstBlackBoxObservation.ts`). Allí
-`DecisionBlackBoxPolicy` decide **antes** de construir nada pesado: una decisión que no se
-guarda no se copia, no se enriquece, no se hashea ni se serializa.
+`HealthProbe` reúne en cada consulta: progreso del runtime (`RUNNING`, `STARTING`,
+`FAILED`...), instantáneas de las carteras, reloj del servidor (offset, última
+sincronización) y, para `data_dir` y `logging.dir`, si se puede escribir y el espacio libre.
 
-**Clases** (`classifyDecision`, a partir del sobre de la decisión):
+- `GET /health` (liveness): 200 mientras el proceso sirve; 503 si el arranque falló.
+- `GET /ready` (readiness): `runtime` en `RUNNING`, `clock` sincronizado y con offset
+  acotado, `storage:data` y `storage:logs` escribibles y con espacio. Las carteras aparecen
+  como comprobaciones informativas `strategy:<nombre>` (no bloquean).
+- `AlertMonitor` (sección `alerts`): reloj, disco, tamaño de directorios, bucle de
+  reinicios y `PORTFOLIO_DISABLED:<nombre>` / `PORTFOLIO_STALE:<nombre>` (más de 3 días sin
+  procesar); deduplicadas, repetidas cada `repeat_after_ms` y con aviso de resolución.
 
-| Clase | Criterio |
-| ----- | -------- |
-| `ENTRY_INTENT` | `decision === 'ENTRY_INTENT'`. |
-| `REJECTED_AT_EXECUTION` | Intención rechazada entre la estrategia y la ejecución: `postAuditAdmissionRejected`, `evaluatedDecision: 'ENTRY_INTENT'` o `REQUIRED_DECISION_AUDIT_FAILED`. |
-| `EVALUATION_ERROR` | `diagnostics.evaluationError` presente. |
-| `FINAL_VALIDATION` | Algún lado pasó todos los filtros de mercado y falló solo en la economía final (`stagesVisited` incluye `NET_ROOM_AND_REWARD_RISK`). |
-| `LATE_STAGE_REJECT` | Algún lado pasó nivel, proximidad, dirección/trigger y defensa (`stagesVisited` incluye `BTC_CONFLICT`) y falló después. |
-| `EARLY_FILTER` | El resto: contexto inválido, sin nivel, lejos del nivel, sin trigger… (casi todas). |
-
-"Accionable" significa cualquier clase salvo `EARLY_FILTER`.
-
-**Niveles de evidencia.** `FULL_REPLAY` guarda la entrada exacta (velas, libro, flujo;
-reproducible con `replayMicroBurstExact`) y la instantánea de mercado deduplicada.
-`COMPACT` guarda la decisión, los motivos, el resultado por lado y los tiempos, sin replay,
-sin lista de candidatos y sin instantánea (`marketSnapshotStored: false`,
-`marketSnapshotContentHash: NOT_PERSISTED`, `strategyInputReplayOmitted`). Cada registro
-lleva `diagnostics.blackBoxClass`.
-
-**Modos.** `actionable` (por defecto) guarda las accionables; `full_replay_for` elige
-cuáles llevan `FULL_REPLAY`. `sampled` añade una fracción de `EARLY_FILTER` compactas.
-`full` guarda todo con `FULL_REPLAY` (el comportamiento anterior). `off` no guarda nada y
-además omite la copia congelada de la entrada. En todos los modos,
-`decision_blackbox_summary` resume cada `summary_interval_ms` lo evaluado por símbolo (por
-clase y por motivo).
-
-**Disco.** `RotatingJsonlWriter` rota cada fichero a 256 MB y comprime el rotado.
-`JsonlRetentionSweeper` (al arrancar y cada `retention_check_interval_ms`) borra los
-rotados de decisiones, tiempos, instantáneas y telemetría con más de `retention_days` días
-y, después, los más antiguos mientras el total supere `max_total_mb`. Nunca borra el
-fichero activo ni un rotado de menos de 2 min (compresión en curso); registra
-`blackbox_retention_deleted` con cada fichero y avisa con
-`blackbox_retention_budget_exceeded` si no puede bajar del presupuesto.
+El monitor del servidor (`ops:server-monitor`, proceso aparte) consulta `/ready`.
 
 ## Manejo de fallos
 
 | Situación | Comportamiento |
 | --------- | -------------- |
-| Orden de entrada ambigua (timeout, -1021, respuesta perdida) | Nunca se reenvía con otro id. El journal guarda el `clientOrderId` antes de enviar; la reconciliación lo busca en Binance y decide. Mientras haya ambigüedad no se admiten entradas en ese símbolo. |
-| Entrada de mercado `EXPIRED` (o `EXPIRED_IN_MATCH`/`CANCELED`/`REJECTED`) con `executedQty` 0 | No es ambigua: el journal de entrada hace una única lectura fresca de la posición; si no hay posición, cierra la mutación (`NOT_FILLED`, `CLOSED`), limpia la marca de ambigüedad del símbolo y la entrada termina como `EXCHANGE_REJECTED` (`MARKET_ORDER_EXPIRED_UNFILLED`). Si la lectura falla o ve posición, queda ambigua como antes. |
-| Operación cerrada antes de confirmar el traspaso de la entrada | El journal de entrada confirma el traspaso en la reconciliación (watchdog cada 10 s) viendo la posición abierta y protegida. Si el stop o una salida la cerró antes, el traspaso se da por hecho cuando el estado del símbolo muestra esa misma operación cerrada por el bot (`IDLE`, `lastExitAt`) y una lectura fresca confirma el lado plano. Antes la mutación quedaba pendiente para siempre y `ENTRY_MUTATION_PENDING` bloqueaba todas las entradas, también tras reiniciar. |
-| Colocación de un stop nuevo | Sin listados de órdenes abiertas: `PREPARED` → envío (endpoint algo, `clientOrderId` determinista) → una sola lectura exacta por `clientOrderId` que confirma el stop (el ACK por sí solo no es prueba). Con rechazo definitivo no hay lectura. Solo los llamadores de observación sin registro durable (reinicio/recuperación) listan órdenes abiertas para aceptar un stop BOT equivalente. |
-| Stop rechazado de forma definitiva (-2021, -1111, -1102/-1106/-1116, -4013/-4014) | `OrderExecutionService` lo devuelve al instante; `MicroEntryExecutor` (aún con el lock) cierra a mercado reduce-only por el journal de cierres, alerta y bloquea el símbolo `execution.block_symbol_after_stop_failure_ms`. |
-| Stop ambiguo (sin ACK o no visible) | Vigilante rápido cada `execution.unprotected_check_interval_ms` (solo observa, no reenvía). Si sigue sin confirmar tras `execution.max_unprotected_ms`, mismo cierre + bloqueo. El tiempo sin protección cuenta desde que se conoce el fill (`entry_filled`), no desde el envío del stop, y una confirmación solo vale si llega dentro del límite: una consulta que empieza antes y contesta después es tardía (`initial_stop_confirmed_late`) y aplica el mismo cierre + bloqueo (la latencia REST no estira el límite). Si el cierre no completa, la supervisión normal lo reintenta. |
-| `-1021` (timestamp fuera de `recvWindow`) | `ServerClock` re-sincroniza; lecturas y cancelaciones se reintentan una vez; órdenes nuevas no (pasan a reconciliación por `clientOrderId`). El offset se mide al arrancar y cada `execution.clock_sync_interval_ms`. |
-| Desconexión de WS de mercado | Backoff exponencial con jitter completo (`market_data.*`), reset tras conexión estable, rotación proactiva antes de las 24 h y resincronizaciones de libro espaciadas. |
-| User-data stream caído o viejo | Las lecturas de saldo/posición vuelven a REST cuando el estado supera `execution.account_state_max_age_ms`. listenKey renovado cada `user_data_stream.keepalive_interval_ms`; se recrea si expira. |
-| Error de rate limit 418/429 | El limitador compartido respeta el ban y el presupuesto por minuto. |
-| Metadatos obsoletos (-1111/-1013/-4164, -2019/-2027/-4028, -4061, -4046..-4048) | Se invalida la entrada de caché correspondiente. |
-| Supervisión atascada | Watchdog cada 10 s: re-ejecuta reconciliaciones; si no hay progreso en 180 s, para el bot y sale con código 1 (pm2 lo reinicia). |
-| Reinicio con posición abierta | Al arrancar: journals se reconcilian (cierre → entrada → stop) antes de leer el exchange; las posiciones se reasocian a su estado; las desconocidas se adoptan como externas con brackets de `protection:`. |
-| Ledger no disponible / sin clave API | Entradas live rechazadas (`MICRO_NET_LOSS_LEDGER_UNAVAILABLE`). |
-| PnL de un cierre no verificable | Cuarentena del símbolo (`PREVIOUS_CLOSE_PNL_UNVERIFIED`) hasta que el ledger acepte la evidencia. |
+| Datos del cierre diario aún no publicados | El trabajo devuelve `NOT_READY`; el programador reintenta cada 5 min hasta el siguiente cierre. Pasadas 6 h se aplica la regla de relleno de research y se registra `*_data_fallback`. |
+| Caída con días sin procesar | Al arrancar, cada cartera procesa en orden los días pendientes (un día nunca se rebalancea dos veces). |
+| Estado guardado incompatible con la config | La cartera se desactiva (`*_disabled`) y `AlertMonitor` avisa `PORTFOLIO_DISABLED`. |
+| Orden live ambigua (timeout, -1021, respuesta perdida) | Nunca se reenvía con otro id: el journal guarda el `clientOrderId` antes de enviar y el ciclo siguiente lo reconcilia por id; mientras haya ambigüedad el ciclo devuelve `NOT_READY` sin enviar nada. |
+| -2019 (margen insuficiente) | Corta las aperturas del ciclo (solo reducciones); ciclo `INCOMPLETE`. |
+| 429/418 | El limitador compartido respeta el ban; el ciclo live se interrumpe sin marcarse. |
+| `-1021` (timestamp fuera de `recvWindow`) | `ServerClock` re-sincroniza; lecturas y cancelaciones se reintentan una vez; órdenes nuevas no (pasan a reconciliación por `clientOrderId`). |
+| Drawdown del libro live ≥ `risk.portfolio.max_drawdown_pct` | Kill switch: aplana, cancela stops y latchea `halt.json` hasta `npm run risk:reset -- --trend`. |
+| Posiciones abiertas que no son del libro live | Se registran (`external_positions_unmanaged`) y se listan en el aviso de arranque; el bot no las toca. |
+| Layout persistido con conflicto o más nuevo que el build | El bot no arranca (`LAYOUT_MIGRATION_CONFLICT`, `LAYOUT_VERSION_UNSUPPORTED`). |
 
-Offline, `src/testing/sim/ExecutionLifecycle.e2e.test.ts` recorre estos caminos sobre la
-composición real con un exchange simulado (entrada → stop → salida, stop rechazado, stop
-sin confirmar, entradas ambiguas, `EXPIRED`, 429/418, caída y reinicio tras el fill, halts
-de pérdida diaria y de pérdidas consecutivas). En testnet se validan provocándolos a demanda con `testnet_faults` y
-comprobando los eventos del log (`entry_filled`, `initial_stop_confirmed`,
-`order_params_formatted`, `user_data_event_received`, `user_data_keepalive_ok`,
-`startup_open_positions`, ...): ver [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md).
+Offline, `src/testing/sim/TrendLive.e2e.test.ts` recorre el libro live sobre un exchange
+simulado (ciclo completo, reinicio a mitad de ciclo, stops de emergencia, kill switch,
+-2019, IOC). En testnet se valida con las sesiones T1–T7 de
+[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md).
 
 Ver también [RUNBOOK.md](RUNBOOK.md) (operación) y [decisions/](decisions/) (por qué).

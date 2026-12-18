@@ -1,7 +1,7 @@
 # Resultados live y shadow de 2026 (evidencia verificada)
 
 Cifras verificadas que sostienen la conclusión de
-[strategies/micro-burst.md](../../strategies/micro-burst.md#evidencia-y-estado): **no hay
+[micro-burst.md](../micro-burst.md#evidencia-y-estado): **no hay
 ventaja neta demostrada**. Este documento solo recoge datos; no autoriza cambios en live.
 
 ## 1. Operaciones reales de micro-burst (2026-09-07 → 2026-10-02)

@@ -5,7 +5,7 @@ import { REPO_ROOT } from '../config/secrets';
 import { loadConfig } from '../config/loadConfig';
 
 describe('startup banner', () => {
-  it('summarizes environment, mode, symbols, risk, config file/hash and commit', () => {
+  it('summarizes environment, mode, strategies, config file/hash and commit', () => {
     const config = testConfig({ bot: { environment: 'mainnet', mode: 'live' } });
     const text = formatStartupBanner(
       startupBannerFields({
@@ -18,15 +18,13 @@ describe('startup banner', () => {
     );
     expect(text).toContain('Environment: MAINNET');
     expect(text).toContain('Mode: LIVE - real orders enabled');
-    expect(text).toContain('Symbols (2): ETHUSDT, BTCUSDT');
-    expect(text).toContain('Risk: 0.50% equity per trade, max 5x, 1 open position(s)');
-    expect(text).toContain('max 20 trades/day, daily loss stop 3.0%, halt after 3 net losses');
+    expect(text).not.toMatch(/Symbols|Risk:|micro-burst/);
     expect(text).toContain('Config: config/bot.mainnet.yaml (sha256 ffffffffffff)');
     expect(text).toContain('Commit: aaaaaaaaaaaa');
     expect(text).not.toContain('FAULT');
   });
 
-  it('shows the extends chain and micro OFF / trend SHADOW for the committed mainnet alias', () => {
+  it('shows the extends chain and trend SHADOW for the committed mainnet alias', () => {
     const loaded = loadConfig({ path: `${REPO_ROOT}/config/bot.mainnet.yaml` });
     const text = formatStartupBanner(
       startupBannerFields({
@@ -40,30 +38,33 @@ describe('startup banner', () => {
     expect(text).toContain(
       `Config: config/bot.mainnet.yaml (extends config/mainnet.yaml -> config/base.yaml) (sha256 ${loaded.hash.slice(0, 12)})`,
     );
-    expect(text).toContain('Strategy micro-burst: OFF (strategies.micro_burst.mode)');
     expect(text).toMatch(/Strategy trend-ensemble: SHADOW/);
   });
 
   it('announces active testnet fault injection loudly, first and last', () => {
     const config = testConfig({
       bot: { environment: 'testnet', mode: 'live' },
-      testnet_faults: { reject_next_stops: 1, clock_skew_ms: 2000 },
+      testnet_faults: { clock_skew_ms: 2000 },
     });
     const lines = formatStartupBanner(
       startupBannerFields({
         config,
-        loaded: { config, path: `${REPO_ROOT}/config/bot.testnet-live.yaml`, hash: 'f'.repeat(64) },
+        loaded: {
+          config,
+          path: `${REPO_ROOT}/config/testnet-trend-live.yaml`,
+          hash: 'f'.repeat(64),
+        },
         secrets: testSecrets(),
         build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
         paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
       }),
     ).split('\n');
     expect(lines[0]).toContain('TESTNET FAULT INJECTION ACTIVE');
-    expect(lines[1]).toBe('FAULTS: clock_skew_ms=2000, reject_next_stops=1');
-    expect(lines.at(-1)).toBe('⚠️ TESTNET FAULTS ACTIVE: clock_skew_ms=2000, reject_next_stops=1');
+    expect(lines[1]).toBe('FAULTS: clock_skew_ms=2000');
+    expect(lines.at(-1)).toBe('⚠️ TESTNET FAULTS ACTIVE: clock_skew_ms=2000');
   });
 
-  it('lists both strategies with their effective modes', () => {
+  it('lists the strategies with their effective modes', () => {
     const config = testConfig({
       bot: { environment: 'mainnet', mode: 'shadow' },
       strategies: { trend_ensemble: { mode: 'shadow' } },
@@ -77,7 +78,6 @@ describe('startup banner', () => {
         paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
       }),
     );
-    expect(text).toContain('Strategy micro-burst: SHADOW (follows bot.mode)');
     expect(text).toContain(
       'Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT, no orders, frozen ens-1d-LS f6ae7b1b09934df4, 12 symbols (U12)',
     );
@@ -116,7 +116,6 @@ describe('startup banner', () => {
     expect(text).toMatch(
       /Strategy trend-ensemble: LIVE \(TESTNET\) - real orders for 2000 USDT allocated, ISOLATED 2x, kill switch at 25% drawdown, emergency stops 4 daily vols/,
     );
-    expect(text).toMatch(/Strategy micro-burst: OFF/);
   });
 
   it('lists the three daily portfolios for config/mainnet.yaml', () => {

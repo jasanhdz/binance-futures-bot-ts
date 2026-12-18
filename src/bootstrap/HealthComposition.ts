@@ -1,6 +1,4 @@
-import path from 'node:path';
 import type { BotConfig } from '../config/schema';
-import { cappedStrategyMode } from '../config/views';
 import type { RuntimePaths } from '../config/paths';
 import type { Logger } from '../observability/Logger';
 import { AlertMonitor, type AlertThresholds } from '../observability/AlertMonitor';
@@ -11,20 +9,20 @@ import {
   type ReadinessThresholds,
 } from '../observability/HealthChecks';
 import { directorySizeBytes, HealthProbe, type HealthProbeFs } from '../observability/HealthProbe';
-import type { HealthResponse } from '../observability/MarketDataDiagnosticsServer';
-import type { TradingRuntimeProgress } from '../runtime/BotRuntime';
+import type { HealthResponse } from '../observability/DiagnosticsServer';
+import type { RuntimeProgress } from '../runtime/BotRuntime';
 
 const MB = 1_048_576;
 
 export interface HealthCompositionInput {
-  readonly config: Pick<BotConfig, 'alerts' | 'universe' | 'bot' | 'strategies'>;
+  readonly config: Pick<BotConfig, 'alerts' | 'bot'>;
   readonly paths: RuntimePaths;
   readonly logger: Logger;
   /** Exchange adapter; its `clock.health()` (ServerClock) is read when present. */
   readonly exchange: object;
   readonly runtime: {
-    getMarketDataDiagnostics(): Record<string, unknown>;
-    getRuntimeProgress(): TradingRuntimeProgress;
+    getDiagnostics(): Record<string, unknown>;
+    getRuntimeProgress(): RuntimeProgress;
   };
   /** Telegram delivery for alerts, or null when Telegram is disabled/unconfigured. */
   readonly telegram: { sendAlert(message: string): Promise<void> } | null;
@@ -34,8 +32,6 @@ export interface HealthCompositionInput {
 
 export function readinessThresholds(alerts: BotConfig['alerts']): ReadinessThresholds {
   return {
-    marketDataMaxAgeMs: alerts.ready_market_data_max_age_ms,
-    loopStalledMs: alerts.loop_stalled_ms,
     clockMaxOffsetMs: alerts.clock_max_offset_ms,
     clockSyncMaxAgeMs: alerts.clock_sync_max_age_ms,
     diskMinFreeBytes: alerts.disk_min_free_mb * MB,
@@ -44,9 +40,6 @@ export function readinessThresholds(alerts: BotConfig['alerts']): ReadinessThres
 
 export function alertThresholds(alerts: BotConfig['alerts']): AlertThresholds {
   return {
-    marketDataStaleMs: alerts.market_data_stale_ms,
-    wsDisconnectedMs: alerts.ws_disconnected_ms,
-    loopStalledMs: alerts.loop_stalled_ms,
     clockMaxOffsetMs: alerts.clock_max_offset_ms,
     clockSyncMaxAgeMs: alerts.clock_sync_max_age_ms,
     diskMinFreeBytes: alerts.disk_min_free_mb * MB,
@@ -71,14 +64,11 @@ export function composeHealth(input: HealthCompositionInput) {
   const alerts = config.alerts;
   const now = input.now ?? Date.now;
   const probe = new HealthProbe({
-    symbols: config.universe.symbols,
-    diagnostics: () => runtime.getMarketDataDiagnostics(),
-    microBurstActive:
-      cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode) !== 'off',
+    diagnostics: () => runtime.getDiagnostics(),
     clock: () => exchangeClock(input.exchange),
-    // Journals live in <data_dir>/runtime; created by the journals at startup.
+    // Portfolio state, the trend live journal and the caches live in data_dir.
     storage: [
-      { label: 'journals', path: path.join(paths.dataDir, 'runtime') },
+      { label: 'data', path: paths.dataDir },
       { label: 'logs', path: paths.logsDir },
     ],
     fs: input.fs,

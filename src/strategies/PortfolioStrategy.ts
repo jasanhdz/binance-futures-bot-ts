@@ -1,5 +1,5 @@
 /**
- * Contract of a portfolio strategy: unlike micro-burst (per-trade intents with stops), it
+ * Contract of a portfolio strategy: instead of per-trade intents with stops, it
  * decides *target weights per symbol* (notional / equity, signed) once per bar of its
  * interval, from the closed bars of its whole universe. A runtime scheduler fetches the
  * history at each bar close and hands the targets to an executor (paper in shadow).

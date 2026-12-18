@@ -1,64 +1,33 @@
 import {
   comboTrendFundingSettings,
-  decisionBlackBoxSettings,
   fundingXsSettings,
   trendEnsembleSettings,
 } from '../config/views';
-import { StrategyLossStateRegistry } from '../persistence/StrategyLossStateRegistry';
-import { credentialsFor } from '../config/secrets';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
-import { composeDurableEntryCoordinator } from './DurableEntryComposition';
-import { composeDurableStopCoordinator } from './DurableStopComposition';
-import { composeDurableCloseCoordinator } from './DurableCloseComposition';
-import { composeMicroNetLossLedger } from './MicroNetLossComposition';
 import { type NotificationRoute, notificationChannel } from '../config/schema';
 import type { TelegramChannels } from '../notifications/TelegramChannels';
-import { composeTradingRuntime, type TradingRuntimeConfig } from './TradingComposition';
 import { composeTrendEnsembleShadow } from './TrendEnsembleComposition';
 import { composeFundingXsShadow } from './FundingXsComposition';
 import { composeComboTrendFunding } from './ComboTrendFundingComposition';
 import { formatStartupNotice } from '../notifications/StartupMessage';
 import { startupBannerFields, startupNoticeInput } from './StartupBanner';
-import { MicroBurstProspectiveExitEventBus } from '../strategies/micro-burst/telemetry/MicroBurstProspectiveExitEventBus';
+import { BotRuntime } from '../runtime/BotRuntime';
+import { reportStartup } from '../runtime/StartupReport';
 
 export interface StrategyRuntimeOptions {
   /** Time since the previous recorded boot, read when the startup notice is built. */
   readonly previousBootAgoMs?: () => number | undefined;
 }
 
-/** Durable journals, the net-loss ledger and the trading runtime for the configured venue. */
+/** The daily portfolio strategies and the runtime that starts and stops them. */
 export function composeStrategyRuntime(
   infrastructure: ApplicationInfrastructure,
   options: StrategyRuntimeOptions = {},
 ) {
-  const { ctx, exchange, logger, stateStore, notifier, settings } = infrastructure;
-  const { config, secrets } = ctx;
-  const isTestnet = config.bot.environment === 'testnet';
-  const microBurstProspectiveExit = new MicroBurstProspectiveExitEventBus();
+  const { ctx, exchange, logger, notifier } = infrastructure;
+  const { config } = ctx;
   const { dataDir } = ctx.paths;
-  const lossStates = new StrategyLossStateRegistry(dataDir);
-
-  const runtimeConfig: TradingRuntimeConfig = {
-    symbols: [...config.universe.symbols],
-    paths: ctx.paths,
-    snapshotResyncSpacingMs: config.market_data.snapshot_resync_spacing_ms,
-    bookMaxLevelsPerSide: config.market_data.book_max_levels_per_side,
-    tickIntervalMs: config.runtime.tick_interval_ms,
-    adoptionScanIntervalMs: config.runtime.adoption_scan_interval_ms,
-    supervisionConcurrency: config.runtime.supervision_concurrency,
-    tradingMode: config.runtime.trade_history_label,
-    decisionBlackBox: decisionBlackBoxSettings(config),
-    startupNotice: config.telegram.notifications.startup,
-  };
-
-  const microNetLossLedger = composeMicroNetLossLedger(
-    credentialsFor(secrets, config.bot.environment).apiKey,
-    isTestnet,
-    dataDir,
-    (signal) => exchange.getServerTimeWithSignal(signal),
-    undefined,
-    config.risk.max_consecutive_losses,
-  );
+  const trendSettings = trendEnsembleSettings(config);
 
   // Informational portfolio messages (daily summaries, rebalances, fills) follow their
   // `telegram.notifications.*_daily_summary` route (reports by default). Risk events of trend
@@ -67,7 +36,7 @@ export function composeStrategyRuntime(
   const channels = infrastructure.telegramChannels;
   const notifications = config.telegram.notifications;
   const trendEnsemble = composeTrendEnsembleShadow({
-    settings: trendEnsembleSettings(config),
+    settings: trendSettings,
     exchange,
     dataDir,
     logger,
@@ -95,7 +64,7 @@ export function composeStrategyRuntime(
   const portfolioStrategies = [trendEnsemble, fundingXs, comboTrendFunding].filter(
     (runtime) => runtime !== undefined,
   );
-  runtimeConfig.formatStartupNotice = (status) =>
+  const formatNotice = (status: Parameters<typeof startupNoticeInput>[1]) =>
     formatStartupNotice(
       startupNoticeInput(startupBannerFields(ctx), status, {
         keyless: infrastructure.keyless === true,
@@ -108,47 +77,26 @@ export function composeStrategyRuntime(
       }),
     );
 
-  const trading = composeTradingRuntime(
-    {
-      exchange,
-      logger,
-      state: stateStore,
-      notifier,
-      settings,
-      strategyLossStateRegistry: lossStates,
-      entryCoordinator: composeDurableEntryCoordinator(
-        exchange,
-        isTestnet,
-        stateStore,
-        dataDir,
-        logger,
+  const runtime = new BotRuntime({
+    exchange,
+    logger,
+    portfolioStrategies,
+    // Only the trend live book holds real positions of this process.
+    managedSymbols: trendSettings.mode === 'live' ? trendSettings.symbols : [],
+    keyless: infrastructure.keyless === true,
+    reportStartup: (status) =>
+      reportStartup(
+        {
+          logger,
+          notifier,
+          startupNotice: config.telegram.notifications.startup,
+          formatNotice,
+        },
+        status,
       ),
-      stopCoordinator: composeDurableStopCoordinator(exchange, isTestnet, dataDir, logger),
-      closeCoordinator: composeDurableCloseCoordinator(
-        exchange,
-        isTestnet,
-        dataDir,
-        logger,
-        (title, body) => notifier.sendAlert(title, body),
-      ),
-      microNetLossLedger,
-      microBurstProspectiveExit,
-      portfolioStrategies,
-    },
-    runtimeConfig,
-  );
+  });
 
-  return {
-    runtime: trading.runtime,
-    trading,
-    config: runtimeConfig,
-    lossStates,
-    microBurstProspectiveExit,
-    microNetLossLedger,
-    trendEnsemble,
-    fundingXs,
-    comboTrendFunding,
-  };
+  return { runtime, trendEnsemble, fundingXs, comboTrendFunding };
 }
 
 /**

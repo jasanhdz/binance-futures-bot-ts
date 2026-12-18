@@ -1,55 +1,32 @@
 # research/
 
-Offline research tooling for Micro Burst and candidate strategies (e.g. trend following).
+Offline research tooling for candidate strategies (trend following, funding carry, ...).
 Nothing in this folder is part of the production build (`tsconfig.build.json` compiles `src/` only) and the live bot
 never imports from here. The code is still type-checked (`npm run typecheck`), linted
 and tested (`npm test`) in CI, so it keeps compiling against the current `src/`.
 
 Every command is an npm script, takes CLI arguments (no environment variables) and
 answers `--help` without touching the network. The only secrets used anywhere here are
-the Binance read-only credentials of `research:audit:account`, loaded through
+the Telegram credentials of the optional monitor summary, loaded through
 `src/config/secrets.ts` (`--env-file` to override `.env`).
+
+The micro-burst tooling (`record/`, `replay/`, `analyze/`, `bench/`, `audit/`) was removed
+with the strategy ([ADR 0009](../docs/decisions/0009-archive-micro-burst.md)); it lives in
+the git tag `archive/micro-burst-20261217`. The H0 edge study is still reproducible with
+`edge/` + `signals/` (they never imported `src/`).
 
 | Folder     | Purpose                                                                                                                                                         |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `record/`  | Public market-data capture: frozen collector, capture supervisor, causal raw archive writers.                                                                   |
-| `replay/`  | Replays of recorded decisions: exact single-input replay, paired execution replay, pattern comparison, offline exit comparison and the paper-trading simulator. |
-| `analyze/` | Reports over what the bot recorded: shadow signals/outcomes and shadow (paper) trades.                                                                          |
 | `data/`    | Public Binance USD-M archives (data.binance.vision, no keys): downloader, zip/CSV parsers; gitignored cache in `data/cache/`.                                    |
-| `signals/` | Generic signal files: recorded micro-burst intents, and `approx-v1` (kline-only approximation of the micro trigger).                                            |
+| `signals/` | Generic signal files: recorded micro-burst intents (from archived bot logs), and `approx-v1` (kline-only approximation of the micro trigger).                                            |
 | `edge/`    | Strategy-agnostic edge tooling on public trades: breakeven/paths, control baselines, maker simulation, horizon grid, CSV returns.                                |
 | `backtest/` | Generic multi-symbol candle backtester (next-bar execution, fees/slippage/funding, vol targeting, leverage cap, controls, walk-forward) and the pre-registered studies. |
 | `monitor/` | Monthly re-run of the frozen candidates on new public data (no retuning); report, history and optional Telegram summary. |
 | `shadow/`  | `npm run ops:shadow:trend-report`: evaluation of the bot's trend-ensemble shadow (paper performance + tracking against this engine on the public archives). `npm run ops:shadow:weekly`: weekly summary of the three shadow portfolios (trend, funding-xs, combo H6) with the same tracking. |
 | `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
-| `audit/`   | Read-only Binance USD-M account audit reconciled against local symbol state.                                                                                    |
-| `bench/`   | Offline synthetic market-data replay benchmark (order book, aggTrade buffer, micro context build, outcome tracker) and a `.cpuprofile` summarizer. |
 | `shared/`  | Small CLI helpers.                                                                                                                                              |
 
 ## Commands
-
-```bash
-# CPU/heap benchmark of the market-data path (offline, synthetic; profile lands in .cpu-profiles/)
-npm run bench:market-data -- --minutes 10
-npm run bench:market-data:profile -- --minutes 10
-npx ts-node --transpile-only research/bench/summarizeCpuProfile.ts .cpu-profiles/<file>.cpuprofile 15
-
-# Record: snapshot the code into a frozen collector, then run a bounded capture with it
-npm run research:record:freeze -- /srv/captures/collector-2026-12-16
-npm run research:record:supervise -- run-plan.json
-
-# Replay
-npm run research:replay:exact -- decision.json <commit-sha>
-npm run research:replay:paired -- paired-replay-request.json
-npm run research:replay:patterns -- logs/decisions-2026-12-16.jsonl.gz
-
-# Analyze what the bot recorded (defaults read from ./logs)
-npm run research:analyze:signals -- --logs-dir logs
-npm run research:analyze:trades -- --logs-dir logs --symbol SOLUSDT
-
-# Audit the live account (signed GET requests only; never places/cancels orders)
-npm run research:audit:account -- --output-root /tmp/usdm-audit --data-dir data
-```
 
 ```bash
 # Edge research (offline after the download; outputs default to research/data/cache/reports)
@@ -103,9 +80,7 @@ Run any command with `--help` for its arguments and output.
 ## Rules
 
 - `research/` may import from `src/`; `src/` must never import from `research/`.
-- Research code never places, cancels or amends orders. The account audit goes through
-  a dedicated read-only client whose mutation counters must stay at zero
-  (`audit/binance-usdm-readonly`, guarded by a static import check in its tests).
+- Research code never places, cancels or amends orders and never uses signed endpoints.
 - Outputs (captures, reports) are written to explicit directories given on the command
   line — never into the repository. The edge tooling defaults to the gitignored
   `research/data/cache/` (downloads, extracted signals, generated reports).

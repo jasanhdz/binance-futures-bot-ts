@@ -23,7 +23,6 @@ import {
   hasCredentials,
   type Secrets,
 } from './secrets';
-import { microBurstRuntimeConfig } from './views';
 
 export const DEFAULT_CONFIG_PATH = path.join(REPO_ROOT, 'config', 'testnet.yaml');
 
@@ -95,14 +94,6 @@ export function parseBotConfig(
   } catch (error) {
     if (error instanceof ZodError) throw new ConfigError(source, formatZodError(error, origin));
     throw error;
-  }
-  try {
-    // Domain-level checks owned by the strategy code (exit-policy coherence, risk policy).
-    microBurstRuntimeConfig(config);
-  } catch (error) {
-    throw new ConfigError(source, [
-      `strategies.micro_burst: rejected by strategy validation (${(error as Error).message})`,
-    ]);
   }
   return deepFreeze(config);
 }

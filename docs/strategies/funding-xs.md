@@ -70,7 +70,7 @@ tras el cierre y, por fuerza mayor (un *delisting*), un subconjunto del U12; ver
 - Mismo proceso, mismo **portafolio diario compartido** que trend-ensemble
   (`src/strategies/portfolio/`: cartera de papel, velas diarias, fuente de datos públicos,
   estado durable y bucle diario idempotente), pero con su propio estado y su propia caché;
-  no comparte riesgo, journals ni ledger con nadie.
+  no comparte estado con nadie.
 - **Historia corta:** a diferencia de la tendencia, la ordenación no tiene memoria, así que
   la caché de velas empieza el 2026-12-01 (no en 2020) y el funding 14 días antes del primer
   día de decisión. El primer arranque descarga unas pocas páginas por símbolo (segundos).

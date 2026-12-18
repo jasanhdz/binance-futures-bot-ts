@@ -1,38 +1,26 @@
 /**
- * In-memory Binance USDT-M futures simulator implementing the `Exchange` port.
+ * In-memory Binance USDT-M futures simulator of the `PortfolioTradingPort` (the
+ * trend-ensemble live book) plus the account summary reads.
  *
- * Test-only. It models just enough of the venue for end-to-end lifecycle tests of the
- * real composition (bootstrap wiring, durable journals, supervision, settlement):
+ * Test-only. It models just enough of the venue for end-to-end tests of the live executor:
  *
- * - one-way (BOTH) isolated positions with weighted entry price, realized PnL, taker
- *   fees and funding ticks, all reflected in the USDT wallet;
+ * - one-way (BOTH) positions with weighted entry price, realized PnL, taker fees and
+ *   funding ticks, all reflected in the USDT wallet; ISOLATED/CROSS margin and leverage
+ *   per symbol;
  * - a mark price per symbol driven by the test (`setMarkPrice` / `playPath`) and a
  *   one-level book around it (`spreadTicks`, `depthQty`);
- * - MARKET orders (entries and reduce-only closes) with RESULT responses, partial fills
- *   (`EXPIRED` with executedQty > 0) and zero-fill `EXPIRED`;
- * - conditional algo STOP_MARKET orders (closePosition or reduce-only quantity) that
- *   trigger on the mark price, with the venue's -2021 "would immediately trigger" check;
- * - exact identity lookups by clientOrderId/orderId: an order the venue does not know
- *   (never placed, refused with -2021, or not yet visible) answers like Binance does,
- *   HTTP 400 `-2013 Order does not exist.` (thrown), never a silent null; an order that
- *   exists but does not match the expected identity/status is null (no positive evidence);
- * - fault injection per method (`inject`): timeouts that did or did not execute,
- *   coded errors (-2021, -1021, -1003/429, 418), EXPIRED entries, hidden stops;
- * - user-data events (`onAccountEvent`) for protective fills and closed positions;
+ * - MARKET and LIMIT IOC orders with RESULT responses, partial fills (`EXPIRED` with
+ *   executedQty > 0) and zero-fill `EXPIRED`;
+ * - reduce-only conditional algo STOP_MARKET orders that trigger on the mark price, with
+ *   the venue's -2021 "would immediately trigger" check;
+ * - exact identity lookups by clientOrderId: an order the venue does not know answers like
+ *   Binance does, HTTP 400 `-2013 Order does not exist.` (thrown), never a silent null;
+ * - fault injection per method (`inject`): timeouts that did or did not execute, coded
+ *   errors (-2019, -1021, -1003/429, 418);
  * - a per-method call counter (`calls`) to assert REST budgets.
- *
- * It deliberately does not model the market-data streams: the e2e harness feeds the
- * strategy runtime's book/exit snapshots from `book()` / `mark()`.
  */
 import type {
-  CancelTarget,
-  EntryRecoveryExpectation,
-  Exchange,
-  IdentifiedCloseEvidence,
-  IdentifiedCloseRequest,
-  IdentifiedStopRequest,
-  MarketOpenReceipt,
-  MicroBurstEntryRiskEvidence,
+  ExchangeAccountReadPort,
   PortfolioAccountSnapshot,
   PortfolioOrderRequest,
   PortfolioOrderResult,
@@ -40,23 +28,28 @@ import type {
   PortfolioStopState,
   PortfolioSymbolRules,
   PortfolioTradingPort,
-  PositionInfo,
-  RecoverableEntryPosition,
-  StopOrderReceipt,
-  StopOrderState,
-  SymbolFilters,
-  TradeFill,
   USDTAccountSnapshot,
 } from '../../exchange/Exchange';
-import type { BasisSnapshot, FundingSnapshot } from '../../market-data/MarketData';
-import type { Candle, Side } from '../../shared/types';
-import type {
-  MicroBurstEconomicIdentity,
-  MicroBurstSettlementEvidence,
-  MicroBurstSettlementIdentity,
-} from '../../strategies/micro-burst/domain/MicroBurstSettlement';
-import type { MicroFlatObservation } from '../../strategies/micro-burst/domain/MicroHistoricalClose';
-import type { OrderBookSnapshot } from '../../strategies/micro-burst/domain/MicroBurstTypes';
+
+/** Tick/step rules of a simulated symbol. */
+export interface SymbolFilters {
+  tickSize: number;
+  stepSize: number;
+  pricePrecision: number;
+  qtyPrecision: number;
+  minNotional: number;
+  notionalCap?: number;
+}
+
+/** One side of a simulated position, as the tests read it. */
+export interface PositionInfo {
+  sideMode: 'BOTH' | 'LONG' | 'SHORT';
+  qtyAbs: number;
+  entryPrice: number;
+  leverage: number;
+  isolatedMargin?: number;
+  unrealizedPnl?: number;
+}
 
 type OrderSide = 'BUY' | 'SELL';
 
@@ -129,19 +122,12 @@ export type SimFault =
   | { type: 'timeout'; executed: boolean }
   /** Coded venue error (e.g. -2021, -1021, -1003 with status 429, 418). Nothing executes. */
   | { type: 'error'; code: number; status?: number; message?: string }
-  /** marketOpen: terminal EXPIRED RESULT without any fill. */
+  /** submitPortfolioOrderOnce: terminal EXPIRED RESULT without any fill. */
   | { type: 'expired' }
-  /** marketOpen: only `ratio` of the quantity fills; the rest expires. */
+  /** submitPortfolioOrderOnce: only `ratio` of the quantity fills; the rest expires. */
   | { type: 'partial'; ratio: number }
-  /** sendStopCloseOnce: accepted, but exact lookups miss it for `reads` calls. */
-  | { type: 'hidden'; reads: number }
-  /** marketOpen: the process dies in flight; the call never returns (`executed` applies). */
+  /** The process dies in flight; the call never returns (`executed` applies). */
   | { type: 'hang'; executed: boolean }
-  /**
-   * readStopCloseByClientOrderId: the response arrives `ms` later (simulated clock); the
-   * venue state is read when the response is built.
-   */
-  | { type: 'latency'; ms: number }
   /** No fault for this call (lets a queued fault hit a later call). */
   | { type: 'none' };
 
@@ -211,33 +197,57 @@ export function simUnknownOrder(): SimExchangeError {
   return new SimExchangeError('Order does not exist.', -2013, 400);
 }
 
-export type SimMethod = (keyof Exchange | keyof PortfolioTradingPort) & string;
+export type SimMethod = (keyof ExchangeAccountReadPort | keyof PortfolioTradingPort) & string;
 
-export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
+export class FakeBinanceExchange implements ExchangeAccountReadPort, PortfolioTradingPort {
   readonly calls: Record<string, number> = {};
+
   readonly trades: SimTrade[] = [];
+
   readonly orders = new Map<string, SimOrder>();
+
   readonly algoOrders = new Map<string, SimAlgoOrder>();
+
   readonly accountEvents: SimAccountEvent[] = [];
+
   private readonly marks = new Map<string, number>();
+
   private readonly filters = new Map<string, SymbolFilters>();
+
   private readonly positions = new Map<string, SimPosition>();
+
   private readonly leverage = new Map<string, number>();
+
   private readonly income: SimIncome[] = [];
+
   private readonly faults = new Map<string, SimFault[]>();
+
   private readonly listeners = new Set<(event: SimAccountEvent) => void>();
+
   private sequence = 1_000;
+
   private walletUsdt: number;
+
   private readonly now: () => number;
+
   private readonly takerFeeRate: number;
+
   private readonly liquidationFeeRate: number;
+
   private readonly spreadTicks: number;
+
   private readonly depthQty: number;
+
   private readonly serverClockOffsetMs: number;
+
   private readonly resultWithoutAvgPrice: boolean;
+
   private readonly restEntryPriceRoundingDelta: number;
+
   private readonly hedgeMode: boolean;
+
   private readonly lotLimits = new Map<string, { minQty: number; maxQty: number }>();
+
   private readonly marginTypes = new Map<string, 'isolated' | 'cross'>();
 
   constructor(options: FakeBinanceExchangeOptions) {
@@ -306,45 +316,10 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     return amount;
   }
 
-  /** Opens a position directly (manual/external trade outside the bot). */
-  openExternalPosition(symbol: string, side: Side, quantity: number): string {
-    return this.executeMarket(symbol, side === 'LONG' ? 'BUY' : 'SELL', quantity, false).orderId;
-  }
-
-  /**
-   * Operator closes the position by hand (reduce-only market order without a bot
-   * clientOrderId) and, optionally, cancels every working stop: what the testnet
-   * `flat.js --close` helper and the Binance UI do.
-   */
-  closeExternally(symbol: string, options: { cancelStops?: boolean } = {}): string | null {
-    const position = this.positions.get(symbol);
-    if (!position || position.amt === 0) return null;
-    const order = this.executeMarket(
-      symbol,
-      position.amt > 0 ? 'SELL' : 'BUY',
-      Math.abs(position.amt),
-      true,
-    );
-    if (options.cancelStops)
-      for (const stop of this.workingStops(symbol)) this.setAlgoStatus(stop, 'CANCELED');
-    this.emitIfFlat(symbol);
-    return order.orderId;
-  }
-
   mark(symbol: string): number {
     const price = this.marks.get(symbol);
     if (price === undefined) throw new SimExchangeError(`Invalid symbol ${symbol}`, -1121);
     return price;
-  }
-
-  book(symbol: string): OrderBookSnapshot {
-    const { bid, ask } = this.quote(symbol);
-    return {
-      status: 'HEALTHY',
-      observedAtMs: this.now(),
-      askDepth: [{ price: ask, qty: this.depthQty }],
-      bidDepth: [{ price: bid, qty: this.depthQty }],
-    };
   }
 
   position(symbol: string): PositionInfo | null {
@@ -379,7 +354,7 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     for (const key of Object.keys(this.calls)) delete this.calls[key];
   }
 
-  // ── session / user-data stream ─────────────────────────────────────────────
+  // ── session ────────────────────────────────────────────────────────────────
 
   async startSession(): Promise<void> {
     this.count('startSession');
@@ -389,46 +364,14 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     this.count('stopSession');
   }
 
-  onAccountEvent(listener: (event: { kind: string; symbol: string }) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
-  // ── market data (inert: the harness feeds strategy snapshots) ──────────────
-
-  exchangeNow(): number {
-    return this.serverNow();
-  }
-
   async getServerTime(): Promise<number> {
     this.count('getServerTime');
     return this.serverNow();
   }
 
-  async getCandles(): Promise<Candle[]> {
-    return [];
-  }
-
-  async getLastCandle(): Promise<Candle | null> {
-    return null;
-  }
-
-  subscribeToCandles(): () => void {
-    return () => {};
-  }
-
   async getMarkPrice(symbol: string): Promise<number> {
     this.before('getMarkPrice');
     return this.mark(symbol);
-  }
-
-  async getFundingRate(): Promise<FundingSnapshot> {
-    return { rate: 0 };
-  }
-
-  async getBasisSnapshot(symbol: string): Promise<BasisSnapshot> {
-    const mark = this.mark(symbol);
-    return { markPrice: mark, indexPrice: mark, basisPct: 0 };
   }
 
   // ── account reads ──────────────────────────────────────────────────────────
@@ -453,138 +396,6 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     };
   }
 
-  async getSymbolFilters(symbol: string): Promise<SymbolFilters> {
-    this.before('getSymbolFilters');
-    const filters = this.filters.get(symbol);
-    if (!filters) throw new SimExchangeError(`Invalid symbol ${symbol}`, -1121);
-    return { ...filters };
-  }
-
-  async hasOpenPosition(symbol: string, side: 'LONG' | 'SHORT' | 'ANY'): Promise<boolean> {
-    this.before('hasOpenPosition');
-    const position = this.positions.get(symbol);
-    if (!position || position.amt === 0) return false;
-    return side === 'ANY' || (side === 'LONG' ? position.amt > 0 : position.amt < 0);
-  }
-
-  async readActivePosition(symbol: string, sideHint: Side): Promise<PositionInfo | null> {
-    this.before('readActivePosition');
-    return this.sidePosition(symbol, sideHint);
-  }
-
-  async readFreshActivePosition(symbol: string, sideHint: Side): Promise<PositionInfo | null> {
-    this.before('readFreshActivePosition');
-    const position = this.sidePosition(symbol, sideHint);
-    return position && this.restEntryPriceRoundingDelta
-      ? { ...position, entryPrice: position.entryPrice + this.restEntryPriceRoundingDelta }
-      : position;
-  }
-
-  async readLiquidationPrice(symbol: string, side: Side): Promise<number | null> {
-    this.before('readLiquidationPrice');
-    const position = this.sidePosition(symbol, side);
-    if (!position) return null;
-    const move = position.entryPrice / position.leverage;
-    return side === 'LONG' ? position.entryPrice - move : position.entryPrice + move;
-  }
-
-  async getRecentFills(symbol: string, startTime = 0, limit = 100): Promise<TradeFill[]> {
-    this.before('getRecentFills');
-    return this.trades
-      .filter((t) => t.symbol === symbol && t.time >= startTime)
-      .slice(-limit)
-      .map((t) => ({
-        fillId: String(t.id),
-        orderId: t.orderId,
-        side: t.side,
-        price: t.price,
-        qty: t.qty,
-        realizedPnl: t.realizedPnl,
-        commission: t.commission,
-        commissionAsset: 'USDT',
-        time: t.time,
-      }));
-  }
-
-  async readMicroBurstEntryRisk(
-    symbol: string,
-    leverage: number,
-  ): Promise<MicroBurstEntryRiskEvidence | null> {
-    this.before('readMicroBurstEntryRisk');
-    if (this.position(symbol) || this.leverage.get(symbol) !== leverage) return null;
-    const account = await this.getUSDTAccountSnapshot();
-    const available = Math.min(this.walletUsdt, account.availableBalance ?? 0);
-    if (!(available > 0)) return null;
-    return {
-      source: 'BINANCE_ISOLATED_USDT_TIERS_V1',
-      // Sealed with the exchange clock, as the adapter does (getServerTime).
-      observedAtMs: this.serverNow(),
-      availableWallet: available,
-      equity: account.equityTotal,
-      takerFeeRate: this.takerFeeRate,
-      liquidationFeeRate: this.liquidationFeeRate,
-      leverage,
-      positionSide: 'BOTH',
-      marginType: 'ISOLATED',
-      brackets: [
-        {
-          notionalFloor: 0,
-          notionalCap: this.filters.get(symbol)?.notionalCap ?? 50_000,
-          initialLeverage: 50,
-          maintMarginRatio: 0.004,
-          cum: 0,
-        },
-      ],
-    };
-  }
-
-  async readMicroBurstExitCosts(
-    symbol: string,
-    entryOrderId: string,
-    quantity: number,
-    sinceMs: number,
-  ): Promise<{ observedAtMs: number; residualCostBps: number } | null> {
-    this.before('readMicroBurstExitCosts');
-    const through = this.now();
-    const fills = this.trades.filter(
-      (t) => t.symbol === symbol && t.time >= sinceMs && t.time <= through,
-    );
-    if (!fills.length || fills.some((t) => t.orderId !== entryOrderId)) return null;
-    const filled = round8(fills.reduce((sum, t) => sum + t.qty, 0));
-    if (filled !== round8(quantity)) return null;
-    const notional = fills.reduce((sum, t) => sum + t.qty * t.price, 0);
-    const commission = fills.reduce((sum, t) => sum + t.commission, 0);
-    const fundingCost = -this.income
-      .filter((i) => i.symbol === symbol && i.time > sinceMs && i.time <= through)
-      .reduce((sum, i) => sum + i.amount, 0);
-    return {
-      observedAtMs: through,
-      residualCostBps:
-        (commission / notional + Math.max(0, fundingCost) / notional + this.takerFeeRate) * 10_000,
-    };
-  }
-
-  async readMicroBurstSettlement(
-    identity: MicroBurstSettlementIdentity,
-  ): Promise<MicroBurstSettlementEvidence | null> {
-    this.before('readMicroBurstSettlement');
-    return this.settlement(identity);
-  }
-
-  async readMicroFlatAndOpenOrders(symbol: string): Promise<MicroFlatObservation | null> {
-    const startedAtMs = this.now();
-    this.before('readMicroFlatAndOpenOrders');
-    if (this.position(symbol) || this.workingStops(symbol).length) return null;
-    return {
-      source: 'BINANCE_FRESH_FLAT_AND_ALL_OPEN_ORDERS',
-      symbol,
-      startedAtMs,
-      observedAtMs: this.now(),
-      regularOpenOrders: 0,
-      algoOpenOrders: 0,
-    };
-  }
-
   // ── entries ────────────────────────────────────────────────────────────────
 
   async setLeverage(symbol: string, leverage: number): Promise<void> {
@@ -598,294 +409,6 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
   ): Promise<void> {
     this.before('ensureMarginType');
     if (symbol) this.marginTypes.set(symbol, marginType === 'ISOLATED' ? 'isolated' : 'cross');
-  }
-
-  async marketOpen(
-    symbol: string,
-    side: Side,
-    quantity: number,
-    clientOrderId?: string,
-    beforeSend?: () => Promise<boolean> | boolean,
-  ): Promise<MarketOpenReceipt> {
-    if (beforeSend && !(await beforeSend()))
-      throw Object.assign(new Error('ENTRY_IDENTITY_NOT_CURRENT_BEFORE_SEND'), {
-        code: 'ENTRY_IDENTITY_NOT_CURRENT_BEFORE_SEND',
-        transportAttempted: false,
-      });
-    const fault = this.take('marketOpen');
-    this.count('marketOpen');
-    const orderSide: OrderSide = side === 'LONG' ? 'BUY' : 'SELL';
-    if (fault?.type === 'error') throw this.transport(fault);
-    if (fault?.type === 'expired') {
-      const order = this.recordOrder(symbol, orderSide, quantity, false, clientOrderId);
-      order.status = 'EXPIRED';
-      return { avgPrice: 0, orderId: order.orderId, executedQty: 0, status: 'EXPIRED' };
-    }
-    if (fault?.type === 'hang') {
-      if (fault.executed) this.executeMarket(symbol, orderSide, quantity, false, clientOrderId);
-      return new Promise<MarketOpenReceipt>(() => {});
-    }
-    if (fault?.type === 'timeout') {
-      if (fault.executed) this.executeMarket(symbol, orderSide, quantity, false, clientOrderId);
-      throw Object.assign(new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT'), {
-        transportAttempted: true,
-      });
-    }
-    const fillQty =
-      fault?.type === 'partial' ? this.roundQty(symbol, quantity * fault.ratio) : quantity;
-    const order = this.executeMarket(symbol, orderSide, fillQty, false, clientOrderId);
-    if (fillQty !== quantity) {
-      order.origQty = quantity;
-      order.status = 'EXPIRED';
-    }
-    return {
-      avgPrice: this.resultWithoutAvgPrice ? 0 : order.avgPrice,
-      orderId: order.orderId,
-      executedQty: order.executedQty,
-      status: order.status,
-    };
-  }
-
-  async readMarketOpenByClientOrderId(
-    symbol: string,
-    clientOrderId: string,
-    expected?: EntryRecoveryExpectation,
-  ): Promise<{ avgPrice: number; orderId: string } | null> {
-    this.before('readMarketOpenByClientOrderId');
-    const order = this.orderByClientId(symbol, clientOrderId);
-    if (!order || order.reduceOnly) throw simUnknownOrder();
-    if (!['NEW', 'PARTIALLY_FILLED', 'FILLED'].includes(order.status))
-      throw new Error(`market open reconciliation returned non-accepted status: ${order.status}`);
-    if (
-      expected &&
-      (order.status !== 'FILLED' ||
-        order.side !== (expected.side === 'LONG' ? 'BUY' : 'SELL') ||
-        order.executedQty !== expected.quantity ||
-        order.time < expected.notBeforeMs)
-    )
-      throw new Error('ENTRY_RECOVERY_EXECUTION_MISMATCH');
-    return { avgPrice: order.avgPrice, orderId: order.orderId };
-  }
-
-  async readMarketOpenEvidence(
-    symbol: string,
-    clientOrderId: string,
-  ): Promise<{ avgPrice: number; orderId: string } | null> {
-    this.before('readMarketOpenEvidence');
-    const order = this.orderByClientId(symbol, clientOrderId);
-    if (!order || !['NEW', 'PARTIALLY_FILLED', 'FILLED'].includes(order.status)) return null;
-    return { avgPrice: order.avgPrice, orderId: order.orderId };
-  }
-
-  async readRecoverableEntryPosition(
-    symbol: string,
-    clientOrderId: string,
-    expected: EntryRecoveryExpectation,
-  ): Promise<RecoverableEntryPosition | null> {
-    this.before('readRecoverableEntryPosition');
-    const order = this.orderByClientId(symbol, clientOrderId);
-    const position = this.sidePosition(symbol, expected.side);
-    if (
-      !order ||
-      order.reduceOnly ||
-      order.status !== 'FILLED' ||
-      order.executedQty !== expected.quantity ||
-      order.time < expected.notBeforeMs ||
-      !position ||
-      position.qtyAbs !== expected.quantity ||
-      position.entryPrice !== order.avgPrice
-    )
-      return null;
-    const fills = this.trades.filter((t) => t.orderId === order.orderId);
-    return {
-      source: 'BINANCE_ORDER_AND_TRADES_V1',
-      observedAt: this.now(),
-      symbol,
-      side: expected.side,
-      clientOrderId,
-      orderId: order.orderId,
-      filledAt: order.updateTime,
-      fillIds: fills.map((t) => String(t.id)),
-      position,
-    };
-  }
-
-  // ── protective stops (conditional algo orders) ─────────────────────────────
-
-  async sendStopCloseOnce(request: IdentifiedStopRequest): Promise<StopOrderReceipt> {
-    const fault = this.take('sendStopCloseOnce');
-    this.count('sendStopCloseOnce');
-    if (fault?.type === 'error') throw this.transport(fault);
-    if (fault?.type === 'timeout' && !fault.executed)
-      throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
-    const stop = this.placeAlgo(request);
-    if (fault?.type === 'hidden') stop.hiddenReads = fault.reads;
-    if (fault?.type === 'timeout') throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
-    return { clientOrderId: stop.clientAlgoId, orderId: stop.algoId };
-  }
-
-  async readStopCloseState(request: IdentifiedStopRequest): Promise<StopOrderState | null> {
-    this.before('readStopCloseState');
-    const stop = this.matchingStop(request);
-    if (!stop || stop.status === 'FINISHED') return null;
-    return { clientOrderId: stop.clientAlgoId, orderId: stop.algoId, status: stop.status };
-  }
-
-  async readStopCloseByClientOrderId(
-    request: IdentifiedStopRequest,
-  ): Promise<StopOrderReceipt | null> {
-    const fault = this.before('readStopCloseByClientOrderId');
-    if (fault?.type === 'latency') await new Promise((resolve) => setTimeout(resolve, fault.ms));
-    const stop = this.matchingStop(request);
-    return stop?.status === 'NEW'
-      ? { clientOrderId: stop.clientAlgoId, orderId: stop.algoId }
-      : null;
-  }
-
-  async readTriggeredStop(
-    request: IdentifiedStopRequest,
-    quantity: number,
-  ): Promise<(StopOrderReceipt & { executedOrderId: string }) | null> {
-    this.before('readTriggeredStop');
-    const stop = this.matchingStop(request);
-    const order = stop?.actualOrderId ? this.orders.get(stop.actualOrderId) : undefined;
-    if (!stop || stop.status !== 'FINISHED' || !order || order.status !== 'FILLED') return null;
-    if (round8(order.executedQty) !== round8(quantity)) return null;
-    return {
-      clientOrderId: stop.clientAlgoId,
-      orderId: stop.algoId,
-      executedOrderId: order.orderId,
-    };
-  }
-
-  async readCancelTarget(target: CancelTarget): Promise<'NEW' | 'CANCELED' | 'FILLED' | null> {
-    this.before('readCancelTarget');
-    const stop = this.algoOrders.get(target.orderId.replace(/^ALGO_/, ''));
-    if (!stop) throw simUnknownOrder();
-    if (stop.symbol !== target.symbol || stop.triggerPrice !== target.stopPrice) return null;
-    if (stop.status === 'NEW') return 'NEW';
-    if (stop.status === 'CANCELED' || stop.status === 'EXPIRED') return 'CANCELED';
-    return 'FILLED';
-  }
-
-  async listCloseOrdersForSide(symbol: string, side: Side) {
-    this.before('listCloseOrdersForSide');
-    const wanted: OrderSide = side === 'LONG' ? 'SELL' : 'BUY';
-    return this.workingStops(symbol)
-      .filter((stop) => stop.side === wanted)
-      .map((stop) => ({
-        orderId: stop.algoId,
-        type: 'STOP_MARKET' as const,
-        stopPrice: stop.triggerPrice,
-        closePosition: stop.closePosition,
-        reduceOnly: !stop.closePosition,
-        quantity: stop.quantity ?? 0,
-        side: stop.side,
-        positionSide: stop.positionSide,
-        workingType: 'MARK_PRICE' as const,
-        owner: isBotProtectionId(stop.clientAlgoId) ? ('BOT' as const) : ('UNKNOWN' as const),
-      }));
-  }
-
-  async openStopForSide(
-    symbol: string,
-    side: Side,
-  ): Promise<{ stopPrice: number; orderId: string } | null> {
-    const [first] = await this.listCloseOrdersForSide(symbol, side);
-    return first ? { stopPrice: first.stopPrice, orderId: first.orderId } : null;
-  }
-
-  async cancelOrderById(symbol: string, orderId: string): Promise<void> {
-    this.before('cancelOrderById');
-    const stop = this.algoOrders.get(orderId);
-    if (!stop || stop.symbol !== symbol || stop.status !== 'NEW')
-      throw new SimExchangeError('Unknown order sent.', -2011);
-    this.setAlgoStatus(stop, 'CANCELED');
-  }
-
-  async placeStopClose(symbol: string, side: Side, stopPrice: number, qty?: number) {
-    this.before('placeStopClose');
-    this.placeAlgo({
-      symbol,
-      side,
-      positionSide: 'BOTH',
-      triggerPrice: stopPrice,
-      closePosition: qty === undefined,
-      ...(qty === undefined ? {} : { quantity: qty, reduceOnly: true as const }),
-      workingType: 'MARK_PRICE',
-      clientOrderId: `ext_sl_${this.nextId()}`,
-    });
-    return true;
-  }
-
-  async placeTpClose(): Promise<boolean> {
-    this.before('placeTpClose');
-    return false;
-  }
-
-  // ── closes ─────────────────────────────────────────────────────────────────
-
-  async sendMarketCloseOnce(request: IdentifiedCloseRequest): Promise<void> {
-    const fault = this.take('sendMarketCloseOnce');
-    this.count('sendMarketCloseOnce');
-    if (fault?.type === 'error') throw this.transport(fault);
-    if (fault?.type === 'timeout' && !fault.executed)
-      throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
-    const position = this.sidePosition(request.symbol, request.side);
-    const orderSide: OrderSide = request.side === 'LONG' ? 'SELL' : 'BUY';
-    if (!position) {
-      // Reduce-only against a flat position: the venue expires it without a fill.
-      const order = this.recordOrder(
-        request.symbol,
-        orderSide,
-        request.quantity,
-        true,
-        request.clientOrderId,
-      );
-      order.status = 'EXPIRED';
-    } else {
-      const quantity = Math.min(position.qtyAbs, request.quantity);
-      const order = this.executeMarket(
-        request.symbol,
-        orderSide,
-        quantity,
-        true,
-        request.clientOrderId,
-      );
-      order.origQty = request.quantity;
-      if (quantity !== request.quantity) order.status = 'EXPIRED';
-    }
-    this.emitIfFlat(request.symbol);
-    if (fault?.type === 'timeout') throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
-  }
-
-  async readMarketCloseByClientOrderId(
-    request: IdentifiedCloseRequest,
-  ): Promise<IdentifiedCloseEvidence | null> {
-    this.before('readMarketCloseByClientOrderId');
-    const order = this.orderByClientId(request.symbol, request.clientOrderId);
-    if (!order) throw simUnknownOrder();
-    if (!order.reduceOnly || order.origQty !== request.quantity) return null;
-    if (order.status === 'FILLED' && order.executedQty !== request.quantity) return null;
-    return {
-      clientOrderId: request.clientOrderId,
-      orderId: order.orderId,
-      status: order.status,
-      executedQuantity: order.executedQty,
-    };
-  }
-
-  async closeSideMarketSafe(symbol: string, side: Side, qtyAbs: number): Promise<void> {
-    this.before('closeSideMarketSafe');
-    const position = this.sidePosition(symbol, side);
-    if (!position) return;
-    this.executeMarket(
-      symbol,
-      side === 'LONG' ? 'SELL' : 'BUY',
-      Math.min(qtyAbs, position.qtyAbs),
-      true,
-    );
-    this.emitIfFlat(symbol);
   }
 
   // ── portfolio port (trend-ensemble live book) ──────────────────────────────
@@ -986,17 +509,26 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     if (fault?.type === 'error') throw this.transport(fault);
     if (fault?.type === 'timeout' && !fault.executed)
       throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
-    const stop = this.placeAlgo({
+    const mark = this.mark(request.symbol);
+    if ([...this.algoOrders.values()].some((o) => o.clientAlgoId === request.clientOrderId))
+      throw new SimExchangeError('Duplicate clientAlgoId.', -4116);
+    if (request.side === 'SELL' ? request.triggerPrice >= mark : request.triggerPrice <= mark)
+      throw new SimExchangeError('Order would immediately trigger.', -2021);
+    const stop: SimAlgoOrder = {
+      algoId: String(this.nextId()),
+      clientAlgoId: request.clientOrderId,
       symbol: request.symbol,
-      side: request.side === 'SELL' ? 'LONG' : 'SHORT',
+      side: request.side,
       positionSide: 'BOTH',
       triggerPrice: request.triggerPrice,
       closePosition: false,
       quantity: request.quantity,
-      reduceOnly: true,
-      workingType: 'MARK_PRICE',
-      clientOrderId: request.clientOrderId,
-    });
+      status: 'NEW',
+      statusHistory: ['NEW'],
+      createdAt: this.now(),
+      hiddenReads: 0,
+    };
+    this.algoOrders.set(stop.algoId, stop);
     if (fault?.type === 'timeout') throw new SimExchangeError('ETIMEDOUT', 'ETIMEDOUT');
     return this.stopState(stop);
   }
@@ -1140,112 +672,6 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     };
   }
 
-  // ── internals ──────────────────────────────────────────────────────────────
-
-  private settlement(identity: MicroBurstEconomicIdentity): MicroBurstSettlementEvidence | null {
-    const orderIds = [identity.entryOrderId, ...identity.closeOrderIds];
-    const window = this.trades.filter(
-      (t) =>
-        t.symbol === identity.symbol &&
-        t.time >= identity.openedAtMs &&
-        t.time <= identity.closedAtMs,
-    );
-    if (!window.length || window.some((t) => !orderIds.includes(t.orderId))) return null;
-    const ordersFilled = orderIds.every((id) => {
-      const order = this.orders.get(id);
-      return !!order && order.executedQty > 0 && ['FILLED', 'EXPIRED'].includes(order.status);
-    });
-    const observedAtMs = this.now();
-    return {
-      source: 'BINANCE_EXACT_ORDERS_TRADES_AND_INCOME_V1',
-      observedAtMs,
-      fillsComplete: true,
-      fundingComplete: true,
-      fundingFromMs: identity.openedAtMs,
-      fundingThroughMs: identity.closedAtMs,
-      exactOrdersFilledAndPositionFlat: ordersFilled && !this.position(identity.symbol),
-      fills: window.map((t) => ({
-        id: String(t.id),
-        orderId: t.orderId,
-        symbol: t.symbol,
-        side: t.side,
-        quantity: t.qty,
-        price: t.price,
-        eventTimeMs: t.time,
-        realizedPnlUsdt: t.realizedPnl,
-        commission: t.commission,
-        commissionAsset: 'USDT',
-      })),
-      funding: this.income
-        .filter(
-          (i) =>
-            i.symbol === identity.symbol &&
-            i.time >= identity.openedAtMs &&
-            i.time <= identity.closedAtMs,
-        )
-        .map((i) => ({
-          id: String(i.tranId),
-          tradeId: identity.tradeId,
-          symbol: i.symbol,
-          asset: 'USDT',
-          amount: i.amount,
-          eventTimeMs: i.time,
-        })),
-    };
-  }
-
-  private placeAlgo(request: IdentifiedStopRequest): SimAlgoOrder {
-    const mark = this.mark(request.symbol);
-    const side: OrderSide = request.side === 'LONG' ? 'SELL' : 'BUY';
-    if ([...this.algoOrders.values()].some((o) => o.clientAlgoId === request.clientOrderId))
-      throw new SimExchangeError('Duplicate clientAlgoId.', -4116);
-    if (side === 'SELL' ? request.triggerPrice >= mark : request.triggerPrice <= mark)
-      throw new SimExchangeError('Order would immediately trigger.', -2021);
-    if (
-      request.closePosition &&
-      this.workingStops(request.symbol).some((o) => o.closePosition && o.side === side)
-    )
-      throw new SimExchangeError('A close-position stop already exists.', -4130);
-    const stop: SimAlgoOrder = {
-      algoId: String(this.nextId()),
-      clientAlgoId: request.clientOrderId,
-      symbol: request.symbol,
-      side,
-      positionSide: 'BOTH',
-      triggerPrice: request.triggerPrice,
-      closePosition: request.closePosition,
-      ...(request.closePosition ? {} : { quantity: request.quantity }),
-      status: 'NEW',
-      statusHistory: ['NEW'],
-      createdAt: this.now(),
-      hiddenReads: 0,
-    };
-    this.algoOrders.set(stop.algoId, stop);
-    return stop;
-  }
-
-  /** Throws the venue's -2013 when the stop is unknown or not yet visible. */
-  private matchingStop(request: IdentifiedStopRequest): SimAlgoOrder | null {
-    const stop = [...this.algoOrders.values()].find(
-      (o) => o.clientAlgoId === request.clientOrderId,
-    );
-    if (!stop) throw simUnknownOrder();
-    if (stop.hiddenReads > 0) {
-      stop.hiddenReads -= 1;
-      throw simUnknownOrder();
-    }
-    const side: OrderSide = request.side === 'LONG' ? 'SELL' : 'BUY';
-    const coverage = request.closePosition
-      ? stop.closePosition
-      : !stop.closePosition && stop.quantity === request.quantity;
-    return stop.symbol === request.symbol &&
-      stop.side === side &&
-      stop.triggerPrice === request.triggerPrice &&
-      coverage
-      ? stop
-      : null;
-  }
-
   private triggerStop(stop: SimAlgoOrder): void {
     const position = this.positions.get(stop.symbol);
     const closes =
@@ -1350,13 +776,6 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     );
   }
 
-  private sidePosition(symbol: string, side: Side): PositionInfo | null {
-    const position = this.positions.get(symbol);
-    if (!position || position.amt === 0) return null;
-    if (side === 'LONG' ? position.amt < 0 : position.amt > 0) return null;
-    return this.position(symbol);
-  }
-
   private unrealized(symbol: string): number {
     const position = this.positions.get(symbol);
     if (!position || position.amt === 0) return 0;
@@ -1429,11 +848,6 @@ export class FakeBinanceExchange implements Exchange, PortfolioTradingPort {
     this.sequence += 1;
     return this.sequence;
   }
-}
-
-/** Same ownership rule as the Binance adapter: entry ids and durable stop ids are BOT. */
-function isBotProtectionId(value: string): boolean {
-  return value.startsWith('se_') || /^bot_sl_[a-f0-9]{28}$/.test(value);
 }
 
 function round8(value: number): number {

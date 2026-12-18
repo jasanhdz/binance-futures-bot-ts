@@ -30,8 +30,15 @@ import {
 } from '../strategies/combo-trend-funding/application/ComboTrendFundingShadow';
 import { fundingXsDir } from '../strategies/funding-xs/application/FundingXsShadow';
 import { PaperPortfolioStore } from '../strategies/portfolio/application/PaperPortfolioStore';
+import { runTrendRiskReset } from '../risk/RiskResetCli';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
 import type { HealthComposition } from './HealthComposition';
+import { displayConfigPath } from '../config/loadConfig';
+import {
+  comboTrendFundingSettings,
+  fundingXsSettings,
+  trendEnsembleSettings,
+} from '../config/views';
 import type { composeStrategyRuntime } from './StrategyComposition';
 import { trendEnsembleDir } from './TrendEnsembleComposition';
 
@@ -70,7 +77,7 @@ export function createCommandListener(
   runtime: StrategyRuntimeComposition,
   health: Pick<HealthComposition, 'readiness' | 'monitor'>,
 ): TelegramBotCommandListener | null {
-  const { ctx, exchange, stateStore: state, settings, logger, telegram } = infrastructure;
+  const { ctx, exchange, logger, telegram } = infrastructure;
   const { config } = ctx;
   if (!config.telegram.commands_enabled) return null;
   if (!telegram) {
@@ -82,7 +89,7 @@ export function createCommandListener(
     logger.warn('telegram_commands_no_allowed_users', {
       hint: 'set TELEGRAM_ALLOWED_USER_IDS; every command is ignored until then',
     });
-  const { runtime: botRuntime, config: tradingConfig, microNetLossLedger } = runtime;
+  const { runtime: botRuntime } = runtime;
   const dataDir = ctx.paths.dataDir;
   const serverMonitorFile = resolveServerMonitorStateFile(
     config.telegram.server_monitor_state_file,
@@ -128,24 +135,25 @@ export function createCommandListener(
 
   const handlers = new TelegramCommandHandlers({
     exchange,
-    state,
-    settings,
     logger,
-    tradingMode: tradingConfig.tradingMode ?? config.runtime.trade_history_label,
-    getRuntimeSnapshot: () => botRuntime.getRuntimeSnapshot(),
-    getActiveSymbols: () => tradingConfig.symbols,
+    config: {
+      environment: config.bot.environment,
+      mode: config.bot.mode,
+      configPath: displayConfigPath(ctx.loaded.path),
+      configHash: ctx.loaded.hash,
+      strategies: [
+        { name: 'trend_ensemble', mode: trendEnsembleSettings(config).mode },
+        { name: 'funding_xs', mode: fundingXsSettings(config).mode },
+        { name: 'combo_trend_funding', mode: comboTrendFundingSettings(config).mode },
+      ],
+    },
+    // Same latch and semantics as `npm run risk:reset -- --trend` (the micro-burst
+    // net-loss ledger was retired, docs/decisions/0009-archive-micro-burst.md).
     resetRisk: (reason, actor) => {
-      // Operator reset also lifts per-symbol blocks left by protective-stop failures
-      // (stored in the ledger, same mechanism as `npm run risk:reset`).
-      const unblocked = runtime.trading.clearSymbolEntryBlocks(actor, reason);
-      const suffix = unblocked.length ? ` Símbolos desbloqueados: ${unblocked.join(', ')}.` : '';
-      if (!microNetLossLedger) return `Sin ledger de pérdidas activo.${suffix}`;
-      const result = microNetLossLedger.resetLossHalt({ reason, actor });
-      return (
-        (result.cleared
-          ? 'Halt por pérdidas consecutivas liberado.'
-          : 'No había halt activo; nada que liberar.') + suffix
-      );
+      const outcome = runTrendRiskReset({ dataDir, reason, actor, statusOnly: false });
+      return outcome.action === 'RESET'
+        ? 'Kill switch de trend-ensemble live liberado; la cartera retoma en su próximo ciclo.'
+        : 'Trend-ensemble live no estaba detenido; nada que liberar.';
     },
   });
 

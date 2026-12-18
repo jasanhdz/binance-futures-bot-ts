@@ -41,6 +41,7 @@ import type {
   LayoutRoots,
 } from './types';
 import { neutralNamesMigration } from './v2NeutralNames';
+import { retireMicroBurstMigration } from './v3RetireMicroBurst';
 
 export const LAYOUT_VERSION_FILE = '.layout-version';
 export const LAYOUT_PROGRESS_FILE = '.layout-migration.json';
@@ -49,7 +50,10 @@ export const MIGRATIONS_LOG_FILE = 'migrations.log';
 export const LEGACY_BACKUP_DIR = 'legacy-backup';
 
 /** Every migration, in version order. The last one's version is CURRENT_LAYOUT_VERSION. */
-export const LAYOUT_MIGRATIONS: readonly LayoutMigration[] = [neutralNamesMigration];
+export const LAYOUT_MIGRATIONS: readonly LayoutMigration[] = [
+  neutralNamesMigration,
+  retireMicroBurstMigration,
+];
 
 export interface PlannedMigration extends LayoutMigrationPlan {
   version: number;
@@ -310,8 +314,12 @@ export function applyLayoutMigration(roots: LayoutRoots, options: ApplyOptions =
       );
     };
 
-    for (const migration of plan.migrations) {
-      for (const action of migration.actions) perform(action);
+    for (const [index, migration] of plan.migrations.entries()) {
+      // A later migration is re-planned once the earlier ones ran: v1 -> v3 in one start
+      // must archive what v2 just moved into place.
+      const current = index === 0 ? migration : migrations[index].plan(roots);
+      if (current.conflicts.length) throw conflictError(current.conflicts, roots);
+      for (const action of current.actions) perform(action);
       if (migration.version > readLayoutVersion(roots.dataDir)) {
         step(`write version ${migration.version}`);
         writeFileAtomic(path.join(roots.dataDir, LAYOUT_VERSION_FILE), `${migration.version}\n`);

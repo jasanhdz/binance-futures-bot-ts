@@ -21,7 +21,7 @@ describe('ops:migrate-state', () => {
     const before = snapshotTree(root);
     const { text, exitCode } = runMigrateState(['--data-dir', dataDir, '--logs-dir', logsDir]);
     expect(exitCode).toBe(0);
-    expect(text).toContain('State layout: version 1 (target 2)');
+    expect(text).toContain('State layout: version 1 (target 3)');
     expect(text).toContain(
       'move     <logs_dir>/aegis/turbo_trades_2026-08-02.jsonl -> <logs_dir>/trade-history/trades-2026-08-02.jsonl',
     );
@@ -35,7 +35,12 @@ describe('ops:migrate-state', () => {
     const applied = runMigrateState([...args, '--apply']);
     expect(applied.exitCode).toBe(0);
     expect(applied.text).toContain('Applied (migration ');
-    expect(fs.existsSync(path.join(dataDir, 'state', 'global.json'))).toBe(true);
+    // v2 named it, v3 retired it (micro-burst state): archived, never deleted.
+    expect(fs.existsSync(path.join(dataDir, 'state'))).toBe(false);
+    const [backup] = fs.readdirSync(path.join(dataDir, 'legacy-backup'));
+    expect(fs.existsSync(path.join(dataDir, 'legacy-backup', backup, 'state', 'global.json'))).toBe(
+      true,
+    );
     expect(runMigrateState(args).text).toContain('Nothing to migrate');
   });
 

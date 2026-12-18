@@ -31,16 +31,18 @@ function withFilters(exchange: BinanceExchange) {
           symbol: 'DOGEUSDT',
           filters: [
             { filterType: 'PRICE_FILTER', tickSize: '0.000010' },
-            { filterType: 'LOT_SIZE', stepSize: '1' },
-            { filterType: 'MARKET_LOT_SIZE', stepSize: '1' },
+            { filterType: 'LOT_SIZE', stepSize: '1', minQty: '1', maxQty: '1000000' },
+            { filterType: 'MARKET_LOT_SIZE', stepSize: '1', minQty: '1', maxQty: '1000000' },
+            { filterType: 'MIN_NOTIONAL', notional: '5' },
           ],
         },
         {
           symbol: 'BTCUSDT',
           filters: [
             { filterType: 'PRICE_FILTER', tickSize: '0.10' },
-            { filterType: 'LOT_SIZE', stepSize: '0.001' },
-            { filterType: 'MARKET_LOT_SIZE', stepSize: '0.001' },
+            { filterType: 'LOT_SIZE', stepSize: '0.001', minQty: '0.001', maxQty: '1000' },
+            { filterType: 'MARKET_LOT_SIZE', stepSize: '0.001', minQty: '0.001', maxQty: '100' },
+            { filterType: 'MIN_NOTIONAL', notional: '5' },
           ],
         },
       ],
@@ -54,36 +56,43 @@ describe('BinanceExchange order parameter formatting', () => {
     mockClient.futuresOrder.mockClear();
   });
 
+  const order = (symbol: string, quantity: number, clientOrderId: string) => ({
+    symbol,
+    side: 'SELL' as const,
+    quantity,
+    reduceOnly: true,
+    type: 'MARKET' as const,
+    clientOrderId,
+  });
+
   it('sends float-artifact quantities as step-precise decimals', async () => {
     const exchange = withFilters(new BinanceExchange(logger, publicBinanceConnection('mainnet')));
-    await exchange.closeSideMarketSafe('BTCUSDT', 'LONG', 0.1 + 0.2, 'BOTH');
+    await exchange.submitPortfolioOrderOnce(order('BTCUSDT', 0.1 + 0.2, 'te-1-BTCUSDT-c001'));
     expect(mockClient.futuresOrder).toHaveBeenCalledWith(
       expect.objectContaining({ quantity: '0.300', reduceOnly: 'true' }),
     );
   });
 
-  it('never sends exponent notation for tiny or step-1 quantities', async () => {
+  it('never sends exponent notation for step-1 quantities', async () => {
     const exchange = withFilters(new BinanceExchange(logger, publicBinanceConnection('mainnet')));
-    await exchange.marketOpen('DOGEUSDT', 'SHORT', 1234.9999999, 'se_format_test');
+    await exchange.submitPortfolioOrderOnce(order('DOGEUSDT', 1234.9999999, 'te-1-DOGEUSDT-c001'));
     expect(mockClient.futuresOrder).toHaveBeenCalledWith(
       expect.objectContaining({ quantity: '1234' }), // rounded down, never up
     );
-    expect(logger.info).toHaveBeenCalledWith('order_params_formatted', {
-      kind: 'MARKET_OPEN',
-      symbol: 'DOGEUSDT',
-      quantity: '1234',
-      clientOrderId: 'se_format_test',
-    });
-    // Without cached filters the fallback is still a plain decimal.
-    await exchange.closeSideMarketSafe('ETHUSDT', 'LONG', 1e-7, 'BOTH');
-    expect(mockClient.futuresOrder).toHaveBeenLastCalledWith(
-      expect.objectContaining({ quantity: '0.0000001' }),
+    expect(logger.info).toHaveBeenCalledWith(
+      'order_params_formatted',
+      expect.objectContaining({
+        symbol: 'DOGEUSDT',
+        quantity: '1234',
+        clientOrderId: 'te-1-DOGEUSDT-c001',
+      }),
     );
   });
 
   it('sends an order ahead of queued reads (priority lane)', async () => {
     const exchange = withFilters(new BinanceExchange(logger, publicBinanceConnection('mainnet')));
     (exchange as any).hedgeCache = { value: false, at: Date.now() };
+    await exchange.readPortfolioSymbolRules('BTCUSDT');
     let release!: () => void;
     const blocking = (exchange as any).enqueue(
       () => new Promise<void>((resolve) => (release = resolve)),
@@ -93,7 +102,7 @@ describe('BinanceExchange order parameter formatting', () => {
     const queuedRead = vi.fn(async () => 'read');
     const waiting = (exchange as any).enqueue(queuedRead, 1, 'queued_read');
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-    await exchange.marketOpen('BTCUSDT', 'LONG', 0.01, 'se_priority_test');
+    await exchange.submitPortfolioOrderOnce(order('BTCUSDT', 0.01, 'te-1-BTCUSDT-o001'));
     expect(mockClient.futuresOrder).toHaveBeenCalledTimes(1);
     expect(queuedRead).not.toHaveBeenCalled();
     release();

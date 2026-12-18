@@ -11,8 +11,6 @@ import {
   parseRateLimitError,
   resetRateLimitStateForTests,
 } from '../rate-limit';
-import { definiteStopRejectionCode } from '../../execution/DurableStopCoordinator';
-import { definiteEntryRejectionCode } from '../../execution/DurableEntryCoordinator';
 
 // Binance API docs (SIGNED endpoint example), HMAC SHA256.
 const DOC_SECRET = 'NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j';
@@ -189,9 +187,9 @@ describe('error mapping', () => {
   it('maps -2021 / -2019 / -4131 to definitive rejections with their codes', async () => {
     const trigger = await failWith(ERRORS.wouldTrigger.status, ERRORS.wouldTrigger.body);
     expect(trigger.kind).toBe('rejected');
-    expect(definiteStopRejectionCode(trigger)).toBe(-2021);
+    expect(binanceErrorCode(trigger)).toBe(-2021);
     const margin = await failWith(ERRORS.marginInsufficient.status, ERRORS.marginInsufficient.body);
-    expect(definiteEntryRejectionCode(margin)).toBe(-2019);
+    expect(binanceErrorCode(margin)).toBe(-2019);
     expect(invalidationFor(margin)).toEqual(['brackets', 'leverage']);
     const percent = await failWith(ERRORS.percentPrice.status, ERRORS.percentPrice.body);
     expect(binanceErrorCode(percent)).toBe(-4131);
@@ -222,7 +220,7 @@ describe('error mapping', () => {
     expect(error.kind).toBe('server');
     expect(error.code).toBeUndefined();
     expect('code' in error).toBe(false);
-    expect(definiteEntryRejectionCode(error)).toBeUndefined();
+    expect(binanceErrorCode(error)).toBeUndefined();
     expect(error.status).toBe(502);
   });
 

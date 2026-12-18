@@ -1,7 +1,6 @@
 import { displayConfigPath } from '../config/loadConfig';
 import { activeTestnetFaults } from '../config/schema';
 import {
-  cappedStrategyMode,
   comboTrendFundingSettings,
   fundingXsSettings,
   trendEnsembleSettings,
@@ -29,13 +28,6 @@ export interface StartupBannerFields {
   name: string;
   environment: string;
   mode: string;
-  symbols: string[];
-  maxTradesPerDay: number;
-  dailyLossStopPct: number;
-  maxConsecutiveNetLosses: number;
-  perTradePct: number;
-  maxLeverage: number;
-  maxOpenPositions: number;
   configPath: string;
   /** Files the config extends (base first), excluding `configPath`; empty for a single file. */
   configExtends?: string[];
@@ -43,8 +35,6 @@ export interface StartupBannerFields {
   commit: string;
   /** Active `testnet_faults` as `key=value` (empty when fault injection is off). */
   testnetFaults?: string[];
-  /** Effective micro-burst mode (after the `bot.mode` ceiling) and whether it follows it. */
-  microBurst?: { mode: string; followsBotMode: boolean };
   /** Trend-ensemble paper portfolio (effective mode). */
   trendEnsemble?: {
     mode: string;
@@ -86,13 +76,6 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
     name: config.bot.name,
     environment: config.bot.environment,
     mode: config.bot.mode,
-    symbols: [...config.universe.symbols],
-    maxTradesPerDay: config.risk.max_trades_per_day,
-    dailyLossStopPct: config.risk.daily_loss_stop_pct,
-    maxConsecutiveNetLosses: config.risk.max_consecutive_losses,
-    perTradePct: config.risk.per_trade_pct,
-    maxLeverage: config.risk.max_leverage,
-    maxOpenPositions: config.risk.max_open_positions,
     configPath: displayConfigPath(ctx.loaded.path),
     configExtends: (ctx.loaded.files ?? [])
       .filter((file) => file !== ctx.loaded.path)
@@ -103,10 +86,6 @@ export function startupBannerFields(ctx: AppContext): StartupBannerFields {
     testnetFaults: activeTestnetFaults(config.testnet_faults).map(
       (key) => `${key}=${config.testnet_faults[key]}`,
     ),
-    microBurst: {
-      mode: cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode),
-      followsBotMode: config.strategies.micro_burst.mode === undefined,
-    },
     trendEnsemble: (() => {
       const trend = trendEnsembleSettings(config);
       return {
@@ -157,8 +136,8 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     fields.mode === 'live'
       ? 'LIVE - real orders enabled'
       : fields.mode === 'shadow'
-        ? 'SHADOW - evaluate and record, no orders'
-        : 'OFF - no strategy evaluation';
+        ? 'SHADOW - paper portfolios, no orders'
+        : 'OFF - no strategy runs';
   const faults = fields.testnetFaults ?? [];
   const faultLines = faults.length
     ? [
@@ -172,11 +151,7 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
     `🤖 ${fields.name} starting`,
     `Environment: ${fields.environment.toUpperCase()}`,
     `Mode: ${modeLine}`,
-    `Symbols (${fields.symbols.length}): ${fields.symbols.join(', ')}`,
     ...strategyLines(fields),
-    `Risk: ${(fields.perTradePct * 100).toFixed(2)}% equity per trade, max ${fields.maxLeverage}x, ` +
-      `${fields.maxOpenPositions} open position(s), max ${fields.maxTradesPerDay} trades/day, ` +
-      `daily loss stop ${(fields.dailyLossStopPct * 100).toFixed(1)}%, halt after ${fields.maxConsecutiveNetLosses} net losses`,
     `Config: ${fields.configPath}` +
       (fields.configExtends?.length ? ` (extends ${fields.configExtends.join(' -> ')})` : '') +
       ` (sha256 ${fields.configHash.slice(0, 12)})`,
@@ -187,13 +162,6 @@ export function formatStartupBanner(fields: StartupBannerFields): string {
 
 function strategyLines(fields: StartupBannerFields): string[] {
   const lines: string[] = [];
-  if (fields.microBurst)
-    lines.push(
-      `Strategy micro-burst: ${fields.microBurst.mode.toUpperCase()}` +
-        (fields.microBurst.followsBotMode
-          ? ' (follows bot.mode)'
-          : ' (strategies.micro_burst.mode)'),
-    );
   const trend = fields.trendEnsemble;
   if (trend) lines.push(trendLine(trend));
   const xs = fields.fundingXs;
@@ -301,7 +269,6 @@ export function startupNoticeInput(
       startDay: combo.startDay,
       ...portfolioStatus(context.portfolios.combo ?? {}),
     });
-  const micro = fields.microBurst;
   return {
     botName: fields.name,
     previousBootAgoMs: context.previousBootAgoMs,
@@ -314,21 +281,8 @@ export function startupNoticeInput(
     host: status.identity.hostname,
     testnetFaults: fields.testnetFaults ?? [],
     account: context.keyless ? { keyless: true } : { keyless: false, ...status.account },
-    micro:
-      micro && micro.mode !== 'off'
-        ? {
-            mode: micro.mode,
-            symbols: fields.symbols,
-            perTradePct: fields.perTradePct,
-            maxLeverage: fields.maxLeverage,
-            maxOpenPositions: fields.maxOpenPositions,
-            maxTradesPerDay: fields.maxTradesPerDay,
-            dailyLossStopPct: fields.dailyLossStopPct,
-            maxConsecutiveNetLosses: fields.maxConsecutiveNetLosses,
-          }
-        : undefined,
     portfolios,
-    positions: status.positions,
+    externalPositions: status.externalPositions,
   };
 }
 

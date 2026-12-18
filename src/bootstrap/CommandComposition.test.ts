@@ -48,8 +48,7 @@ describe('CommandComposition', () => {
   it('--check summarises the command gating', () => {
     const secrets = (ids: string[]) =>
       ({ telegram: { allowedUserIds: ids } }) as unknown as Secrets;
-    const config = (telegram: Record<string, unknown>) =>
-      parseBotConfig({ universe: { symbols: ['BTCUSDT'] }, telegram });
+    const config = (telegram: Record<string, unknown>) => parseBotConfig({ telegram });
     expect(telegramCommandsSummary({ config: config({}), secrets: secrets([]) })).toBe(
       'Telegram commands: off',
     );

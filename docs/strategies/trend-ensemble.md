@@ -96,9 +96,9 @@ detrás en los años alcistas.
 
 ## Cómo funciona dentro del bot
 
-- Corre en el mismo proceso que micro-burst, pero **no comparte nada** con ella salvo el
-  puerto público del exchange: ni riesgo, ni journals, ni ledger, ni universo. Apagar una
-  no afecta a la otra (`strategies.<nombre>.mode`; `bot.mode` es el techo de ambas).
+- Corre en el mismo proceso que funding-xs y la combinación H6, sin compartir estado con
+  ellas salvo el puerto público del exchange (la combinación solo lee los diarios). Apagar
+  una no afecta a las otras (`strategies.<nombre>.mode`; `bot.mode` es el techo de todas).
 - **Velas diarias como en research:** velas de 1 hora de la API pública agrupadas en días
   UTC; un día al que le falta alguna hora se descarta y se rellena con el cierre anterior
   (igual que el backtester). La historia empieza el 2020-01-01, como el estudio y el

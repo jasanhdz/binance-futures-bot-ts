@@ -1,7 +1,7 @@
 /**
  * getUpdates long-poll of the alerts bot (`telegram.commands_enabled`).
  *
- * The offset (last update id + 1) is persisted (`<data_dir>/state/telegram-commands.json`)
+ * The offset (last update id + 1) is persisted (`<data_dir>/telegram-commands.json`)
  * BEFORE an update is handled: a crash or restart never runs a command twice (at most once,
  * which is what an action such as /reset_risk needs). Messages older than `maxMessageAgeMs`
  * when they are read (sent while the bot was down, or the backlog of a first start without an

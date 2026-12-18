@@ -1,7 +1,5 @@
-import { type Exchange } from '../exchange/Exchange';
+import type { ExchangeAccountReadPort } from '../exchange/Exchange';
 import { type Logger } from '../observability/Logger';
-import { type StateStore } from '../persistence/StateStore';
-import type { TradingSettings } from '../config/TradingSettings';
 
 /** A reply already in Telegram HTML (dynamic parts escaped with `escapeTelegramHtml`). */
 export interface TelegramHtmlReply {
@@ -59,27 +57,24 @@ export interface ParsedTelegramCommand {
   raw: string;
 }
 
-export interface RuntimeSnapshot {
-  tradingMode: string;
-  isRunning?: boolean;
-  tradesToday?: number;
-  consecutiveLosses?: number;
-  dailyStartBalance?: number | null;
-  dailyPnlPct?: number;
-  lastTradeDayReset?: number;
-  liquidityStressBySymbol?: Record<string, number>;
-  microBurst?: { enabled: boolean; mode: string };
+/** What `/config` shows (no secrets: names, modes and hashes only). */
+export interface ConfigSummary {
+  environment: string;
+  mode: string;
+  configPath: string;
+  configHash: string;
+  /** Effective mode of each strategy. */
+  strategies: { name: string; mode: string }[];
 }
 
 export interface TelegramCommandHandlerDeps {
-  exchange: Exchange;
-  state: StateStore;
-  settings: Pick<TradingSettings, 'getProtectionConfig' | 'getRiskConfig'>;
+  exchange: ExchangeAccountReadPort;
   logger?: Logger;
-  tradingMode: string;
-  getRuntimeSnapshot?: () => RuntimeSnapshot;
-  getActiveSymbols?: () => string[];
-  /** Clears a latched consecutive-loss halt in the net-loss ledger. Returns a status line. */
+  config: ConfigSummary;
+  /**
+   * /reset_risk: clears the trend-ensemble live kill-switch latch (same as
+   * `npm run risk:reset -- --trend`) and returns a Spanish one-liner. Absent = unavailable.
+   */
   resetRisk?: (reason: string, actor: string) => string;
 }
 
@@ -100,14 +95,7 @@ export interface TelegramCommandRouterOptions {
 }
 
 export interface TelegramCommandHandlersPort {
-  handleHelp(): Promise<TelegramCommandResponse> | TelegramCommandResponse;
-  handleStatus(): Promise<TelegramCommandResponse>;
   handleAccount(): Promise<TelegramCommandResponse>;
-  handlePositions(): Promise<TelegramCommandResponse>;
-  handleTrade(symbol?: string): Promise<TelegramCommandResponse>;
-  handleTrades(): Promise<TelegramCommandResponse>;
   handleConfig(): Promise<TelegramCommandResponse>;
-  handleRisk(): Promise<TelegramCommandResponse>;
-  handleBrackets(): Promise<TelegramCommandResponse>;
   handleResetRisk(reason: string, actor: string): Promise<TelegramCommandResponse>;
 }

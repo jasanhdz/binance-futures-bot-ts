@@ -1,6 +1,6 @@
 /**
- * Collects a HealthInputs snapshot: runtime progress and market-data freshness from
- * the runtime diagnostics, the server-clock offset, and for each storage location
+ * Collects a HealthInputs snapshot: runtime progress and portfolio status from the
+ * runtime diagnostics, the server-clock offset, and for each storage location
  * whether it is writable and how much space its filesystem has left.
  *
  * Read-only: it never creates, writes or deletes files. Filesystem calls are
@@ -33,12 +33,8 @@ export const nodeHealthProbeFs: HealthProbeFs = {
 };
 
 export interface HealthProbeDeps {
-  /** Configured universe (`universe.symbols`). */
-  readonly symbols: readonly string[];
-  /** BotRuntime.getMarketDataDiagnostics(). */
+  /** BotRuntime.getDiagnostics(). */
   readonly diagnostics: () => Record<string, unknown>;
-  /** Effective micro-burst mode is not `off` (default true). */
-  readonly microBurstActive?: boolean;
   /** Server-clock health; undefined when the exchange has no clock. */
   readonly clock?: () => ClockHealthInput | undefined;
   readonly storage: readonly { readonly label: string; readonly path: string }[];
@@ -57,13 +53,12 @@ export class HealthProbe {
 
   async collect(): Promise<HealthInputs> {
     const nowMs = this.now();
-    let fromDiagnostics: Pick<HealthInputs, 'runtime' | 'marketData' | 'portfolios'>;
+    let fromDiagnostics: Pick<HealthInputs, 'runtime' | 'portfolios'>;
     try {
-      fromDiagnostics = healthFromDiagnostics(this.deps.diagnostics(), this.deps.symbols);
+      fromDiagnostics = healthFromDiagnostics(this.deps.diagnostics());
     } catch (error) {
       fromDiagnostics = {
         runtime: { status: `DIAGNOSTICS_FAILED:${String(error)}`, startedAtMs: 0 },
-        marketData: { initialized: false, symbols: [] },
       };
     }
     let clock: ClockHealthInput | undefined;
@@ -76,7 +71,6 @@ export class HealthProbe {
     return {
       nowMs,
       ...fromDiagnostics,
-      microBurstActive: this.deps.microBurstActive ?? true,
       ...(clock ? { clock } : {}),
       storage,
     };

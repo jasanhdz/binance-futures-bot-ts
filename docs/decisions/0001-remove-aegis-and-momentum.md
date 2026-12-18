@@ -22,7 +22,7 @@ Se mantienen a propósito algunos identificadores heredados para leer estado per
 
 - Mucho menos código y una sola ruta de decisión y ejecución que entender y probar.
 - Micro-burst **tampoco** tiene ventaja demostrada
-  ([evidencia](../strategies/micro-burst.md#evidencia-y-estado)): esta decisión simplifica,
+  ([evidencia](../history/micro-burst.md#evidencia-y-estado)): esta decisión simplifica,
   no hace rentable el bot.
 - Recuperar algo de lo eliminado = sacarlo de la etiqueta de archivo y adaptarlo a la
   arquitectura actual (ver CONTRIBUTING, "Añadir una estrategia nueva").

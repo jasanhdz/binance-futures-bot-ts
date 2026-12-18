@@ -1,4 +1,0 @@
-# DEPRECATED alias, kept for one release so existing commands, scripts and pm2
-# processes started with `--config config/bot.testnet-live.yaml` keep working.
-# Use config/testnet-live.yaml instead; do not add settings here.
-extends: testnet-live.yaml

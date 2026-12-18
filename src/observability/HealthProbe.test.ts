@@ -13,21 +13,13 @@ describe('HealthProbe', () => {
       return { bavail: 2_048n, bsize: 4_096, blocks: 10_240n };
     });
     const probe = new HealthProbe({
-      symbols: ['BTCUSDT'],
       diagnostics: () => ({
-        status: 'READY',
         runtimeProgress: { status: 'RUNNING', startedAtMs: 1 },
-        symbols: [
-          {
-            symbol: 'BTCUSDT',
-            orderBook: { lastUpdateAgeMs: 50 },
-            streams: { orderBook: { status: 'open' }, aggTrades: { status: 'open' } },
-          },
-        ],
+        portfolioStrategies: { 'trend-ensemble': { lastProcessedDay: '2026-12-16' } },
       }),
       clock: () => ({ offsetMs: 5, syncs: 1, lastSyncAtMs: 99 }),
       storage: [
-        { label: 'journals', path: '/data/runtime' },
+        { label: 'data', path: '/data' },
         { label: 'logs', path: '/ro' },
       ],
       fs: { access, statfs },
@@ -38,14 +30,14 @@ describe('HealthProbe', () => {
 
     expect(inputs.nowMs).toBe(1_000);
     expect(inputs.runtime.status).toBe('RUNNING');
-    expect(inputs.marketData.symbols).toEqual([
-      { symbol: 'BTCUSDT', subscribed: true, streamsOpen: true, dataAgeMs: 50 },
+    expect(inputs.portfolios).toEqual([
+      { name: 'trend-ensemble', lastProcessedDayMs: Date.UTC(2026, 11, 16) },
     ]);
     expect(inputs.clock).toEqual({ offsetMs: 5, syncs: 1, lastSyncAtMs: 99 });
     expect(inputs.storage).toEqual([
       {
-        label: 'journals',
-        path: '/data/runtime',
+        label: 'data',
+        path: '/data',
         writable: true,
         freeBytes: 2_048 * 4_096,
         totalBytes: 10_240 * 4_096,
@@ -56,7 +48,6 @@ describe('HealthProbe', () => {
 
   it('reports a diagnostics failure as an unknown runtime instead of throwing', async () => {
     const probe = new HealthProbe({
-      symbols: ['BTCUSDT'],
       diagnostics: () => {
         throw new Error('boom');
       },
@@ -72,7 +63,6 @@ describe('HealthProbe', () => {
     });
     const inputs = await probe.collect();
     expect(inputs.runtime.status).toBe('DIAGNOSTICS_FAILED:Error: boom');
-    expect(inputs.marketData).toEqual({ initialized: false, symbols: [] });
     expect(inputs.clock).toBeUndefined();
   });
 });

@@ -10,8 +10,6 @@ const NOW = 1_700_000_000_000;
 const GB = 1_073_741_824;
 
 const thresholds: ReadinessThresholds = {
-  marketDataMaxAgeMs: 30_000,
-  loopStalledMs: 60_000,
   clockMaxOffsetMs: 1_000,
   clockSyncMaxAgeMs: 600_000,
   diskMinFreeBytes: GB,
@@ -20,22 +18,10 @@ const thresholds: ReadinessThresholds = {
 function healthy(overrides: Partial<HealthInputs> = {}): HealthInputs {
   return {
     nowMs: NOW,
-    runtime: {
-      status: 'RUNNING',
-      startedAtMs: NOW - 600_000,
-      loopStartedAtMs: NOW - 500_000,
-      lastLoopTickAtMs: NOW - 2_000,
-    },
-    marketData: {
-      initialized: true,
-      symbols: [
-        { symbol: 'BTCUSDT', subscribed: true, streamsOpen: true, dataAgeMs: 100 },
-        { symbol: 'ETHUSDT', subscribed: true, streamsOpen: true, dataAgeMs: 900 },
-      ],
-    },
+    runtime: { status: 'RUNNING', startedAtMs: NOW - 600_000 },
     clock: { offsetMs: 12, lastSyncAtMs: NOW - 30_000, syncs: 4 },
     storage: [
-      { label: 'journals', path: '/data/runtime', writable: true, freeBytes: 10 * GB },
+      { label: 'data', path: '/data', writable: true, freeBytes: 10 * GB },
       { label: 'logs', path: '/logs', writable: true, freeBytes: 10 * GB },
     ],
     ...overrides,
@@ -54,56 +40,17 @@ describe('evaluateReadiness', () => {
     expect(report.ready).toBe(true);
     expect(report.checks.map((check) => check.name)).toEqual([
       'runtime',
-      'loop',
-      'market_data:BTCUSDT',
-      'market_data:ETHUSDT',
-      'websocket',
       'clock',
-      'storage:journals',
+      'storage:data',
       'storage:logs',
     ]);
   });
 
   it('is not ready during startup or after a failure', () => {
-    const starting = healthy({
-      runtime: { status: 'STARTING', startedAtMs: NOW - 1_000 },
-      marketData: { initialized: false, symbols: [] },
-    });
-    expect(failing(starting)).toEqual([
-      'runtime:RUNTIME_STARTING',
-      'loop:LOOP_NOT_STARTED',
-      'market_data:MARKET_DATA_NOT_INITIALIZED',
-    ]);
-  });
-
-  it('flags stale or missing market data per symbol and closed WebSockets', () => {
-    const inputs = healthy({
-      marketData: {
-        initialized: true,
-        symbols: [
-          { symbol: 'BTCUSDT', subscribed: true, streamsOpen: false, dataAgeMs: 45_000 },
-          { symbol: 'ETHUSDT', subscribed: true, streamsOpen: true },
-          // Not subscribed by any strategy: not monitored.
-          { symbol: 'XRPUSDT', subscribed: false, streamsOpen: false },
-        ],
-      },
-    });
-    expect(failing(inputs)).toEqual([
-      'market_data:BTCUSDT:MARKET_DATA_STALE',
-      'market_data:ETHUSDT:NO_MARKET_DATA',
-      'websocket:WEBSOCKET_NOT_OPEN',
-    ]);
-    const websocket = evaluateReadiness(inputs, thresholds).checks.find(
-      (check) => check.name === 'websocket',
-    );
-    expect(websocket?.detail).toEqual({ subscribedSymbols: 2, disconnected: ['BTCUSDT'] });
-  });
-
-  it('flags a stalled loop', () => {
-    const inputs = healthy({
-      runtime: { status: 'RUNNING', startedAtMs: NOW - 900_000, lastLoopTickAtMs: NOW - 61_000 },
-    });
-    expect(failing(inputs)).toEqual(['loop:LOOP_STALLED']);
+    const starting = healthy({ runtime: { status: 'STARTING', startedAtMs: NOW - 1_000 } });
+    expect(failing(starting)).toEqual(['runtime:RUNTIME_STARTING']);
+    const failed = healthy({ runtime: { status: 'FAILED', startedAtMs: NOW - 1_000 } });
+    expect(failing(failed)).toEqual(['runtime:RUNTIME_FAILED']);
   });
 
   it.each([
@@ -126,110 +73,41 @@ describe('evaluateReadiness', () => {
   it('flags unwritable storage and low disk space', () => {
     const inputs = healthy({
       storage: [
-        { label: 'journals', path: '/data/runtime', writable: false, error: 'EACCES' },
+        { label: 'data', path: '/data', writable: false, error: 'EACCES' },
         { label: 'logs', path: '/logs', writable: true, freeBytes: GB / 2 },
       ],
     });
-    expect(failing(inputs)).toEqual([
-      'storage:journals:NOT_WRITABLE',
-      'storage:logs:LOW_DISK_SPACE',
-    ]);
+    expect(failing(inputs)).toEqual(['storage:data:NOT_WRITABLE', 'storage:logs:LOW_DISK_SPACE']);
   });
 });
 
 describe('healthFromDiagnostics', () => {
-  it('reads runtime progress and per-symbol freshness from the diagnostics document', () => {
-    const result = healthFromDiagnostics(
-      {
-        status: 'READY',
-        runtimeProgress: {
-          status: 'RUNNING',
-          startedAtMs: 10,
-          loopStartedAtMs: 20,
-          lastLoopTickAtMs: 30,
-        },
-        supervision: { lastTickAtMs: 40 },
-        symbols: [
-          {
-            symbol: 'BTCUSDT',
-            orderBook: { lastUpdateAgeMs: 250 },
-            aggTrades: { lastTradeAgeMs: 4_000 },
-            streams: {
-              orderBook: { status: 'open', lastMessageAgeMs: 120 },
-              aggTrades: { status: 'reconnecting', lastMessageAgeMs: 9_000 },
-            },
-          },
-          {
-            symbol: 'ETHUSDT',
-            orderBook: {},
-            aggTrades: {},
-            streams: { orderBook: null, aggTrades: null },
-          },
-        ],
-      },
-      ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
-    );
-    expect(result.runtime).toEqual({
-      status: 'RUNNING',
-      startedAtMs: 10,
-      loopStartedAtMs: 20,
-      lastLoopTickAtMs: 40,
-    });
-    expect(result.marketData).toEqual({
-      initialized: true,
-      symbols: [
-        { symbol: 'BTCUSDT', subscribed: true, streamsOpen: false, dataAgeMs: 120 },
-        { symbol: 'ETHUSDT', subscribed: false, streamsOpen: false },
-        { symbol: 'SOLUSDT', subscribed: false, streamsOpen: false },
-      ],
-    });
+  it('reads the runtime progress from the diagnostics document', () => {
+    expect(
+      healthFromDiagnostics({ runtimeProgress: { status: 'RUNNING', startedAtMs: 10 } }),
+    ).toEqual({ runtime: { status: 'RUNNING', startedAtMs: 10 }, portfolios: [] });
   });
 
-  it('survives a not-ready or malformed document', () => {
-    expect(healthFromDiagnostics({ status: 'NOT_READY', symbols: 'x' }, ['BTCUSDT'])).toEqual({
-      runtime: {
-        status: 'UNKNOWN',
-        startedAtMs: 0,
-        loopStartedAtMs: undefined,
-        lastLoopTickAtMs: undefined,
-      },
-      marketData: {
-        initialized: false,
-        symbols: [{ symbol: 'BTCUSDT', subscribed: false, streamsOpen: false }],
-      },
+  it('survives a malformed document', () => {
+    expect(healthFromDiagnostics({ runtimeProgress: 'x', portfolioStrategies: 3 })).toEqual({
+      runtime: { status: 'UNKNOWN', startedAtMs: 0 },
       portfolios: [],
     });
   });
 });
 
-describe('micro-burst off and daily portfolio strategies', () => {
-  it('does not require market data when micro-burst is off', () => {
-    const inputs = healthy({
-      microBurstActive: false,
-      marketData: { initialized: false, symbols: [] },
-    });
-    expect(failing(inputs)).toEqual([]);
-    expect(failing({ ...inputs, microBurstActive: true })).toEqual([
-      'market_data:MARKET_DATA_NOT_INITIALIZED',
-    ]);
-  });
-
+describe('daily portfolio strategies', () => {
   it('reports portfolio strategies as informational checks parsed from diagnostics', () => {
-    const { portfolios } = healthFromDiagnostics(
-      {
-        status: 'READY',
-        symbols: [],
-        portfolioStrategies: {
-          'trend-ensemble': {
-            disabledReason: null,
-            lastRun: { atMs: NOW - 3_600_000, status: 'PROCESSED' },
-            lastProcessedDay: '2023-11-13',
-          },
-          broken: { disabledReason: 'STATE_UNREADABLE', lastRun: null, lastProcessedDay: null },
+    const { portfolios } = healthFromDiagnostics({
+      portfolioStrategies: {
+        'trend-ensemble': {
+          disabledReason: null,
+          lastRun: { atMs: NOW - 3_600_000, status: 'PROCESSED' },
+          lastProcessedDay: '2023-11-13',
         },
+        broken: { disabledReason: 'STATE_UNREADABLE', lastRun: null, lastProcessedDay: null },
       },
-      [],
-    );
+    });
     expect(portfolios).toEqual([
       {
         name: 'trend-ensemble',

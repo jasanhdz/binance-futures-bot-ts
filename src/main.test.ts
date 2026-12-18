@@ -55,7 +55,14 @@ describe('offline startup check', () => {
   it('composes the whole runtime from config without network access', async () => {
     const { runStartupCheck } = await import('./bootstrap/StartupCheck');
     const { testConfig, testSecrets } = await import('./testing/testConfig');
-    const config = testConfig({ bot: { mode: 'live' }, risk: { max_leverage: 3 } });
+    const config = testConfig({
+      bot: { environment: 'testnet', mode: 'live' },
+      strategies: {
+        trend_ensemble: { mode: 'live' },
+        funding_xs: { mode: 'shadow' },
+        combo_trend_funding: { mode: 'shadow' },
+      },
+    });
     const text = runStartupCheck({
       config,
       loaded: { config, path: '/tmp/bot.yaml', hash: 'f'.repeat(64) },
@@ -63,7 +70,10 @@ describe('offline startup check', () => {
       build: { commit: 'a'.repeat(40), dirty: false, label: 'aaaaaaaaaaaa' },
       paths: { dataDir: '/tmp/bot-data', logsDir: '/tmp/bot-logs' },
     });
-    expect(text).toContain('leverage <= 3x');
+    expect(text).toContain(
+      'Portfolio strategies composed: trend_ensemble (live), funding_xs (shadow), combo_trend_funding (shadow)',
+    );
+    expect(text).toContain('Strategy trend-ensemble: LIVE (TESTNET)');
     expect(text).toContain('OK: runtime composed offline');
   });
 });

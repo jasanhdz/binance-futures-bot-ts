@@ -3,7 +3,7 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # Sends REAL orders to Binance USDT-M TESTNET for the trend-ensemble book: daily
 # targets of the paper book -> sliced market orders, reduce-only closes, ISOLATED
-# 2x, emergency stops, kill switch, live-vs-paper tracking. Micro-burst is off.
+# 2x, emergency stops, kill switch, live-vs-paper tracking.
 # Guide: docs/TESTNET_VALIDATION.md ("Sesiones trend-ensemble live").
 #
 # SAFETY: `strategies.trend_ensemble.mode: live` is accepted ONLY with
@@ -24,14 +24,7 @@ bot:
   environment: testnet
   mode: live # real orders, but on TESTNET only
 
-universe:
-  # Supervised by the micro-burst position runtime (adoption, brackets): must not share
-  # symbols with the trend book (schema check). SUIUSDT is not in the frozen U12.
-  symbols: [SUIUSDT]
-
 strategies:
-  micro_burst:
-    mode: off
   trend_ensemble:
     mode: live
     live_capital_usdt: 2000 # small, on fake money
@@ -44,11 +37,11 @@ strategies:
     test_flip_targets_every_cycle: false # true: invert targets every other cycle (flips)
 
 runtime:
-  data_dir: data/testnet-trend-live # paper + live state apart from the other runs
+  data_dir: data/testnet-trend-live # paper + live state apart from the shadow run
 
 logging:
   to_file: true
   dir: logs/testnet-trend-live
 
 diagnostics:
-  port: 8012 # differs from 8010 (shadow) and 8011 (testnet-live)
+  port: 8012 # differs from 8010 (shadow) so both can run

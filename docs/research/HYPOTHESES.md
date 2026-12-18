@@ -11,7 +11,7 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 
 | ID | Hipótesis | Estado | Informe |
 |----|-----------|--------|---------|
-| H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
+| H0 | Micro-burst: reacción en soporte/resistencia con flujo y libro | `DESCARTADA` (archivada, ADR 0009) | [micro-burst edge v1](reports/2026-12-micro-burst-edge-v1.md) |
 | H1 | Tendencia por activo (time-series momentum, Donchian, cruces de medias) | `IMPLEMENTADA EN SHADOW — pendiente de despliegue` | [trend-following v1](reports/2026-12-trend-following-v1.md), [historia spot 2017–2019 v1](reports/2026-12-trend-spot-history-v1.md), [estrategia](../strategies/trend-ensemble.md) |
 | H2 | Momentum entre activos (cross-sectional) | `DESCARTADA` | [xsmom v1](reports/2026-12-xsmom-v1.md) |
 | H3 | Carry de funding | `EN SHADOW — pendiente de despliegue` (`xs-7d-r1d` no pasa la etapa 4 —falla C4— y corre en shadow solo para acumular datos hacia delante; filtro y cash-and-carry descartados) | [funding carry v1](reports/2026-12-funding-carry-v1.md), [estrategia](../strategies/funding-xs.md) |
@@ -34,6 +34,13 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
 - **Lección:** en horizontes cortos las comisiones de un minorista (~10 bps ida y vuelta)
   superan el movimiento típico. Cualquier idea de alta frecuencia tiene que demostrar
   primero una ventaja bruta muy superior a los costes.
+- **Archivada (2026-12-17):** el código de la estrategia se retiró del bot
+  ([ADR 0009](../decisions/0009-archive-micro-burst.md)); el árbol completo está en la etiqueta
+  git `archive/micro-burst-20261217`. El estudio sigue siendo **reproducible** sin ella:
+  `research/edge` y `research/signals` (`--source approx`, aproximación con velas) nunca
+  importaron código de `src/`. Los episodios registrados (`--source recorded`) se leen de los
+  logs de shadow archivados (`logs/legacy-backup/<id>/micro-burst/`); el replay exacto de
+  decisiones grabadas y el colector de mercado solo existen en la etiqueta.
 
 ### H1 — Tendencia por activo (`IMPLEMENTADA EN SHADOW — pendiente de despliegue`)
 

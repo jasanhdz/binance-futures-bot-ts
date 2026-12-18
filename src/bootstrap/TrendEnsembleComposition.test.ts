@@ -90,8 +90,7 @@ describe('composeTrendEnsembleShadow', () => {
     const liveConfig = () =>
       testConfig({
         bot: { environment: 'testnet', mode: 'live' },
-        universe: { symbols: ['SUIUSDT'] },
-        strategies: { trend_ensemble: { mode: 'live' }, micro_burst: { mode: 'off' } },
+        strategies: { trend_ensemble: { mode: 'live' } },
       });
     const livePort = () => {
       const fake = new FakeBinanceExchange({ symbols: { BTCUSDT: { price: 50_000 } } });

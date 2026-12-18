@@ -10,15 +10,8 @@ import type {
 
 function handlers(): TelegramCommandHandlersPort {
   return {
-    handleHelp: vi.fn(() => 'HELP'),
-    handleStatus: vi.fn(async () => 'STATUS'),
     handleAccount: vi.fn(async () => 'ACCOUNT'),
-    handlePositions: vi.fn(async () => 'POSITIONS'),
-    handleTrade: vi.fn(async () => 'TRADE'),
-    handleTrades: vi.fn(async () => 'TRADES'),
     handleConfig: vi.fn(async () => 'CONFIG'),
-    handleRisk: vi.fn(async () => 'RISK'),
-    handleBrackets: vi.fn(async () => 'BRACKETS'),
     handleResetRisk: vi.fn(async () => 'RESET'),
   };
 }
@@ -147,12 +140,21 @@ describe('TelegramCommandRouter authorization', () => {
 });
 
 describe('TelegramCommandRouter dispatch', () => {
-  it('routes the account queries with their arguments', async () => {
+  it('routes the account queries', async () => {
     const { router, h } = setup();
-    await expect(router.handleMessage(privateMsg('/trade LINKUSDT'))).resolves.toBe('TRADE');
-    expect(h.handleTrade).toHaveBeenCalledWith('LINKUSDT');
-    await expect(router.handleMessage(privateMsg('/risk'))).resolves.toBe('RISK');
-    await expect(router.handleMessage(privateMsg('/BRACKETS'))).resolves.toBe('BRACKETS');
+    await expect(router.handleMessage(privateMsg('/account@berzerker_bot'))).resolves.toBe(
+      'ACCOUNT',
+    );
+    await expect(router.handleMessage(privateMsg('/CONFIG'))).resolves.toBe('CONFIG');
+    expect(h.handleAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats retired micro-burst commands as unknown', async () => {
+    const { router } = setup();
+    for (const name of ['positions', 'trade', 'trades', 'risk', 'brackets'])
+      await expect(router.handleMessage(privateMsg(`/${name}`))).resolves.toEqual({
+        html: `Comando desconocido: <code>/${name}</code>. Usa /help.`,
+      });
   });
 
   it('answers an unknown command with a pointer to /help (escaped)', async () => {
@@ -174,9 +176,9 @@ describe('TelegramCommandRouter dispatch', () => {
     const { router } = setup();
     const help = (await router.handleMessage(privateMsg('/help'))) as { html: string };
     expect(help.html).toContain('/status — estado');
-    expect(help.html).toContain('/trade &lt;SÍMBOLO&gt; — detalle de una operación activa');
+    expect(help.html).toContain('/account — cuenta y balances');
     expect(help.html).toContain(
-      '/reset_risk &lt;motivo&gt; — libera el halt por pérdidas consecutivas <i>(acción, desactivada)</i>',
+      '/reset_risk &lt;motivo&gt; — libera el kill switch de trend-ensemble live <i>(acción, desactivada)</i>',
     );
     expect(help.html.indexOf('/status')).toBeLessThan(help.html.indexOf('<b>Acciones</b>'));
   });

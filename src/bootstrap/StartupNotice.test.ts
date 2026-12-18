@@ -28,7 +28,7 @@ function fieldsFor(file: string) {
 }
 
 describe('startup notice (one Telegram message)', () => {
-  it('keyless mainnet shadow, micro off, three portfolios', () => {
+  it('keyless mainnet shadow, three portfolios', () => {
     const { loaded, fields } = fieldsFor('mainnet.yaml');
     const text = formatStartupNotice(
       startupNoticeInput(
@@ -37,7 +37,7 @@ describe('startup notice (one Telegram message)', () => {
           identity,
           // The public-only exchange reports the paper equity: never shown as a wallet.
           account: { walletBalance: 1000, equityTotal: 1000, availableBalance: 1000 },
-          positions: [],
+          externalPositions: [],
         },
         {
           keyless: true,
@@ -69,42 +69,45 @@ describe('startup notice (one Telegram message)', () => {
     expect(text).not.toMatch(/1000|[Ww]allet|Micro|Símbolos|No configured|OS |User|operator/);
   });
 
-  it('testnet live with micro on, keys and a restart', () => {
-    const { fields } = fieldsFor('testnet-live.yaml');
+  it('testnet trend live with keys, a restart and external positions', () => {
+    const { fields } = fieldsFor('testnet-trend-live.yaml');
     const text = formatStartupNotice(
       startupNoticeInput(
         fields,
         {
           identity,
           account: { walletBalance: 4_998.25, equityTotal: 5_001.5, availableBalance: 4_900 },
-          positions: [],
+          externalPositions: [
+            { symbol: 'SUIUSDT', quantity: -12.5, positionSide: 'BOTH' },
+            { symbol: 'PEPEUSDT', quantity: 1000, positionSide: 'LONG' },
+          ],
         },
         { keyless: false, previousBootAgoMs: 180_000, portfolios: {} },
       ),
     );
     const lines = text.split('\n');
     expect(lines[0]).toBe(
-      '🔄 Berzerker-testnet-validation reiniciado (arranque anterior hace 3 min)',
+      '🔄 Berzerker-trend-testnet-live reiniciado (arranque anterior hace 3 min)',
     );
     expect(text).toContain('Entorno TESTNET · modo LIVE (órdenes reales)');
     expect(text).toContain(
       'cuenta: wallet 4.998,25 USDT · equity 5.001,50 USDT · disponible 4.900,00 USDT',
     );
-    expect(text).toMatch(/\n\n⚡ Micro-burst · live\nSímbolos \(\d+\): [A-Z]+ /);
+    expect(text).toContain('📈 Tendencia (ens-1d-LS) · live');
+    expect(text).toContain('Live TESTNET: 2.000,00 USDT asignados · aislado 2×');
     expect(text).toMatch(
-      /\nRiesgo \d+,\d{2} % del equity por operación · apalancamiento máx\. \d+× · \d+ posición\(es\) abierta\(s\) · máx\. \d+ operaciones\/día · stop diario \d+,\d % · pausa tras \d+ pérdidas netas\n/,
+      /\n\n⚠️ Posiciones externas \(2\): el bot no las gestiona ni les pone stop\nSUIUSDT -12,5000 · PEPEUSDT \+1\.000,0000 \(LONG\)$/,
     );
-    expect(text).toContain('💼 Posiciones: ninguna');
-    expect(text).not.toMatch(/Tendencia|Funding|Combo/);
+    expect(text).not.toMatch(/Micro|Riesgo/);
   });
 
   it('never carries secrets', () => {
-    for (const file of ['mainnet.yaml', 'testnet-live.yaml', 'testnet-trend-live.yaml']) {
+    for (const file of ['mainnet.yaml', 'testnet.yaml', 'testnet-trend-live.yaml']) {
       const { fields } = fieldsFor(file);
       const text = formatStartupNotice(
         startupNoticeInput(
           fields,
-          { identity, account: { walletBalance: 1 }, positions: [] },
+          { identity, account: { walletBalance: 1 }, externalPositions: [] },
           { keyless: false, portfolios: {} },
         ),
       );
