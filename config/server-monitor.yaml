@@ -30,7 +30,7 @@ temperature:
 pm2:
   enabled: true
   command: pm2
-  expected_online: [micro-burst-shadow]
+  expected_online: [berzerker-shadow]
   down_grace_min: 3
   scheduled_jobs: [candidate-monitor, bot-backup, weekly-shadow-summary]
   crash_loop_restarts: 3

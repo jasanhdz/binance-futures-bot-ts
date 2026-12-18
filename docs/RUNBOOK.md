@@ -26,19 +26,19 @@ del propietario tras el shadow. Micro-burst se archivó
 
 ## Despliegue con pm2
 
-`ecosystem.config.js` define una app `micro-burst-bot` (nombre histórico, se conserva para no romper pm2): `dist/main.js --config
+`ecosystem.config.js` define una app `berzerker-bot` (nombre histórico, se conserva para no romper pm2): `dist/main.js --config
 config/mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
 exponencial (máx. 10 reinicios rápidos), sin `watch`.
 
 ```bash
 npm ci
 npm run build
-pm2 start ecosystem.config.js        # arranca micro-burst-bot
+pm2 start ecosystem.config.js        # arranca berzerker-bot
 pm2 status
-pm2 logs micro-burst-bot             # seguir logs (Ctrl+C para salir)
-pm2 stop micro-burst-bot             # parada ordenada (SIGINT, luego SIGKILL a los 30 s)
-pm2 restart micro-burst-bot          # tras cambiar YAML o código (+ npm run build)
-pm2 delete micro-burst-bot           # quitarlo de pm2
+pm2 logs berzerker-bot             # seguir logs (Ctrl+C para salir)
+pm2 stop berzerker-bot             # parada ordenada (SIGINT, luego SIGKILL a los 30 s)
+pm2 restart berzerker-bot          # tras cambiar YAML o código (+ npm run build)
+pm2 delete berzerker-bot           # quitarlo de pm2
 pm2 save                             # recordar la lista de procesos (con `pm2 startup`, al reiniciar la máquina)
 ```
 
@@ -65,13 +65,13 @@ El `Dockerfile` (multi-stage, `node:24-slim`) ejecuta `dist/main.js` como usuari
 `node`, con `data/` y `logs/` como volúmenes y `config/mainnet.yaml` por defecto.
 
 ```bash
-docker build -t micro-burst-bot .
-docker run -d --name micro-burst-bot --restart unless-stopped \
+docker build -t berzerker-bot .
+docker run -d --name berzerker-bot --restart unless-stopped \
   --env-file .env \
   -v "$PWD/data:/app/data" -v "$PWD/logs:/app/logs" \
-  micro-burst-bot                                  # o: micro-burst-bot --config config/testnet.yaml
-docker logs -f micro-burst-bot
-docker stop -t 30 micro-burst-bot
+  berzerker-bot                                  # o: berzerker-bot --config config/testnet.yaml
+docker logs -f berzerker-bot
+docker stop -t 30 berzerker-bot
 ```
 
 - Los volúmenes deben pertenecer al uid del usuario `node` del contenedor (1000).
@@ -83,7 +83,7 @@ docker stop -t 30 micro-burst-bot
 
 | Qué | Dónde |
 | --- | ----- |
-| Salida de consola | `pm2 logs micro-burst-bot` (`~/.pm2/logs/`) o `docker logs` |
+| Salida de consola | `pm2 logs berzerker-bot` (`~/.pm2/logs/`) o `docker logs` |
 | Log JSON diario | `logs/history-YYYY-MM-DD.log` (`logging.dir`, retención `logging.retain_days`) |
 | Layout persistido | `data/.layout-version`, `data/migrations.log`, `data/legacy-backup/<id>/` y `logs/legacy-backup/<id>/` (estado retirado, p. ej. el de micro-burst; ver "Actualizar") |
 | Shadow de trend-ensemble | `data/trend-ensemble/` (`state.json`, `days.jsonl`, `market/`) |
@@ -362,7 +362,7 @@ La cartera de papel de `ens-1d-LS` ([estrategia](strategies/trend-ensemble.md)) 
 cuando `strategies.trend_ensemble.mode: shadow` y `bot.mode` no es `off`. Nunca envía órdenes y no necesita claves (solo datos públicos).
 
 **Desplegar o actualizar** (el proceso de pm2 del shadow de mainnet se llama
-`micro-burst-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
+`berzerker-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
 --env-file /dev/null`; ese alias sigue valiendo una versión, el nombre nuevo es
 `config/mainnet.yaml`). Desde el ADR 0009 el proceso solo ejecuta las carteras (sin
 WebSockets de mercado ni user-data stream) y una config local con claves retiradas
@@ -376,8 +376,8 @@ npm ci && npm run check
 npm run build
 node dist/main.js --check --env-file /dev/null --config config/mainnet.yaml
 #   → debe mostrar "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
-pm2 restart micro-burst-shadow
-pm2 logs micro-burst-shadow --lines 200 | grep trend_ensemble
+pm2 restart berzerker-shadow
+pm2 logs berzerker-shadow --lines 200 | grep trend_ensemble
 ```
 
 **Primer arranque.** Descarga una vez ~7 años de velas 1h de los 12 símbolos (~480
@@ -432,7 +432,7 @@ borrar) `data/trend-ensemble/` a otro nombre; al arrancar empieza una cartera nu
 `config/mainnet.yaml` lleva también `strategies.funding_xs.mode: shadow` (cartera de papel de
 `xs-7d-r1d`, [estrategia](strategies/funding-xs.md)) y `strategies.combo_trend_funding.mode:
 shadow` (combinación pre-registrada H6, derivada de las dos carteras). Mismo proceso
-(`micro-burst-shadow`), sin órdenes ni claves. El despliegue es el mismo que el de
+(`berzerker-shadow`), sin órdenes ni claves. El despliegue es el mismo que el de
 trend-ensemble (arriba); `--check` debe mostrar además:
 
 ```text
@@ -620,7 +620,7 @@ necesita `sudo` ni claves de Binance. Del fichero de `--env-file` solo usa las v
 | `LOAD_HIGH` | Carga por CPU > 2,0 a 1 min o > 1,0 a 5 min, sostenida 10 min. |
 | `CPU_TEMP_HIGH` | Zona térmica más caliente > 85 °C durante 5 min (si hay sensores). |
 | `PM2_UNAVAILABLE` | `pm2 jlist` falla durante 2 min. |
-| `PM2_DOWN:<app>` | Un proceso de `expected_online` (`micro-burst-shadow`) no está `online` (o no existe) durante 3 min. |
+| `PM2_DOWN:<app>` | Un proceso de `expected_online` (`berzerker-shadow`) no está `online` (o no existe) durante 3 min. |
 | `PM2_CRASH_LOOP:<app>` | ≥ 3 reinicios en 60 min. |
 | `PM2_JOB_MISSING:<app>` / `PM2_JOB_FAILED:<app>` | Una tarea de `scheduled_jobs` (`candidate-monitor`, `bot-backup`, `weekly-shadow-summary`) no existe en pm2, está `errored` o paró con código ≠ 0. |
 | `JOB_FAILED:<tarea>` / `JOB_STALE:<tarea>` / `JOB_LOG_MISSING:<tarea>` | Según el log propio de cada tarea (`job_logs`): la última ejecución terminó con código ≠ 0 o empezó hace > 3 h sin terminar; la última correcta es más vieja que `max_age_h` (backup 26 h, semanal 8 días, mensual 33 días); o el log no existe. |

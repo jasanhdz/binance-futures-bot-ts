@@ -64,7 +64,7 @@ export const serverMonitorSchema = z.strictObject({
       enabled: z.boolean().default(true),
       command: z.string().min(1).default('pm2'),
       /** Daemons that must be `online`. */
-      expected_online: z.array(z.string().min(1)).default(['micro-burst-shadow']),
+      expected_online: z.array(z.string().min(1)).default(['berzerker-shadow']),
       down_grace_min: z.number().min(0).default(3),
       /** cron_restart jobs that must exist and whose last run must not have failed. */
       scheduled_jobs: z

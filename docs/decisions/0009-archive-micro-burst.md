@@ -88,7 +88,7 @@ que se conservan).
 - `npm run ops:testnet:*`, `ops:unlock-journals`, `research:record/replay/analyze/audit`,
   `bench:*` desaparecen; `risk:reset` solo acepta `--trend`. La dependencia `ws` se elimina
   (ya no hay WebSockets).
-- Los nombres de los procesos pm2 (`micro-burst-bot`, `micro-burst-shadow`) se conservan: son
+- Los nombres de los procesos pm2 (`micro-burst-bot`, `micro-burst-shadow`) se conservaron en esta ADR; después se renombraron a `berzerker-bot` y `berzerker-shadow`. Eran
   identidades operativas del servidor, no código.
 - Se sustituye la decisión de [ADR 0001](0001-remove-aegis-and-momentum.md) ("solo
   micro-burst"); ADR 0003 (tamaño por riesgo de micro) y 0006 (user-data stream) quedan

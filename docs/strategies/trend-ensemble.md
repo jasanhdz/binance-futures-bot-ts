@@ -124,7 +124,7 @@ rarísimas y visibles en el informe de seguimiento:
 ## Plan de shadow
 
 - **Duración:** al menos **6 meses** en mainnet (`config/mainnet.yaml`, proceso
-  `micro-burst-shadow`) desde el primer día procesado, sin cambiar nada. Cada mes: informe
+  `berzerker-shadow`) desde el primer día procesado, sin cambiar nada. Cada mes: informe
   `npm run ops:shadow:trend-report` y el [monitor mensual](../research/MONITORING.md) de
   la candidata.
 - **Qué se mide:**

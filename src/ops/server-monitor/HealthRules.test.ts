@@ -77,19 +77,19 @@ describe('evaluateConditions', () => {
     const conditions = await conditionsFor(
       (host) => {
         host.pm2 = [
-          pm2Entry('micro-burst-shadow', 'errored', 15),
+          pm2Entry('berzerker-shadow', 'errored', 15),
           pm2Entry('candidate-monitor', 'stopped', 0, { exit_code: 1 }),
           pm2Entry('bot-backup', 'errored', 0),
         ];
       },
-      { recentRestarts: new Map([['micro-burst-shadow', 4]]) },
+      { recentRestarts: new Map([['berzerker-shadow', 4]]) },
     );
     expect(keys(conditions)).toEqual([
-      'PM2_DOWN:micro-burst-shadow',
+      'PM2_DOWN:berzerker-shadow',
       'PM2_JOB_FAILED:candidate-monitor',
       'PM2_JOB_FAILED:bot-backup',
       'PM2_JOB_MISSING:weekly-shadow-summary',
-      'PM2_CRASH_LOOP:micro-burst-shadow',
+      'PM2_CRASH_LOOP:berzerker-shadow',
     ]);
     expect(conditions[0].graceMs).toBe(3 * MINUTE);
   });
@@ -182,7 +182,7 @@ describe('summarizeSnapshot', () => {
       '💾 Disco: / (= /repo) 50 % usado, 500.0 GB libres, inodos 10 %',
       '🧠 RAM: 75 % disponible (28.6 GiB de 38.1 GiB), swap 0.0 %',
       '⚙️ Carga: 0.50 / 0.40 / 0.30 (0.10 por CPU a 5 min, 4 CPU), 52 °C, encendido hace 60 min',
-      '📋 Procesos: micro-burst-shadow online (2 reinicios), candidate-monitor ok, bot-backup ok, weekly-shadow-summary ok',
+      '📋 Procesos: berzerker-shadow online (2 reinicios), candidate-monitor ok, bot-backup ok, weekly-shadow-summary ok',
       '🗓️ Tareas: bot-backup ok hace 9.7 h, weekly-shadow-summary ok hace 3.2 d, candidate-monitor ok hace 14.2 d',
       '🗄️ Backups: 2 copias, la última hace 9.7 h, 2.0 GB en total',
       '🔐 Updates: sin datos (update-notifier no instalado)',

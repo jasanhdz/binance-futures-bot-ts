@@ -14,7 +14,7 @@ describe('server-monitor config', () => {
     expect(config.check_interval_s).toBe(60);
     expect(config.state_file).toBe('/home/u/.local/state/berzerker-monitor/state.json');
     expect(config.disk.paths).toEqual(['/', '/repo']);
-    expect(config.pm2.expected_online).toEqual(['micro-burst-shadow']);
+    expect(config.pm2.expected_online).toEqual(['berzerker-shadow']);
     expect(config.pm2.scheduled_jobs).toEqual([
       'candidate-monitor',
       'bot-backup',

@@ -86,7 +86,7 @@ describe('ServerMonitor', () => {
   it('notifies a pm2 daemon only after its grace', async () => {
     const { host, make, sent } = setup();
     const monitor = make();
-    host.pm2 = [pm2Entry('micro-burst-shadow', 'stopped', 2)];
+    host.pm2 = [pm2Entry('berzerker-shadow', 'stopped', 2)];
     host.pm2.push(
       pm2Entry('candidate-monitor', 'stopped'),
       pm2Entry('bot-backup', 'stopped'),
@@ -98,7 +98,7 @@ describe('ServerMonitor', () => {
     expect(sent).toEqual([]);
     host.now += MINUTE;
     await monitor.runCycle();
-    expect(alerts(sent)[0]).toContain('🚨 **Proceso micro-burst-shadow caído**');
+    expect(alerts(sent)[0]).toContain('🚨 **Proceso berzerker-shadow caído**');
   });
 
   it('announces a reboot when the boot id changes, but not on the very first run', async () => {
@@ -124,7 +124,7 @@ describe('ServerMonitor', () => {
     await monitor.runCycle();
     const restarts = (count: number) => {
       host.pm2 = [
-        pm2Entry('micro-burst-shadow', 'online', count),
+        pm2Entry('berzerker-shadow', 'online', count),
         pm2Entry('candidate-monitor', 'stopped'),
         pm2Entry('bot-backup', 'stopped'),
         pm2Entry('weekly-shadow-summary', 'stopped'),
@@ -133,13 +133,11 @@ describe('ServerMonitor', () => {
     restarts(3);
     host.now += MINUTE;
     await monitor.runCycle();
-    expect(alerts(sent)[0]).toContain(
-      '♻️ **micro-burst-shadow se reinició**\npm2: reinicios 2 → 3.',
-    );
+    expect(alerts(sent)[0]).toContain('♻️ **berzerker-shadow se reinició**\npm2: reinicios 2 → 3.');
     restarts(5);
     host.now += MINUTE;
     await monitor.runCycle();
-    expect(alerts(sent)[1]).toContain('🚨 **micro-burst-shadow se reinicia en bucle**');
+    expect(alerts(sent)[1]).toContain('🚨 **berzerker-shadow se reinicia en bucle**');
   });
 
   it('persists active alerts so a restarted monitor does not re-send them', async () => {

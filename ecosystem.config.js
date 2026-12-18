@@ -4,7 +4,7 @@
 module.exports = {
   apps: [
     {
-      name: 'micro-burst-bot',
+      name: 'berzerker-bot',
       script: 'dist/main.js',
       args: '--config config/mainnet.yaml',
       cwd: __dirname,

@@ -80,7 +80,7 @@ export function fakeHost(): FakeHost {
       ],
     ]),
     pm2: [
-      pm2Entry('micro-burst-shadow', 'online', 2),
+      pm2Entry('berzerker-shadow', 'online', 2),
       pm2Entry('candidate-monitor', 'stopped', 0, { exit_code: 0, cron_restart: '17 7 3 * *' }),
       pm2Entry('bot-backup', 'stopped', 0, { exit_code: 0, cron_restart: '17 2 * * *' }),
       pm2Entry('weekly-shadow-summary', 'stopped', 0, { exit_code: 0 }),

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — nombres de procesos pm2
+
+- Los procesos pm2 pasan a llamarse `berzerker-shadow` (shadow de mainnet) y
+  `berzerker-bot` (`ecosystem.config.js`). El monitor del servidor espera
+  `berzerker-shadow` en `pm2.expected_online`.
+
 ## Unreleased — micro-burst archivada: el bot solo ejecuta estrategias de cartera
 
 Micro-burst no tiene ventaja bruta (H0) y el ejecutor live de trend-ensemble ya pasó las
