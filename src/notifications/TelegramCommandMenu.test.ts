@@ -49,7 +49,10 @@ describe('Telegram command menu', () => {
   });
 
   it('registers the menu for each allowed chat on start and never leaks the token', async () => {
-    const router = new TelegramCommandRouter(specs, { allowedUserIds: ['1'] });
+    const router = new TelegramCommandRouter(specs, {
+      allowedUserIds: ['1'],
+      actionCommandsEnabled: false,
+    });
     const setMyCommandsForChat = vi
       .fn()
       .mockResolvedValueOnce(undefined)
