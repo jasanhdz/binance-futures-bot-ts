@@ -70,8 +70,12 @@ export class MemoryTelegramOffsetStore implements TelegramOffsetStore {
 
 export interface TelegramBotCommandListenerOptions {
   token: string;
-  client: Pick<TelegramService, 'sendHtmlToChat'>;
-  router: Pick<TelegramCommandRouter, 'handleMessage'>;
+  client: Pick<TelegramService, 'sendHtmlToChat'> &
+    Partial<Pick<TelegramService, 'setMyCommandsForChat'>>;
+  router: Pick<TelegramCommandRouter, 'handleMessage'> &
+    Partial<Pick<TelegramCommandRouter, 'menuCommands'>>;
+  /** Chats whose Telegram command menu is set at start (the allowed users' private chats). */
+  menuChatIds?: readonly string[];
   offsetStore: TelegramOffsetStore;
   logger?: Logger;
   transport?: TelegramUpdatesTransport;
@@ -123,6 +127,24 @@ export class TelegramBotCommandListener {
       resumeOffset: this.offset ?? null,
     });
     void this.loop();
+    void this.publishMenu();
+  }
+
+  /** Sets the command menu for `menuChatIds` (best effort: failures are only logged). */
+  async publishMenu(): Promise<void> {
+    const { client, router, menuChatIds, logger } = this.options;
+    if (!client.setMyCommandsForChat || !router.menuCommands || !menuChatIds?.length) return;
+    const commands = router.menuCommands();
+    for (const chatId of menuChatIds) {
+      try {
+        await client.setMyCommandsForChat(chatId, commands);
+        logger?.info('telegram_command_menu_set', { chats: 1, commands: commands.length });
+      } catch (error) {
+        logger?.warn('telegram_command_menu_failed', {
+          error: String(error).split(this.options.token).join('<redacted>'),
+        });
+      }
+    }
   }
 
   stop(): void {

@@ -161,6 +161,8 @@ export function createCommandListener(
     client: telegram,
     logger,
     offsetStore: new FileTelegramOffsetStore(telegramCommandsStatePath(dataDir), logger),
+    // Private chat id = user id: only the allowed users see the command menu.
+    menuChatIds: allowedUserIds.map(String),
     router: new TelegramCommandRouter(
       [
         ...queryCommandSpecs(sources),

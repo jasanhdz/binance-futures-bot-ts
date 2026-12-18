@@ -161,6 +161,34 @@ export class TelegramService {
    * one over the length limit, is sent once more as plain text (tags dropped, truncated).
    * Never throws: failures are logged (`telegram_command_reply_failed`).
    */
+  /**
+   * Registers the command menu shown by Telegram clients (the "Menú" button and the `/`
+   * suggestions) for one chat (`BotCommandScopeChat`), so only that chat sees it.
+   * Throws on transport/API errors; the token never appears in the error.
+   */
+  async setMyCommandsForChat(
+    chatId: string,
+    commands: readonly { command: string; description: string }[],
+    token = this.ALERT_BOT_TOKEN,
+  ): Promise<void> {
+    if (!token || !chatId) throw new Error('telegram_not_configured');
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), TelegramService.REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commands, scope: { type: 'chat', chat_id: chatId } }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`setMyCommands HTTP ${response.status}`);
+    } catch (error) {
+      throw new Error(String(error).split(token).join('<redacted>'), { cause: error });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   async sendHtmlToChat(chatId: string, html: string, token = this.ALERT_BOT_TOKEN): Promise<void> {
     if (!token || !chatId) {
       this.logger.warn('telegram_command_reply_skipped_not_configured', this.logContext);

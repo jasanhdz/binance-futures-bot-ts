@@ -105,6 +105,37 @@ export class TelegramCommandRouter {
     return { name: name as ParsedTelegramCommand['name'], args, raw: text };
   }
 
+  /**
+   * Entries for Telegram's command menu (`setMyCommands`), built from the registry so the
+   * menu always matches what the bot answers: /help first, then the queries, and the actions
+   * only when `telegram.action_commands_enabled` is on. Descriptions follow the Bot API
+   * limits (command 1-32 chars of a-z0-9_, description 1-256 chars).
+   */
+  menuCommands(): { command: string; description: string }[] {
+    const specs = [...this.commands.values()].filter(
+      (spec) =>
+        spec.name !== 'help' &&
+        /^[a-z0-9_]{1,32}$/.test(spec.name) &&
+        (spec.kind === 'query' || this.options.actionCommandsEnabled === true),
+    );
+    const describe = (spec: TelegramCommandSpec): string => {
+      const text = `${spec.summary}${spec.usage ? ` ${spec.usage}` : ''}`.trim() || spec.name;
+      return text.length > 256 ? `${text.slice(0, 255)}…` : text;
+    };
+    return [
+      { command: 'help', description: 'lista de comandos' },
+      ...specs
+        .filter((spec) => spec.kind === 'query')
+        .map((spec) => ({ command: spec.name, description: describe(spec) })),
+      ...specs
+        .filter((spec) => spec.kind === 'action')
+        .map((spec) => ({
+          command: spec.name,
+          description: `(acción) ${describe(spec)}`.slice(0, 256),
+        })),
+    ];
+  }
+
   /** /help, generated from the registry: queries first, then actions (marked). */
   help(): TelegramCommandResponse {
     const specs = [...this.commands.values()];

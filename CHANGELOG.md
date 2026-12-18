@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — menú de comandos en Telegram
+
+- El bot registra sus comandos con `setMyCommands` (alcance: chat privado de cada usuario
+  autorizado) al arrancar el listener: botón **Menú** y sugerencias al escribir `/`. La
+  lista se genera del registro de comandos (`TelegramCommandRouter.menuCommands()`), con las
+  acciones solo si `telegram.action_commands_enabled` está activo.
+
 ## Unreleased — Comandos de consulta por Telegram
 
 - **Nuevas consultas** en el bot de alertas (solo lectura): `/status` (entorno, modo,

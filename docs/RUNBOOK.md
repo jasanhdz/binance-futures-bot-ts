@@ -301,6 +301,14 @@ Servidor
 Para activar `/reset_risk` por Telegram (p. ej. en testnet): `telegram.action_commands_enabled:
 true` en el overlay y reiniciar. En mainnet usa `npm run risk:reset` en el servidor.
 
+
+**Menú de comandos.** Al arrancar, el bot registra la lista de comandos en Telegram
+(`setMyCommands`, solo para el chat privado de cada usuario en `TELEGRAM_ALLOWED_USER_IDS`):
+aparecen en el botón **Menú** junto al campo de texto y como sugerencias al escribir `/`.
+La lista sale del mismo registro que `/help`; las acciones (`/reset_risk`) solo aparecen si
+`telegram.action_commands_enabled` está activo. Log: `telegram_command_menu_set` o
+`telegram_command_menu_failed`.
+
 ## Salud, readiness y alertas
 
 El servidor de diagnóstico (`diagnostics.*`, por defecto `127.0.0.1:8010`) expone:
