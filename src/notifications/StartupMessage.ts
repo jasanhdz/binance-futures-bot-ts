@@ -14,9 +14,9 @@
  * wallet and is never shown as one. Plain text: TelegramAdapter owns HTML escaping. No
  * secrets reach this builder (only names, modes, hashes and public numbers).
  */
-import { esDuration, esNumber, esPct, esTimes, esUsdt } from '../shared/spanishFormat';
+import type { OpenPositionSummary } from '../exchange/Exchange';
+import { esDuration, esNumber, esPct, esSigned, esTimes, esUsdt } from '../shared/spanishFormat';
 import { PORTFOLIO_SUMMARY_TITLES, type PortfolioSummaryKind } from './PortfolioSummaryMessage';
-import { type PositionMessageInput, formatStartupPositions } from './StatusMessageFormatter';
 
 export type StartupAccountView =
   | { readonly keyless: true }
@@ -26,18 +26,6 @@ export type StartupAccountView =
       readonly equityTotal?: number;
       readonly availableBalance?: number;
     };
-
-/** Micro-burst section: present only when micro-burst is enabled (mode not off). */
-export interface StartupMicroSection {
-  readonly mode: string;
-  readonly symbols: readonly string[];
-  readonly perTradePct: number;
-  readonly maxLeverage: number;
-  readonly maxOpenPositions: number;
-  readonly maxTradesPerDay: number;
-  readonly dailyLossStopPct: number;
-  readonly maxConsecutiveNetLosses: number;
-}
 
 /** Daily portfolio section: present only when the portfolio is enabled (mode not off). */
 export interface StartupPortfolioSection {
@@ -81,15 +69,18 @@ export interface StartupNoticeInput {
   readonly host: string;
   readonly testnetFaults: readonly string[];
   readonly account: StartupAccountView;
-  readonly micro?: StartupMicroSection;
   readonly portfolios: readonly StartupPortfolioSection[];
-  readonly positions: readonly PositionMessageInput[];
+  /**
+   * Open positions of the account that no bot strategy manages (anything outside the trend
+   * live book). The bot neither adopts nor protects them: the notice says so.
+   */
+  readonly externalPositions: readonly OpenPositionSummary[];
 }
 
 const MODE_TEXT: Readonly<Record<string, string>> = {
   live: 'LIVE (órdenes reales)',
   shadow: 'SHADOW (sin órdenes)',
-  off: 'OFF (sin evaluación)',
+  off: 'OFF (sin estrategias)',
 };
 
 export function displayBotName(name: string): string {
@@ -120,17 +111,12 @@ export function formatStartupNotice(input: StartupNoticeInput): string {
     `Host ${input.host} · ${accountText(input.account)}`,
   ].join('\n');
 
-  const sections = [
-    ...(input.micro ? [microSection(input.micro)] : []),
-    ...input.portfolios.map(portfolioSection),
-  ];
+  const sections = input.portfolios.map(portfolioSection);
   const strategies = sections.length ? sections : ['Sin estrategias activas'];
-  // Real positions only exist with keys; a keyless shadow has nothing to report.
-  const positions =
-    input.account.keyless && input.positions.length === 0
-      ? []
-      : [formatStartupPositions({ activePositions: [...input.positions] })];
-  return [head, ...strategies, ...positions].join('\n\n');
+  const external = input.externalPositions.length
+    ? [externalPositionsSection(input.externalPositions)]
+    : [];
+  return [head, ...strategies, ...external].join('\n\n');
 }
 
 function accountText(account: StartupAccountView): string {
@@ -142,15 +128,17 @@ function accountText(account: StartupAccountView): string {
   );
 }
 
-function microSection(micro: StartupMicroSection): string {
-  const symbols = micro.symbols.map((symbol) => symbol.replace(/USDT$/, '')).join(' ');
+function externalPositionsSection(positions: readonly OpenPositionSummary[]): string {
+  const list = positions
+    .map(
+      (position) =>
+        `${position.symbol} ${esSigned(position.quantity, 4)}` +
+        (position.positionSide === 'BOTH' ? '' : ` (${position.positionSide})`),
+    )
+    .join(' · ');
   return [
-    `⚡ Micro-burst · ${micro.mode.toLowerCase()}`,
-    `Símbolos (${micro.symbols.length}): ${symbols || 'ninguno'}`,
-    `Riesgo ${esPct(micro.perTradePct)} del equity por operación · apalancamiento máx. ` +
-      `${micro.maxLeverage}× · ${micro.maxOpenPositions} posición(es) abierta(s) · ` +
-      `máx. ${micro.maxTradesPerDay} operaciones/día · stop diario ${esPct(micro.dailyLossStopPct, 1)} · ` +
-      `pausa tras ${micro.maxConsecutiveNetLosses} pérdidas netas`,
+    `⚠️ Posiciones externas (${positions.length}): el bot no las gestiona ni les pone stop`,
+    list,
   ].join('\n');
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { runConfigCheck } from './configCheck';
 import { REPO_ROOT } from './secrets';
 
-const testnetLive = path.join(REPO_ROOT, 'config/testnet-live.yaml');
+const testnetLive = path.join(REPO_ROOT, 'config/testnet-trend-live.yaml');
 
 describe('config:check', () => {
   it('validates the testnet live config offline and warns about missing keys', () => {
@@ -28,7 +28,8 @@ describe('config:check', () => {
       '#   TELEGRAM_REPORTS_CHAT_ID: missing (reports go to the alerts channel)',
     );
     expect(text).toContain('--env-file /nonexistent/bot-shadow.env does not exist');
-    expect(text).toMatch(/trades: reports/);
+    expect(text).toMatch(/trend_daily_summary: reports/);
+    expect(text).not.toMatch(/trades:/);
   });
 
   it('lists the merged files, base first, and prints the merged effective config', () => {
@@ -47,7 +48,8 @@ describe('config:check', () => {
       ].join('\n'),
     );
     expect(text).toMatch(/environment: mainnet/);
-    expect(text).toMatch(/micro_burst:\n\s+mode: 'off'/);
+    expect(text).toMatch(/combo_trend_funding:\n\s+mode: shadow/);
+    expect(text).not.toMatch(/micro_burst|universe/);
     expect(text).not.toMatch(/^extends:/m);
   });
 
@@ -55,11 +57,9 @@ describe('config:check', () => {
     for (const name of [
       'testnet.yaml',
       'mainnet.yaml',
-      'testnet-live.yaml',
       'testnet-trend-live.yaml',
       'bot.yaml',
       'bot.mainnet.yaml',
-      'bot.testnet-live.yaml',
     ])
       expect(
         runConfigCheck([

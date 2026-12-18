@@ -7,16 +7,6 @@
  * with its own (duration-based) thresholds.
  */
 
-export interface SymbolMarketHealth {
-  readonly symbol: string;
-  /** False when no market-data stream was acquired for the symbol (not monitored). */
-  readonly subscribed: boolean;
-  /** Every acquired stream of the symbol is open. */
-  readonly streamsOpen: boolean;
-  /** Age of the newest market-data observation (book, trade or stream message); undefined = none. */
-  readonly dataAgeMs?: number;
-}
-
 /** A daily portfolio strategy (trend-ensemble shadow), from BotRuntime diagnostics. */
 export interface PortfolioStrategyHealth {
   readonly name: string;
@@ -30,7 +20,7 @@ export interface PortfolioStrategyHealth {
 }
 
 export interface StorageHealth {
-  /** `journals` (runtime.data_dir/runtime) or `logs` (logging.dir). */
+  /** `data` (runtime.data_dir) or `logs` (logging.dir). */
   readonly label: string;
   readonly path: string;
   readonly writable: boolean;
@@ -47,27 +37,15 @@ export interface ClockHealthInput {
 }
 
 export interface RuntimeHealthInput {
-  /** TradingRuntimeProgress.status (CONSTRUCTED, STARTING, RUNNING, STOPPING, FAILED). */
+  /** RuntimeProgress.status (CONSTRUCTED, STARTING, RUNNING, STOPPING, FAILED). */
   readonly status: string;
   readonly startedAtMs: number;
-  readonly loopStartedAtMs?: number;
-  readonly lastLoopTickAtMs?: number;
 }
 
 export interface HealthInputs {
   readonly nowMs: number;
   readonly runtime: RuntimeHealthInput;
-  readonly marketData: {
-    /** The shared market-data runtime exists (strategy runtime started). */
-    readonly initialized: boolean;
-    readonly symbols: readonly SymbolMarketHealth[];
-  };
-  /**
-   * Effective micro-burst mode is not `off` (it is the only WebSocket market-data consumer).
-   * Undefined = assume active.
-   */
-  readonly microBurstActive?: boolean;
-  /** Daily portfolio strategies (informational; they use REST, not market-data streams). */
+  /** Daily portfolio strategies (informational). */
   readonly portfolios?: readonly PortfolioStrategyHealth[];
   /** Undefined when the exchange exposes no server clock. */
   readonly clock?: ClockHealthInput;
@@ -75,8 +53,6 @@ export interface HealthInputs {
 }
 
 export interface ReadinessThresholds {
-  readonly marketDataMaxAgeMs: number;
-  readonly loopStalledMs: number;
   readonly clockMaxOffsetMs: number;
   readonly clockSyncMaxAgeMs: number;
   readonly diskMinFreeBytes: number;
@@ -95,60 +71,17 @@ export interface ReadinessReport {
   readonly checks: readonly HealthCheck[];
 }
 
-export function lastLoopActivityMs(runtime: RuntimeHealthInput): number | undefined {
-  return runtime.lastLoopTickAtMs ?? runtime.loopStartedAtMs;
-}
-
 export function evaluateReadiness(
   inputs: HealthInputs,
   thresholds: ReadinessThresholds,
 ): ReadinessReport {
-  const { nowMs, runtime, marketData, clock } = inputs;
+  const { nowMs, runtime, clock } = inputs;
   const checks: HealthCheck[] = [];
   checks.push(
     runtime.status === 'RUNNING'
       ? { name: 'runtime', ok: true }
       : { name: 'runtime', ok: false, reason: `RUNTIME_${runtime.status}` },
   );
-
-  const loopAt = lastLoopActivityMs(runtime);
-  if (loopAt === undefined) checks.push({ name: 'loop', ok: false, reason: 'LOOP_NOT_STARTED' });
-  else {
-    const ageMs = nowMs - loopAt;
-    checks.push({
-      name: 'loop',
-      ok: ageMs <= thresholds.loopStalledMs,
-      ...(ageMs > thresholds.loopStalledMs ? { reason: 'LOOP_STALLED' } : {}),
-      detail: { lastTickAgeMs: ageMs },
-    });
-  }
-
-  if (!marketData.initialized)
-    checks.push(
-      inputs.microBurstActive === false
-        ? { name: 'market_data', ok: true, reason: 'NOT_REQUIRED_MICRO_BURST_OFF' }
-        : { name: 'market_data', ok: false, reason: 'MARKET_DATA_NOT_INITIALIZED' },
-    );
-  const subscribed = marketData.symbols.filter((symbol) => symbol.subscribed);
-  for (const symbol of subscribed) {
-    const fresh =
-      symbol.dataAgeMs !== undefined && symbol.dataAgeMs <= thresholds.marketDataMaxAgeMs;
-    checks.push({
-      name: `market_data:${symbol.symbol}`,
-      ok: fresh,
-      ...(fresh
-        ? {}
-        : { reason: symbol.dataAgeMs === undefined ? 'NO_MARKET_DATA' : 'MARKET_DATA_STALE' }),
-      detail: { dataAgeMs: symbol.dataAgeMs ?? null },
-    });
-  }
-  const disconnected = subscribed.filter((symbol) => !symbol.streamsOpen).map((s) => s.symbol);
-  checks.push({
-    name: 'websocket',
-    ok: disconnected.length === 0,
-    ...(disconnected.length ? { reason: 'WEBSOCKET_NOT_OPEN' } : {}),
-    detail: { subscribedSymbols: subscribed.length, disconnected },
-  });
 
   checks.push(clockCheck(nowMs, clock, thresholds));
   for (const portfolio of inputs.portfolios ?? []) checks.push(portfolioCheck(nowMs, portfolio));
@@ -226,7 +159,7 @@ export function clockProblem(
   return undefined;
 }
 
-// ─── parsing of BotRuntime.getMarketDataDiagnostics() ───────────────────────
+// ─── parsing of BotRuntime.getDiagnostics() ─────────────────────────────────
 
 type Loose = Record<string, unknown> | undefined;
 
@@ -263,49 +196,16 @@ export function portfoliosFromDiagnostics(
   });
 }
 
-/** Runtime progress + market-data rows from the diagnostics document (defensive parsing). */
+/** Runtime progress + portfolios from the diagnostics document (defensive parsing). */
 export function healthFromDiagnostics(
   diagnostics: Record<string, unknown>,
-  universe: readonly string[],
-): Pick<HealthInputs, 'runtime' | 'marketData' | 'portfolios'> {
+): Pick<HealthInputs, 'runtime' | 'portfolios'> {
   const progress = record(diagnostics.runtimeProgress);
-  const supervision = record(diagnostics.supervision);
-  const ticks = [finite(progress?.lastLoopTickAtMs), finite(supervision?.lastTickAtMs)].filter(
-    (value): value is number => value !== undefined,
-  );
-  const runtime: RuntimeHealthInput = {
-    status: typeof progress?.status === 'string' ? progress.status : 'UNKNOWN',
-    startedAtMs: finite(progress?.startedAtMs) ?? 0,
-    loopStartedAtMs: finite(progress?.loopStartedAtMs),
-    lastLoopTickAtMs: ticks.length ? Math.max(...ticks) : undefined,
-  };
-  const initialized = diagnostics.status === 'READY';
-  const rows = Array.isArray(diagnostics.symbols) ? diagnostics.symbols.map(record) : [];
-  const bySymbol = new Map<string, Record<string, unknown>>();
-  for (const row of rows)
-    if (row && typeof row.symbol === 'string') bySymbol.set(row.symbol.toUpperCase(), row);
-  const symbols = universe.map((raw): SymbolMarketHealth => {
-    const symbol = raw.toUpperCase();
-    const row = bySymbol.get(symbol);
-    const streams = record(row?.streams);
-    const acquired = [record(streams?.orderBook), record(streams?.aggTrades)].filter(
-      (stream): stream is Record<string, unknown> => stream !== undefined,
-    );
-    const ages = [
-      finite(record(row?.orderBook)?.lastUpdateAgeMs),
-      finite(record(row?.aggTrades)?.lastTradeAgeMs),
-      ...acquired.map((stream) => finite(stream.lastMessageAgeMs)),
-    ].filter((value): value is number => value !== undefined);
-    return {
-      symbol,
-      subscribed: acquired.length > 0,
-      streamsOpen: acquired.length > 0 && acquired.every((stream) => stream.status === 'open'),
-      ...(ages.length ? { dataAgeMs: Math.min(...ages) } : {}),
-    };
-  });
   return {
-    runtime,
-    marketData: { initialized, symbols },
+    runtime: {
+      status: typeof progress?.status === 'string' ? progress.status : 'UNKNOWN',
+      startedAtMs: finite(progress?.startedAtMs) ?? 0,
+    },
     portfolios: portfoliosFromDiagnostics(diagnostics),
   };
 }

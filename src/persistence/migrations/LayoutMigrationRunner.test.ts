@@ -13,21 +13,19 @@ import {
   readLayoutVersion,
   type ApplyOptions,
 } from './LayoutMigrationRunner';
-import { legacyDataStateFiles } from './v2NeutralNames';
+import { legacyDataStateFiles, neutralNamesMigration } from './v2NeutralNames';
 import {
   createLegacyLayout,
   LEGACY_DATES,
   LEGACY_SYMBOLS,
   snapshotTree,
 } from '../../testing/legacyLayoutFixture';
-import { FsStateStore } from '../FsStateStore';
-import { readStrategyClosedTradeOutcomes } from '../ClosedTradeHistoryReader';
-import { tradeHistoryDir } from '../TradeHistoryLogger';
-import { resolveStrategyOwnership } from '../../strategies/StrategyPositionOwnership';
 
 const NOW = () => new Date('2026-12-17T10:00:00.000Z');
 const ID = '2026-12-17T10-00-00-000Z';
 const BACKUP = `data/legacy-backup/${ID}`;
+/** The v2 tests pin the v1 -> v2 step alone; the full chain is tested below. */
+const V2 = [neutralNamesMigration];
 
 const roots: string[] = [];
 function fixture() {
@@ -80,7 +78,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
   it('plans the moves of a realistic legacy tree without touching it', () => {
     const { root, dataDir, logsDir } = fixture();
     const before = snapshotTree(root);
-    const plan = planLayoutMigration({ dataDir, logsDir });
+    const plan = planLayoutMigration({ dataDir, logsDir }, V2);
 
     expect(plan.currentVersion).toBe(1);
     expect(plan.targetVersion).toBe(2);
@@ -132,9 +130,9 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
     expect(fs.existsSync(path.join(dataDir, LAYOUT_VERSION_FILE))).toBe(false);
   });
 
-  it('applies the plan: renames, archives, version marker and log; data keeps loading', async () => {
+  it('applies the plan: renames, archives, version marker and log', () => {
     const { root, dataDir, logsDir, files } = fixture();
-    const result = applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    const result = applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
 
     expect(result).toMatchObject({ changed: true, migrationId: ID });
     expect(withoutLog(snapshotTree(root))).toEqual(expectedTree(files));
@@ -145,25 +143,13 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
     expect(log).toContain('moved <data_dir>/state_PROD_AEGIS_STATE_JSON_BTCUSDT.json');
     expect(log.trim().split('\n').at(-1)).toContain('done');
     expect(legacyDataStateFiles(dataDir)).toEqual([]);
-
-    // Readers of the new layout see the migrated data, legacy identifiers untouched.
-    const store = FsStateStore.forDataDir(dataDir);
-    const btc = store.forSymbol('BTCUSDT').get();
-    expect(btc).toMatchObject({ positionOwner: 'AEGIS', lastStrategy: 'AEGIS_TURBO' });
-    expect(resolveStrategyOwnership(btc)).toEqual({
-      status: 'LEGACY_RETIRED',
-      legacyStrategy: 'AEGIS_TURBO',
-    });
-    expect(store.get().dailyRisk?.tradesToday).toBe(2);
-    const outcomes = await readStrategyClosedTradeOutcomes(tradeHistoryDir(logsDir), 'MICRO_LIVE');
-    expect(outcomes).toHaveLength(LEGACY_DATES.length);
   });
 
   it('is idempotent: a second run changes nothing', () => {
     const { root, dataDir, logsDir } = fixture();
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     const after = snapshotTree(root);
-    const again = applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    const again = applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     expect(again.changed).toBe(false);
     expect(again.plan.pending).toBe(false);
     expect(snapshotTree(root)).toEqual(after);
@@ -176,7 +162,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
 
   it('copies across devices (EXDEV) and keeps the originals in legacy-backup', () => {
     const { root, dataDir, logsDir, files } = fixture();
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, rename: exdev() });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, rename: exdev(), migrations: V2 });
     const tree = snapshotTree(root);
     const expected = expectedTree(files);
     for (const [relative, content] of Object.entries(expected))
@@ -200,6 +186,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
       applyLayoutMigration(reference, {
         now: NOW,
         rename,
+        migrations: V2,
         beforeStep: (s) => void steps.push(s),
       });
       const expected = withoutLog(snapshotTree(reference.root));
@@ -214,6 +201,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
             {
               now: NOW,
               rename,
+              migrations: V2,
               beforeStep: () => {
                 if (seen++ === crashAt) throw new Error('SIMULATED_CRASH');
               },
@@ -225,7 +213,10 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
         for (const content of Object.values(files)) expect(contents.has(content)).toBe(true);
         expect(fs.existsSync(path.join(dataDir, LAYOUT_LOCK_FILE))).toBe(false);
 
-        const resumed = applyLayoutMigration({ dataDir, logsDir }, { now: NOW, rename });
+        const resumed = applyLayoutMigration(
+          { dataDir, logsDir },
+          { now: NOW, rename, migrations: V2 },
+        );
         expect(resumed.changed).toBe(true);
         expect(withoutLog(snapshotTree(root))).toEqual(expected);
         fs.rmSync(root, { recursive: true, force: true });
@@ -241,6 +232,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
         { dataDir, logsDir },
         {
           now: NOW,
+          migrations: V2,
           beforeStep: (step) => {
             if (step.startsWith('backup') && calls++ === 2) throw new Error('SIMULATED_CRASH');
           },
@@ -248,7 +240,10 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
       ),
     ).toThrow('SIMULATED_CRASH');
     expect(fs.existsSync(path.join(dataDir, LAYOUT_PROGRESS_FILE))).toBe(true);
-    applyLayoutMigration({ dataDir, logsDir }, { now: () => new Date('2027-01-01T00:00:00Z') });
+    applyLayoutMigration(
+      { dataDir, logsDir },
+      { now: () => new Date('2027-01-01T00:00:00Z'), migrations: V2 },
+    );
     expect(fs.readdirSync(path.join(dataDir, 'legacy-backup'))).toEqual([ID]);
     expect(fs.existsSync(path.join(dataDir, LAYOUT_PROGRESS_FILE))).toBe(false);
     expect(snapshotTree(root)[`data/${LAYOUT_VERSION_FILE}`]).toBe('2\n');
@@ -260,7 +255,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
     fs.writeFileSync(path.join(dataDir, 'state', 'symbols', 'ETHUSDT.json'), '{"mode":"IDLE"}');
     const before = snapshotTree(root);
 
-    const plan = planLayoutMigration({ dataDir, logsDir });
+    const plan = planLayoutMigration({ dataDir, logsDir }, V2);
     expect(plan.conflicts).toEqual([
       {
         root: 'data',
@@ -269,7 +264,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
       },
     ]);
     expect(formatLayoutPlan(plan, { dataDir, logsDir })).toContain('CONFLICTS (1)');
-    expect(() => applyLayoutMigration({ dataDir, logsDir }, { now: NOW })).toThrow(
+    expect(() => applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 })).toThrow(
       'LAYOUT_MIGRATION_CONFLICT',
     );
     expect(snapshotTree(root)).toEqual(before);
@@ -280,7 +275,7 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
     const content = files['data/state_PROD_AEGIS_STATE_JSON_ETHUSDT.json'];
     fs.mkdirSync(path.join(dataDir, 'state', 'symbols'), { recursive: true });
     fs.writeFileSync(path.join(dataDir, 'state', 'symbols', 'ETHUSDT.json'), content);
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     expect(
       fs.readFileSync(
         path.join(dataDir, 'legacy-backup', ID, 'state_PROD_AEGIS_STATE_JSON_ETHUSDT.json'),
@@ -294,24 +289,27 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
 
   it('migrates legacy files that reappear after the version marker (restored backup)', () => {
     const { dataDir, logsDir } = fixture();
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     fs.writeFileSync(path.join(dataDir, 'state_PROD_AEGIS_STATE_JSON_TRXUSDT.json'), '{}');
-    const plan = planLayoutMigration({ dataDir, logsDir });
+    const plan = planLayoutMigration({ dataDir, logsDir }, V2);
     expect(plan.currentVersion).toBe(2);
     expect(plan.pending).toBe(true);
-    applyLayoutMigration({ dataDir, logsDir }, { now: () => new Date('2027-01-01T00:00:00Z') });
+    applyLayoutMigration(
+      { dataDir, logsDir },
+      { now: () => new Date('2027-01-01T00:00:00Z'), migrations: V2 },
+    );
     expect(fs.existsSync(path.join(dataDir, 'state', 'symbols', 'TRXUSDT.json'))).toBe(true);
   });
 
   it('keeps unrecognised files and their legacy directory in place', () => {
     const { dataDir, logsDir } = fixture();
     fs.writeFileSync(path.join(logsDir, 'aegis', 'notes.txt'), 'operator notes');
-    const plan = planLayoutMigration({ dataDir, logsDir });
+    const plan = planLayoutMigration({ dataDir, logsDir }, V2);
     expect(plan.migrations[0].unrecognized).toEqual([{ root: 'logs', path: 'aegis/notes.txt' }]);
     expect(plan.migrations[0].actions.some((a) => a.kind === 'remove-empty-dir')).toBe(false);
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     expect(fs.readdirSync(path.join(logsDir, 'aegis'))).toEqual(['notes.txt']);
-    expect(planLayoutMigration({ dataDir, logsDir }).pending).toBe(false);
+    expect(planLayoutMigration({ dataDir, logsDir }, V2).pending).toBe(false);
   });
 
   it('marks a fresh install as current without migrating anything', () => {
@@ -319,9 +317,9 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
     roots.push(root);
     const dataDir = path.join(root, 'data');
     const logsDir = path.join(root, 'logs');
-    expect(planLayoutMigration({ dataDir, logsDir }).pending).toBe(true);
+    expect(planLayoutMigration({ dataDir, logsDir }, V2).pending).toBe(true);
     expect(fs.existsSync(dataDir)).toBe(false);
-    applyLayoutMigration({ dataDir, logsDir }, { now: NOW });
+    applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 });
     expect(readLayoutVersion(dataDir)).toBe(2);
     expect(fs.readdirSync(dataDir).sort()).toEqual([LAYOUT_VERSION_FILE, MIGRATIONS_LOG_FILE]);
   });
@@ -329,22 +327,28 @@ describe('layout migration v1 -> v2 (neutral names)', () => {
   it('refuses a layout newer than this build and an invalid version marker', () => {
     const { dataDir, logsDir } = fixture();
     fs.writeFileSync(path.join(dataDir, LAYOUT_VERSION_FILE), '3\n');
-    expect(() => planLayoutMigration({ dataDir, logsDir })).toThrow('LAYOUT_VERSION_UNSUPPORTED');
+    expect(() => planLayoutMigration({ dataDir, logsDir }, V2)).toThrow(
+      'LAYOUT_VERSION_UNSUPPORTED',
+    );
     fs.writeFileSync(path.join(dataDir, LAYOUT_VERSION_FILE), 'two\n');
-    expect(() => applyLayoutMigration({ dataDir, logsDir })).toThrow('LAYOUT_VERSION_INVALID');
+    expect(() => applyLayoutMigration({ dataDir, logsDir }, { migrations: V2 })).toThrow(
+      'LAYOUT_VERSION_INVALID',
+    );
   });
 
   it('refuses while another live process holds the lock and takes over a dead holder', () => {
     const { dataDir, logsDir } = fixture();
     const lock = path.join(dataDir, LAYOUT_LOCK_FILE);
     fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, host: os.hostname() }));
-    expect(() => applyLayoutMigration({ dataDir, logsDir }, { now: NOW })).toThrow(
+    expect(() => applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 })).toThrow(
       'LAYOUT_MIGRATION_LOCKED',
     );
     expect(fs.existsSync(path.join(dataDir, 'state'))).toBe(false);
 
     fs.writeFileSync(lock, JSON.stringify({ pid: 2 ** 30, host: os.hostname() }));
-    expect(applyLayoutMigration({ dataDir, logsDir }, { now: NOW }).changed).toBe(true);
+    expect(applyLayoutMigration({ dataDir, logsDir }, { now: NOW, migrations: V2 }).changed).toBe(
+      true,
+    );
     expect(fs.existsSync(lock)).toBe(false);
   });
 });

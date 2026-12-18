@@ -18,12 +18,8 @@ import { REPO_ROOT } from './secrets';
 import {
   cappedStrategyMode,
   comboTrendFundingSettings,
-  decisionBlackBoxSettings,
   fundingXsSettings,
-  microBurstRuntimeConfig,
   trendEnsembleSettings,
-  protectionConfig,
-  riskConfig,
 } from './views';
 import { testConfig, testSecrets } from '../testing/testConfig';
 
@@ -51,102 +47,83 @@ function problems(run: () => unknown): string[] {
 }
 
 describe('bot config schema', () => {
-  it('fills safe defaults from a minimal file: testnet + shadow', () => {
-    const config = parseBotConfig({ universe: { symbols: ['btcusdt'] } });
+  it('fills safe defaults from an empty file: testnet + shadow, every strategy off', () => {
+    const config = parseBotConfig({});
     expect(config.bot).toEqual({ name: 'berzerker', environment: 'testnet', mode: 'shadow' });
-    expect(config.universe.symbols).toEqual(['BTCUSDT']);
-    expect(config.risk).toMatchObject({
-      per_trade_pct: 0.005,
-      max_leverage: 5,
-      max_open_positions: 1,
-      max_consecutive_losses: 3,
-      max_trades_per_day: 20,
-      daily_loss_stop_pct: 0.03,
-      fee_reserve_bps: 14,
-      stop_stress_bps: 10,
+    expect(config.risk).toEqual({
+      portfolio: { max_drawdown_pct: 0.25, daily_loss_stop_pct: 0.05 },
     });
-    expect(config.runtime.adoption_scan_interval_ms).toBe(30_000);
+    expect(config.runtime).toEqual({ data_dir: 'data' });
+    expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
     expect(config.telegram.commands_enabled).toBe(false);
+    expect(Object.keys(config.strategies)).toEqual([
+      'trend_ensemble',
+      'funding_xs',
+      'combo_trend_funding',
+    ]);
     expect(Object.isFrozen(config.risk)).toBe(true);
-  });
-
-  it('defaults the decision black box to actionable with a bounded disk budget', () => {
-    const config = parseBotConfig({ universe: { symbols: ['BTCUSDT'] } });
-    expect(config.observability.decision_blackbox).toEqual({
-      mode: 'actionable',
-      hold_sample_rate: 0,
-      full_replay_for: ['ENTRY_INTENT', 'FINAL_VALIDATION', 'REJECTED_AT_EXECUTION'],
-      retention_days: 14,
-      max_total_mb: 5_000,
-      retention_check_interval_ms: 600_000,
-      summary_interval_ms: 300_000,
-    });
-    expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
-    expect(decisionBlackBoxSettings(config)).toMatchObject({
-      mode: 'actionable',
-      maxTotalBytes: 5_000 * 1024 * 1024,
-    });
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          observability: {
-            decision_blackbox: { mode: 'everything', hold_sample_rate: 2, full_replay_for: ['X'] },
-          },
-        }),
-      ).join('\n'),
-    ).toMatch(/observability\.decision_blackbox\.mode/);
-  });
-
-  it.each([
-    'config/testnet.yaml',
-    'config/mainnet.yaml',
-    'config/testnet-live.yaml',
-    'config/testnet-trend-live.yaml',
-    'config/bot.yaml',
-    'config/bot.mainnet.yaml',
-    'config/bot.testnet-live.yaml',
-  ])('%s ships the black box in actionable mode', (file) => {
-    const { config } = loadConfig({
-      path: path.join(REPO_ROOT, file),
-      secrets: testSecrets(),
-      secretProblems: 'warn',
-    });
-    expect(config.observability.decision_blackbox.mode).toBe('actionable');
-    expect(config.execution.shadow_paper_equity_usdt).toBe(1_000);
   });
 
   it('rejects unknown keys with the exact path', () => {
     expect(
       problems(() =>
         parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          risk: { max_trades_per_dya: 3 },
-          strategies: { micro_burst: { contextual_risk: { margin_fraction: 0.9 } } },
+          risk: { portfolio: { max_drawdown_pcx: 0.1 } },
           TRADING: {},
         }),
       ),
     ).toEqual(
       expect.arrayContaining([
         '(root): unknown key(s) "TRADING"',
-        'risk: unknown key(s) "max_trades_per_dya"',
-        'strategies.micro_burst: unknown key(s) "contextual_risk"',
+        'risk.portfolio: unknown key(s) "max_drawdown_pcx"',
       ]),
     );
   });
 
+  it('rejects every key retired with micro-burst (ADR 0009)', () => {
+    const found = problems(() =>
+      parseBotConfig({
+        universe: { symbols: ['BTCUSDT'] },
+        protection: { leverage: 10 },
+        market_data: {},
+        user_data_stream: {},
+        observability: {},
+        risk: { per_trade_pct: 0.005, max_consecutive_losses: 3 },
+        strategies: { micro_burst: { mode: 'off' } },
+        execution: { max_unprotected_ms: 3_000 },
+        runtime: { tick_interval_ms: 2_000, trade_history_label: 'MICRO_LIVE' },
+        telegram: { notifications: { trades: 'reports' } },
+        alerts: { loop_stalled_ms: 60_000 },
+        testnet_faults: { reject_next_stops: 1 },
+      }),
+    ).join('\n');
+    for (const key of [
+      'universe',
+      'protection',
+      'market_data',
+      'user_data_stream',
+      'observability',
+      'per_trade_pct',
+      'max_consecutive_losses',
+      'micro_burst',
+      'max_unprotected_ms',
+      'tick_interval_ms',
+      'trade_history_label',
+      'trades',
+      'loop_stalled_ms',
+      'reject_next_stops',
+    ])
+      expect(found).toContain(`"${key}"`);
+  });
+
   it('defaults health alerts on, with Telegram delivery and sane thresholds', () => {
-    const config = parseBotConfig({ universe: { symbols: ['BTCUSDT'] } });
+    const config = parseBotConfig({});
     expect(config.alerts).toEqual({
       enabled: true,
       telegram: true,
       check_interval_ms: 60_000,
       repeat_after_ms: 3_600_000,
       notify_recovery: true,
-      market_data_stale_ms: 300_000,
-      ready_market_data_max_age_ms: 30_000,
-      ws_disconnected_ms: 300_000,
-      loop_stalled_ms: 60_000,
       clock_max_offset_ms: 1_000,
       clock_sync_max_age_ms: 600_000,
       disk_min_free_mb: 1_024,
@@ -159,7 +136,6 @@ describe('bot config schema', () => {
     });
     const found = problems(() =>
       parseBotConfig({
-        universe: { symbols: ['BTCUSDT'] },
         alerts: { check_interval_ms: 100, disk_max_used_pct: 1.5, restart_max_boots: 0, typo: 1 },
       }),
     ).join('\n');
@@ -169,76 +145,20 @@ describe('bot config schema', () => {
     expect(found).toMatch(/typo/);
   });
 
-  it('requires a non-empty universe and rejects out-of-range values', () => {
-    expect(problems(() => parseBotConfig({}))).toEqual(['universe: is required']);
+  it('rejects out-of-range values', () => {
     const found = problems(() =>
       parseBotConfig({
         bot: { mode: 'paper' },
-        universe: { symbols: ['BTCUSDT', 'BTCUSDT'] },
-        protection: { hard_stop_roe: 0.1, leverage: 500 },
-        risk: {
-          daily_loss_stop_pct: 1.5,
-          max_liquidity_stress: -1,
-          per_trade_pct: 0.2,
-          max_leverage: 0,
-        },
+        risk: { portfolio: { max_drawdown_pct: 1.5, daily_loss_stop_pct: 0 } },
+        execution: { recv_window_ms: 100 },
         diagnostics: { port: 70000 },
       }),
-    );
-    expect(found.join('\n')).toMatch(/bot\.mode/);
-    expect(found.join('\n')).toMatch(/risk\.daily_loss_stop_pct/);
-    expect(found.join('\n')).toMatch(/risk\.max_liquidity_stress/);
-    expect(found.join('\n')).toMatch(/protection\.hard_stop_roe/);
-    expect(found.join('\n')).toMatch(/protection\.leverage/);
-    expect(found.join('\n')).toMatch(/risk\.per_trade_pct/);
-    expect(found.join('\n')).toMatch(/risk\.max_leverage/);
-    expect(found.join('\n')).toMatch(/diagnostics\.port/);
-  });
-
-  it('applies cross-field checks', () => {
-    expect(
-      problems(() => parseBotConfig({ universe: { symbols: ['BTCUSDT', 'BTCUSDT'] } })),
-    ).toEqual(['universe.symbols: universe.symbols contains duplicates']);
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          strategies: { micro_burst: { symbol_overrides: { ETHUSDT: { enabled: false } } } },
-        }),
-      ),
-    ).toEqual([
-      'strategies.micro_burst.symbol_overrides.ETHUSDT: ETHUSDT is not listed in universe.symbols',
-    ]);
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          risk: { fee_reserve_bps: 10 },
-          strategies: {
-            micro_burst: { exit_policy: { exit_estimated_round_trip_cost_bps: 14 } },
-          },
-        }),
-      )[0],
-    ).toMatch(/fee_reserve_bps \(10\) must be >= /);
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          execution: { confirmation_attempts: 4, confirmation_delays_ms: [100] },
-        }),
-      )[0],
-    ).toMatch(/confirmation_delays_ms/);
-  });
-
-  it('surfaces strategy-level validation as a config error', () => {
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT'] },
-          strategies: { micro_burst: { exit_policy: { exit_structural_lock_progress: 1.5 } } },
-        }),
-      )[0],
-    ).toMatch(/strategies\.micro_burst: rejected by strategy validation/);
+    ).join('\n');
+    expect(found).toMatch(/bot\.mode/);
+    expect(found).toMatch(/risk\.portfolio\.max_drawdown_pct/);
+    expect(found).toMatch(/risk\.portfolio\.daily_loss_stop_pct/);
+    expect(found).toMatch(/execution\.recv_window_ms/);
+    expect(found).toMatch(/diagnostics\.port/);
   });
 
   it('rejects live mode without API keys for the selected environment', () => {
@@ -253,7 +173,7 @@ describe('bot config schema', () => {
     expect(
       checkSecretsForConfig(live, testSecrets({ BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' })),
     ).toEqual([]);
-    const file = writeYaml('bot:\n  mode: live\nuniverse:\n  symbols: [BTCUSDT]\n');
+    const file = writeYaml('bot:\n  mode: live\n');
     expect(() => loadConfig({ path: file, secrets: testSecrets() })).toThrow(
       /bot\.mode is "live" but no Binance testnet API key/,
     );
@@ -266,7 +186,7 @@ describe('bot config schema', () => {
   });
 
   it('offline checks downgrade missing live credentials to warnings; real startup still fails', () => {
-    const file = writeYaml('bot:\n  mode: live\nuniverse:\n  symbols: [BTCUSDT]\n');
+    const file = writeYaml('bot:\n  mode: live\n');
     const loaded = loadConfig({ path: file, secrets: testSecrets(), secretProblems: 'warn' });
     expect(loaded.config.bot.mode).toBe('live');
     expect(loaded.warnings).toEqual([expect.stringMatching(/no Binance testnet API key/)]);
@@ -277,40 +197,25 @@ describe('bot config schema', () => {
   });
 
   it('testnet_faults default to off and are rejected on mainnet', () => {
-    expect(testConfig().testnet_faults).toEqual({
-      clock_skew_ms: 0,
-      reject_next_stops: 0,
-      delay_stop_confirmation_ms: 0,
-      drop_market_ws_after_ms: 0,
-      drop_user_stream_after_ms: 0,
+    expect(testConfig().testnet_faults).toEqual({ clock_skew_ms: 0 });
+    expect(testConfig({ testnet_faults: { clock_skew_ms: 2000 } }).testnet_faults).toEqual({
+      clock_skew_ms: 2000,
     });
     expect(
-      testConfig({ testnet_faults: { reject_next_stops: 1, clock_skew_ms: 2000 } }).testnet_faults,
-    ).toMatchObject({ reject_next_stops: 1, clock_skew_ms: 2000 });
-    const rejected = problems(() =>
-      parseBotConfig({
-        bot: { environment: 'mainnet' },
-        universe: { symbols: ['BTCUSDT'] },
-        testnet_faults: { reject_next_stops: 1, drop_user_stream_after_ms: 5000 },
-      }),
-    );
-    expect(rejected).toEqual([
-      'testnet_faults.reject_next_stops: fault injection is only allowed with bot.environment: testnet',
-      'testnet_faults.drop_user_stream_after_ms: fault injection is only allowed with bot.environment: testnet',
+      problems(() =>
+        parseBotConfig({ bot: { environment: 'mainnet' }, testnet_faults: { clock_skew_ms: 5 } }),
+      ),
+    ).toEqual([
+      'testnet_faults.clock_skew_ms: fault injection is only allowed with bot.environment: testnet',
     ]);
     // Explicit all-off values are fine on mainnet.
     expect(
-      parseBotConfig({
-        bot: { environment: 'mainnet' },
-        universe: { symbols: ['BTCUSDT'] },
-        testnet_faults: { reject_next_stops: 0 },
-      }).bot.environment,
+      parseBotConfig({ bot: { environment: 'mainnet' }, testnet_faults: { clock_skew_ms: 0 } }).bot
+        .environment,
     ).toBe('mainnet');
-    expect(
-      problems(() =>
-        parseBotConfig({ universe: { symbols: ['BTCUSDT'] }, testnet_faults: { unknown: 1 } }),
-      ),
-    ).toEqual(['testnet_faults: unknown key(s) "unknown"']);
+    expect(problems(() => parseBotConfig({ testnet_faults: { unknown: 1 } }))).toEqual([
+      'testnet_faults: unknown key(s) "unknown"',
+    ]);
   });
 
   it('keeps the config hash stable when no fault is active', () => {
@@ -351,7 +256,9 @@ describe('bot config schema', () => {
   it('hashes the effective config deterministically', () => {
     const a = testConfig();
     expect(configHash(a)).toBe(configHash(testConfig()));
-    expect(configHash(a)).not.toBe(configHash(testConfig({ risk: { max_trades_per_day: 3 } })));
+    expect(configHash(a)).not.toBe(
+      configHash(testConfig({ risk: { portfolio: { max_drawdown_pct: 0.2 } } })),
+    );
     expect(configHash(a)).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -377,7 +284,6 @@ describe('committed config files', () => {
   it.each([
     ['bot.yaml', 'testnet.yaml'],
     ['bot.mainnet.yaml', 'mainnet.yaml'],
-    ['bot.testnet-live.yaml', 'testnet-live.yaml'],
   ])(
     'deprecated alias config/%s is exactly config/%s (same effective config and hash)',
     (alias, target) => {
@@ -404,12 +310,7 @@ describe('committed config files', () => {
   );
 
   it('every committed overlay extends base.yaml and stays small', () => {
-    for (const name of [
-      'testnet.yaml',
-      'mainnet.yaml',
-      'testnet-live.yaml',
-      'testnet-trend-live.yaml',
-    ]) {
+    for (const name of ['testnet.yaml', 'mainnet.yaml', 'testnet-trend-live.yaml']) {
       const loaded = loadConfig({
         path: path.join(REPO_ROOT, 'config', name),
         secrets: testSecrets(),
@@ -431,7 +332,12 @@ describe('committed config files', () => {
       .readdirSync(dir)
       .filter((name) => /\.ya?ml$/.test(name) && !notBotConfigs.has(name));
     expect(files).toEqual(
-      expect.arrayContaining(['base.yaml', 'testnet.yaml', 'mainnet.yaml', 'testnet-live.yaml']),
+      expect.arrayContaining([
+        'base.yaml',
+        'testnet.yaml',
+        'mainnet.yaml',
+        'testnet-trend-live.yaml',
+      ]),
     );
     for (const name of files) {
       const { config } = loadConfig({
@@ -452,118 +358,21 @@ describe('committed config files', () => {
     }
   });
 
-  it('config/testnet-live.yaml is testnet + live with conservative risk and faults off', () => {
-    const loaded = loadConfig({
-      path: path.join(REPO_ROOT, 'config/testnet-live.yaml'),
-      secrets: testSecrets(),
-      secretProblems: 'warn',
-    });
-    const { config } = loaded;
-    expect(config.bot).toMatchObject({ environment: 'testnet', mode: 'live' });
-    expect(config.risk).toMatchObject({
-      per_trade_pct: 0.0025,
-      max_leverage: 3,
-      max_open_positions: 1,
-    });
-    expect(config.universe.symbols).toEqual(['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'DOGEUSDT']);
-    expect(config.telegram.enabled).toBe(true);
-    expect(config.logging.to_file).toBe(true);
-    expect(Object.values(config.testnet_faults).every((value) => value === 0)).toBe(true);
-    // Without keys the offline check warns; real startup refuses.
-    expect(loaded.warnings).toHaveLength(1);
-    expect(() =>
-      loadConfig({
-        path: path.join(REPO_ROOT, 'config/testnet-live.yaml'),
-        secrets: testSecrets(),
-      }),
-    ).toThrow(/no Binance testnet API key/);
-    // micro-burst follows bot.mode (live): the validation kit's force-entry uses it.
-    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: true, mode: 'LIVE' });
-  });
-
-  it('config/mainnet.yaml preserves the former live values but ships in shadow mode', () => {
+  it('config/mainnet.yaml ships the three paper portfolios in shadow', () => {
     const { config } = loadConfig({
       path: path.join(REPO_ROOT, 'config/mainnet.yaml'),
       secrets: testSecrets(),
     });
     expect(config.bot).toMatchObject({ environment: 'mainnet', mode: 'shadow' });
-    expect(config.risk).toMatchObject({
-      daily_loss_stop_pct: 0.03,
-      per_trade_pct: 0.005,
-      max_leverage: 5,
-    });
-    expect(config.universe.symbols).toHaveLength(11);
-    expect(protectionConfig(config)).toMatchObject({ leverage: 20, hardStopRoe: -0.4, tpRoe: 0.5 });
-    expect(config.runtime.tick_interval_ms).toBe(2000);
-  });
-
-  it('config/mainnet.yaml turns micro-burst off and keeps trend-ensemble in shadow', () => {
-    const { config } = loadConfig({
-      path: path.join(REPO_ROOT, 'config/mainnet.yaml'),
-      secrets: testSecrets(),
-    });
-    expect(config.strategies.micro_burst.mode).toBe('off');
-    expect(cappedStrategyMode(config.bot.mode, config.strategies.micro_burst.mode)).toBe('off');
-    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: false, mode: 'OFF' });
     expect(trendEnsembleSettings(config).mode).toBe('shadow');
+    expect(fundingXsSettings(config).mode).toBe('shadow');
+    expect(comboTrendFundingSettings(config).mode).toBe('shadow');
+    expect(config.risk.portfolio).toEqual({ max_drawdown_pct: 0.25, daily_loss_stop_pct: 0.05 });
   });
 });
 
-describe('config views', () => {
-  it('maps bot.mode and symbol overrides to the micro-burst runtime config', () => {
-    const micro = microBurstRuntimeConfig(
-      testConfig({
-        bot: { mode: 'live' },
-        strategies: {
-          micro_burst: {
-            symbol_overrides: { BTCUSDT: { enabled: false, btc_conflict_threshold_bps: 25 } },
-            exit_policy: { exit_max_hold_ms: 120_000 },
-          },
-        },
-      }),
-    );
-    expect(micro).toMatchObject({
-      enabled: true,
-      mode: 'LIVE',
-      symbols: {
-        ETHUSDT: { enabled: true },
-        BTCUSDT: { enabled: false, btcConflictThresholdBps: 25 },
-      },
-      exitPolicy: { contextualPolicyVersion: 'MICRO', exitMaxHoldMs: 120_000 },
-      contextualRisk: {
-        sizingMode: 'RISK_PER_TRADE',
-        perTradePct: 0.005,
-        maxLeverage: 5,
-        maxConsecutiveNetLosses: 3,
-        resetMode: 'OPERATOR',
-      },
-    });
-    expect(microBurstRuntimeConfig(testConfig({ bot: { mode: 'off' } }))).toMatchObject({
-      enabled: false,
-      mode: 'OFF',
-    });
-    expect(microBurstRuntimeConfig(testConfig()).mode).toBe('SHADOW');
-  });
-
-  it('maps risk limits to camelCase', () => {
-    expect(riskConfig(testConfig({ risk: { max_trades_per_day: 7, max_leverage: 3 } }))).toEqual({
-      perTradePct: 0.005,
-      maxLeverage: 3,
-      maxOpenPositions: 1,
-      maxConsecutiveLosses: 3,
-      maxTradesPerDay: 7,
-      minCooldownMs: 900_000,
-      dailyLossStopPct: 0.03,
-      maxLiquidityStress: 0.7,
-      requireBrackets: true,
-      feeReserveBps: 14,
-      stopStressBps: 10,
-    });
-  });
-});
-
-describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
-  const base = { universe: { symbols: ['BTCUSDT'] } };
+describe('strategies.trend_ensemble', () => {
+  const base = {};
 
   it('defaults to off with the frozen U12 and 10000 USDT of paper equity', () => {
     const config = parseBotConfig(base);
@@ -601,13 +410,11 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
       test_flip_targets_every_cycle: false,
     });
     expect(config.risk.portfolio).toEqual({ max_drawdown_pct: 0.25, daily_loss_stop_pct: 0.05 });
-    expect(config.strategies.micro_burst.mode).toBeUndefined();
   });
 
   it('rejects mode: live on mainnet with the owner-decision message', () => {
     const found = problems(() =>
       parseBotConfig({
-        universe: { symbols: ['SUIUSDT'] },
         bot: { environment: 'mainnet', mode: 'live' },
         strategies: { trend_ensemble: { mode: 'live' } },
       }),
@@ -619,7 +426,6 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     expect(
       problems(() =>
         parseBotConfig({
-          universe: { symbols: ['SUIUSDT'] },
           bot: { environment: 'mainnet', mode: 'shadow' },
           strategies: { trend_ensemble: { mode: 'live' } },
         }),
@@ -629,7 +435,6 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
 
   it('accepts mode: live on testnet, effective only under bot.mode live', () => {
     const live = parseBotConfig({
-      universe: { symbols: ['SUIUSDT'] },
       bot: { environment: 'testnet', mode: 'live' },
       strategies: { trend_ensemble: { mode: 'live', live_capital_usdt: 500 } },
     });
@@ -639,23 +444,10 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
       live: { capitalUsdt: 500, leverage: 2, maxDrawdownPct: 0.25 },
     });
     const capped = parseBotConfig({
-      universe: { symbols: ['SUIUSDT'] },
       bot: { environment: 'testnet', mode: 'shadow' },
       strategies: { trend_ensemble: { mode: 'live' } },
     });
     expect(trendEnsembleSettings(capped).mode).toBe('shadow');
-  });
-
-  it('keeps live trend symbols out of the supervised universe', () => {
-    expect(
-      problems(() =>
-        parseBotConfig({
-          universe: { symbols: ['BTCUSDT', 'SUIUSDT'] },
-          bot: { environment: 'testnet', mode: 'live' },
-          strategies: { trend_ensemble: { mode: 'live' } },
-        }),
-      ).join('\n'),
-    ).toMatch(/must not be in universe\.symbols.*BTCUSDT/);
   });
 
   it.each([
@@ -716,7 +508,7 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     ).toMatch(/duplicates/);
   });
 
-  it('uses bot.mode as a ceiling for both strategies', () => {
+  it('uses bot.mode as a ceiling', () => {
     expect(cappedStrategyMode('off', 'live')).toBe('off');
     expect(cappedStrategyMode('shadow', 'live')).toBe('shadow');
     expect(cappedStrategyMode('live', 'off')).toBe('off');
@@ -730,21 +522,12 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     const shadow = parseBotConfig({
       ...base,
       bot: { mode: 'live' },
-      strategies: { trend_ensemble: { mode: 'shadow' }, micro_burst: { mode: 'off' } },
+      strategies: { trend_ensemble: { mode: 'shadow' } },
     });
     expect(trendEnsembleSettings(shadow).mode).toBe('shadow');
-    expect(microBurstRuntimeConfig(shadow)).toMatchObject({ enabled: false, mode: 'OFF' });
   });
 
-  it('keeps micro-burst following bot.mode when its mode is omitted', () => {
-    for (const mode of ['off', 'shadow', 'live'] as const) {
-      const micro = microBurstRuntimeConfig(testConfig({ bot: { mode } }));
-      expect(micro.mode).toBe(mode.toUpperCase());
-      expect(micro.enabled).toBe(mode !== 'off');
-    }
-  });
-
-  it('ships trend_ensemble in shadow on testnet and mainnet, off on testnet-live', () => {
+  it('ships trend_ensemble in shadow on testnet and mainnet', () => {
     const load = (name: string) =>
       loadConfig({
         path: path.join(REPO_ROOT, 'config', name),
@@ -756,15 +539,11 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
       expect(trendEnsembleSettings(config).mode).toBe('shadow');
       expect(config.strategies.trend_ensemble.symbols).toHaveLength(12);
     }
-    // micro-burst follows bot.mode on testnet; off on mainnet (owner decision).
-    expect(load('testnet.yaml').strategies.micro_burst.mode).toBeUndefined();
-    expect(load('mainnet.yaml').strategies.micro_burst.mode).toBe('off');
-    expect(trendEnsembleSettings(load('testnet-live.yaml')).mode).toBe('off');
     // Mainnet ships the trend book in SHADOW (live is refused there by the schema).
     expect(trendEnsembleSettings(load('mainnet.yaml')).mode).toBe('shadow');
   });
 
-  it('config/testnet-trend-live.yaml runs the trend book LIVE on testnet, micro off, test cycles off', () => {
+  it('config/testnet-trend-live.yaml runs the trend book LIVE on testnet, test cycles off', () => {
     const config = loadConfig({
       path: path.join(REPO_ROOT, 'config', 'testnet-trend-live.yaml'),
       secrets: testSecrets(),
@@ -774,14 +553,12 @@ describe('strategies.trend_ensemble and strategies.micro_burst.mode', () => {
     const trend = trendEnsembleSettings(config);
     expect(trend).toMatchObject({ mode: 'live', environment: 'testnet' });
     expect(trend.live).toMatchObject({ capitalUsdt: 2_000, testRebalanceEveryMs: 0 });
-    expect(microBurstRuntimeConfig(config)).toMatchObject({ enabled: false, mode: 'OFF' });
-    expect(config.universe.symbols.some((s) => trend.symbols.includes(s))).toBe(false);
     expect(config.runtime.data_dir).toBe('data/testnet-trend-live');
   });
 });
 
 describe('strategies.funding_xs and strategies.combo_trend_funding', () => {
-  const base = { universe: { symbols: ['BTCUSDT'] } };
+  const base = {};
   const both = { trend_ensemble: { mode: 'shadow' }, funding_xs: { mode: 'shadow' } };
 
   it('defaults to off with the frozen U12 and 10000 USDT of paper equity', () => {
@@ -909,10 +686,8 @@ describe('strategies.funding_xs and strategies.combo_trend_funding', () => {
     const testnet = load('testnet.yaml');
     expect(fundingXsSettings(testnet).mode).toBe('shadow');
     expect(comboTrendFundingSettings(testnet).mode).toBe('off');
-    for (const name of ['testnet-live.yaml', 'testnet-trend-live.yaml']) {
-      expect(fundingXsSettings(load(name)).mode).toBe('off');
-      expect(comboTrendFundingSettings(load(name)).mode).toBe('off');
-    }
+    expect(fundingXsSettings(load('testnet-trend-live.yaml')).mode).toBe('off');
+    expect(comboTrendFundingSettings(load('testnet-trend-live.yaml')).mode).toBe('off');
   });
 });
 
@@ -945,20 +720,26 @@ describe('layered config (extends)', () => {
   it('merges an overlay over its base (relative path, chain of three)', () => {
     const dir = writeTree({
       'base.yaml': [
-        'universe: { symbols: [BTCUSDT, ETHUSDT] }',
-        'risk: { max_trades_per_day: 7, max_leverage: 4 }',
+        'strategies: { trend_ensemble: { symbols: [BTCUSDT, ETHUSDT] } }',
+        'risk: { portfolio: { max_drawdown_pct: 0.3, daily_loss_stop_pct: 0.04 } }',
         'diagnostics: { port: 8010 }',
       ].join('\n'),
-      'envs/mid.yaml': ['extends: ../base.yaml', 'risk: { max_leverage: 2 }'].join('\n'),
+      'envs/mid.yaml': [
+        'extends: ../base.yaml',
+        'risk: { portfolio: { max_drawdown_pct: 0.2 } }',
+      ].join('\n'),
       'envs/leaf.yaml': [
         'extends: mid.yaml',
-        'universe: { symbols: [SOLUSDT] }',
+        'strategies: { trend_ensemble: { symbols: [SOLUSDT] } }',
         'diagnostics: { port: 9000 }',
       ].join('\n'),
     });
     const loaded = loadConfig({ path: path.join(dir, 'envs/leaf.yaml') });
-    expect(loaded.config.universe.symbols).toEqual(['SOLUSDT']);
-    expect(loaded.config.risk).toMatchObject({ max_trades_per_day: 7, max_leverage: 2 });
+    expect(loaded.config.strategies.trend_ensemble.symbols).toEqual(['SOLUSDT']);
+    expect(loaded.config.risk.portfolio).toEqual({
+      max_drawdown_pct: 0.2,
+      daily_loss_stop_pct: 0.04,
+    });
     expect(loaded.config.diagnostics.port).toBe(9000);
     expect(loaded.files).toEqual([
       path.join(dir, 'base.yaml'),
@@ -970,11 +751,11 @@ describe('layered config (extends)', () => {
 
   it('hashes the merged effective config: identical results hash identically', () => {
     const dir = writeTree({
-      'base.yaml': 'universe: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_day: 7 }\n',
+      'base.yaml': 'diagnostics: { port: 9001 }\nrisk: { portfolio: { max_drawdown_pct: 0.2 } }\n',
       'overlay.yaml': 'extends: base.yaml\nbot: { environment: testnet }\n',
       'flat.yaml':
-        'bot: { environment: testnet }\nuniverse: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_day: 7 }\n',
-      'other.yaml': 'extends: base.yaml\nrisk: { max_trades_per_day: 8 }\n',
+        'bot: { environment: testnet }\ndiagnostics: { port: 9001 }\nrisk: { portfolio: { max_drawdown_pct: 0.2 } }\n',
+      'other.yaml': 'extends: base.yaml\nrisk: { portfolio: { max_drawdown_pct: 0.3 } }\n',
     });
     const hash = (name: string) => loadConfig({ path: path.join(dir, name) }).hash;
     expect(hash('overlay.yaml')).toBe(hash('flat.yaml'));
@@ -1018,21 +799,21 @@ describe('layered config (extends)', () => {
 
   it('names the file an unknown key or an invalid value came from', () => {
     const dir = writeTree({
-      'base.yaml': 'universe: { symbols: [BTCUSDT] }\nrisk: { max_trades_per_dya: 3 }\n',
+      'base.yaml': 'risk: { portfolio: { max_drawdown_pcx: 3 } }\n',
       'overlay.yaml': [
         'extends: base.yaml',
-        'risk: { max_leverage: 0 }',
-        'strategies: { micro_burst: { typo_key: 1 } }',
+        'diagnostics: { port: 0 }',
+        'strategies: { trend_ensemble: { typo_key: 1 } }',
       ].join('\n'),
     });
     const found = problems(() => loadConfig({ path: path.join(dir, 'overlay.yaml') }));
     expect(found).toEqual(
       expect.arrayContaining([
-        `risk: unknown key(s) "max_trades_per_dya" (in ${path.join(dir, 'base.yaml')})`,
-        `strategies.micro_burst: unknown key(s) "typo_key" (in ${path.join(dir, 'overlay.yaml')})`,
+        `risk.portfolio: unknown key(s) "max_drawdown_pcx" (in ${path.join(dir, 'base.yaml')})`,
+        `strategies.trend_ensemble: unknown key(s) "typo_key" (in ${path.join(dir, 'overlay.yaml')})`,
       ]),
     );
-    expect(found.find((line) => line.startsWith('risk.max_leverage'))).toContain(
+    expect(found.find((line) => line.startsWith('diagnostics.port'))).toContain(
       `(set in ${path.join(dir, 'overlay.yaml')})`,
     );
   });
@@ -1041,8 +822,8 @@ describe('layered config (extends)', () => {
     const layers = resolveConfigLayers(path.join(REPO_ROOT, 'config/mainnet.yaml'));
     expect(layers.files.map((file) => path.basename(file))).toEqual(['base.yaml', 'mainnet.yaml']);
     expect(layers.raw).not.toHaveProperty('extends');
-    expect(layers.origin(['protection', 'leverage'])).toBe('config/mainnet.yaml');
-    expect(layers.origin(['protection', 'max_hold_ms'])).toBe('config/base.yaml');
+    expect(layers.origin(['strategies', 'funding_xs', 'mode'])).toBe('config/mainnet.yaml');
+    expect(layers.origin(['strategies', 'funding_xs', 'symbols'])).toBe('config/base.yaml');
     // The merged document is self-contained: it validates to the same config.
     expect(configHash(parseBotConfig(layers.raw))).toBe(
       loadConfig({ path: path.join(REPO_ROOT, 'config/mainnet.yaml') }).hash,

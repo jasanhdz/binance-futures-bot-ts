@@ -2,26 +2,31 @@ import { TelegramBotCommandListener } from '../notifications/TelegramBotCommandL
 import { TelegramCommandHandlers } from '../notifications/TelegramCommandHandlers';
 import { TelegramCommandRouter } from '../notifications/TelegramCommandRouter';
 import type { ApplicationInfrastructure } from './ApplicationInfrastructure';
+import { displayConfigPath } from '../config/loadConfig';
+import {
+  comboTrendFundingSettings,
+  fundingXsSettings,
+  trendEnsembleSettings,
+} from '../config/views';
 import type { composeStrategyRuntime } from './StrategyComposition';
 
 type StrategyRuntimeComposition = ReturnType<typeof composeStrategyRuntime>;
 
 /**
- * Inbound Telegram commands (`telegram.commands_enabled`). Only TELEGRAM_CHAT_ID may talk
- * to the bot; /reset_risk additionally requires the sender in TELEGRAM_ALLOWED_USER_IDS.
+ * Inbound read-only Telegram commands (`telegram.commands_enabled`). Only TELEGRAM_CHAT_ID
+ * may talk to the bot.
  */
 export function createCommandListener(
   infrastructure: ApplicationInfrastructure,
   runtime: StrategyRuntimeComposition,
 ): TelegramBotCommandListener | null {
-  const { ctx, exchange, stateStore: state, settings, logger, telegram } = infrastructure;
+  const { ctx, exchange, logger, telegram } = infrastructure;
   if (!ctx.config.telegram.commands_enabled) return null;
   if (!telegram) {
     logger.warn('telegram_commands_disabled_telegram_unavailable', {});
     return null;
   }
-  const { runtime: botRuntime, config: tradingConfig, microNetLossLedger } = runtime;
-
+  const { config } = ctx;
   return new TelegramBotCommandListener({
     token: telegram.botToken,
     client: telegram,
@@ -29,26 +34,18 @@ export function createCommandListener(
     router: new TelegramCommandRouter(
       new TelegramCommandHandlers({
         exchange,
-        state,
-        settings,
         logger,
-        tradingMode: tradingConfig.tradingMode ?? ctx.config.runtime.trade_history_label,
-        getRuntimeSnapshot: () => botRuntime.getRuntimeSnapshot(),
-        getActiveSymbols: () => tradingConfig.symbols,
-        resetRisk: (reason, actor) => {
-          // Operator reset also lifts per-symbol blocks left by protective-stop failures
-          // (stored in the ledger, same mechanism as `npm run risk:reset`).
-          const unblocked = runtime.trading.clearSymbolEntryBlocks(actor, reason);
-          const suffix = unblocked.length
-            ? ` Símbolos desbloqueados: ${unblocked.join(', ')}.`
-            : '';
-          if (!microNetLossLedger) return `Sin ledger de pérdidas activo.${suffix}`;
-          const result = microNetLossLedger.resetLossHalt({ reason, actor });
-          return (
-            (result.cleared
-              ? 'Halt por pérdidas consecutivas liberado.'
-              : 'No había halt activo; nada que liberar.') + suffix
-          );
+        getRuntimeSnapshot: () => runtime.runtime.getRuntimeSnapshot(),
+        config: {
+          environment: config.bot.environment,
+          mode: config.bot.mode,
+          configPath: displayConfigPath(ctx.loaded.path),
+          configHash: ctx.loaded.hash,
+          strategies: [
+            { name: 'trend_ensemble', mode: trendEnsembleSettings(config).mode },
+            { name: 'funding_xs', mode: fundingXsSettings(config).mode },
+            { name: 'combo_trend_funding', mode: comboTrendFundingSettings(config).mode },
+          ],
         },
       }),
       {

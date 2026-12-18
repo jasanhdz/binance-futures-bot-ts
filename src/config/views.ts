@@ -2,114 +2,8 @@
  * Pure mappings from the YAML-shaped `BotConfig` to the shapes each runtime
  * component consumes. No I/O, no globals: call them at the composition root.
  */
-import type { BotConfig, BotMode, MicroExitPolicyKey } from './schema';
+import type { BotConfig, BotMode } from './schema';
 import type { Secrets } from './secrets';
-import type { ProtectionConfig } from '../positions/ProtectionConfig';
-import { DEFAULT_GUARDIAN_CONFIG, type GuardianConfig } from '../positions/ProfitGuardian';
-import type {
-  MicroBurstRuntimeConfig,
-  MicroBurstSymbolConfig,
-} from '../strategies/micro-burst/application/MicroBurstRuntimeTypes';
-import type { MicroBurstConfig } from '../strategies/micro-burst/domain/MicroBurstTypes';
-import {
-  defaultMicroBurstConfig,
-  validMicroBurstContextualConfig,
-} from '../strategies/micro-burst/domain/MicroBurstTypes';
-import {
-  validMicroBurstContextualRiskPolicy,
-  type MicroBurstContextualRiskPolicy,
-} from '../strategies/micro-burst/domain/MicroBurstContextualRiskPolicy';
-
-/** Shared entry risk limits (YAML `risk:`), camelCase for the runtime. */
-export interface RiskConfig {
-  perTradePct: number;
-  maxLeverage: number;
-  maxOpenPositions: number;
-  maxConsecutiveLosses: number;
-  maxTradesPerDay: number;
-  minCooldownMs: number;
-  dailyLossStopPct: number;
-  maxLiquidityStress: number;
-  requireBrackets: boolean;
-  feeReserveBps: number;
-  stopStressBps: number;
-}
-
-export function riskConfig(config: BotConfig): RiskConfig {
-  const risk = config.risk;
-  return {
-    perTradePct: risk.per_trade_pct,
-    maxLeverage: risk.max_leverage,
-    maxOpenPositions: risk.max_open_positions,
-    maxConsecutiveLosses: risk.max_consecutive_losses,
-    feeReserveBps: risk.fee_reserve_bps,
-    stopStressBps: risk.stop_stress_bps,
-    maxTradesPerDay: risk.max_trades_per_day,
-    minCooldownMs: risk.min_cooldown_ms,
-    dailyLossStopPct: risk.daily_loss_stop_pct,
-    maxLiquidityStress: risk.max_liquidity_stress,
-    requireBrackets: risk.require_brackets,
-  };
-}
-
-/** Bracket profile for positions not owned by micro-burst (YAML `protection:`). */
-export function protectionConfig(config: BotConfig): ProtectionConfig {
-  const p = config.protection;
-  return {
-    leverage: p.leverage,
-    hardStopRoe: p.hard_stop_roe,
-    tpRoe: p.tp_roe,
-    maxHoldMs: p.max_hold_ms,
-    beRoe: p.be_roe,
-    trailingActivationRoe: p.trailing_activation_roe,
-    trailingCallbackRoe: p.trailing_callback_roe,
-  };
-}
-
-/** Break-even / trailing settings for non-micro positions, derived from `protection:`. */
-export function guardianConfig(config: BotConfig): GuardianConfig {
-  const p = config.protection;
-  return {
-    ...DEFAULT_GUARDIAN_CONFIG,
-    beTriggerRoe: p.be_roe,
-    beOffsetPct: 0.003, // 0.3% offset covers round-trip fees
-    trailingDev: p.trailing_step,
-    trailingActivationRoe: p.trailing_activation_roe,
-    trailingCallbackRoe: p.trailing_callback_roe,
-    useAtrTrailing: true,
-    atrMultiplier: 1.5,
-  };
-}
-
-const EXIT_POLICY_FIELD: Record<MicroExitPolicyKey, keyof MicroBurstConfig> = {
-  exit_proof_window_ms: 'exitProofWindowMs',
-  exit_min_proof_excursion_bps: 'exitMinProofExcursionBps',
-  exit_proof_extension_ms: 'exitProofExtensionMs',
-  exit_immediate_adverse_bps: 'exitImmediateAdverseBps',
-  exit_immediate_adverse_risk_fraction: 'exitImmediateAdverseRiskFraction',
-  exit_immediate_adverse_max_bps: 'exitImmediateAdverseMaxBps',
-  exit_max_hold_ms: 'exitMaxHoldMs',
-  exit_max_hold_extension_ms: 'exitMaxHoldExtensionMs',
-  exit_estimated_round_trip_cost_bps: 'exitEstimatedRoundTripCostBps',
-  exit_cost_cover_buffer_bps: 'exitCostCoverBufferBps',
-  exit_break_even_activation_bps: 'exitBreakEvenActivationBps',
-  exit_intelligence_min_hold_ms: 'exitIntelligenceMinHoldMs',
-  exit_intelligence_confirmation_ms: 'exitIntelligenceConfirmationMs',
-  exit_intelligence_max_observation_gap_ms: 'exitIntelligenceMaxObservationGapMs',
-  exit_intelligence_min_evidence_families: 'exitIntelligenceMinEvidenceFamilies',
-  exit_intelligence_score_threshold: 'exitIntelligenceScoreThreshold',
-  exit_continuation_support_threshold: 'exitContinuationSupportThreshold',
-  exit_intelligence_exit_pressure_threshold: 'exitIntelligenceExitPressureThreshold',
-  exit_winner_exit_pressure_threshold: 'exitWinnerExitPressureThreshold',
-  exit_momentum_reversal_bps: 'exitMomentumReversalBps',
-  exit_flow_reversal_ratio: 'exitFlowReversalRatio',
-  exit_flow_min_trades: 'exitFlowMinTrades',
-  exit_book_reversal_imbalance: 'exitBookReversalImbalance',
-  exit_book_reversal_slope: 'exitBookReversalSlope',
-  exit_structural_exhaustion_progress: 'exitStructuralExhaustionProgress',
-  exit_structural_lock_progress: 'exitStructuralLockProgress',
-  exit_protection_min_distance_bps: 'exitProtectionMinDistanceBps',
-};
 
 const MODE_RANK: Readonly<Record<BotMode, number>> = { off: 0, shadow: 1, live: 2 };
 
@@ -235,97 +129,20 @@ export function comboTrendFundingSettings(config: BotConfig): ComboTrendFundingS
   });
 }
 
-/**
- * Micro-burst runtime config. `bot.mode` is the ceiling and `strategies.micro_burst.mode`
- * (optional) can lower it;
- * micro-burst trades every universe symbol unless a symbol override disables it.
- * Throws when the strategy's own validators reject the combination.
- */
-export function microBurstRuntimeConfig(config: BotConfig): MicroBurstRuntimeConfig {
-  const micro = config.strategies.micro_burst;
-  const exitPolicy: Partial<MicroBurstConfig> = { contextualPolicyVersion: 'MICRO' };
-  for (const [yamlKey, field] of Object.entries(EXIT_POLICY_FIELD) as [
-    MicroExitPolicyKey,
-    keyof MicroBurstConfig,
-  ][]) {
-    const value = micro.exit_policy[yamlKey];
-    if (value !== undefined) (exitPolicy as Record<string, unknown>)[field] = value;
-  }
-  if (!validMicroBurstContextualConfig({ ...defaultMicroBurstConfig(), ...exitPolicy }))
-    throw new Error('MICRO_CONTEXTUAL_POLICY_CONFIG_INVALID');
-
-  const r = config.risk;
-  const contextualRisk: MicroBurstContextualRiskPolicy = {
-    sizingMode: 'RISK_PER_TRADE',
-    perTradePct: r.per_trade_pct,
-    maxLeverage: r.max_leverage,
-    maxConsecutiveNetLosses: r.max_consecutive_losses,
-    resetMode: 'OPERATOR',
-    feeReserveBps: r.fee_reserve_bps,
-    stopStressBps: r.stop_stress_bps,
-  };
-  if (
-    !validMicroBurstContextualRiskPolicy(contextualRisk) ||
-    contextualRisk.feeReserveBps <
-      (exitPolicy.exitEstimatedRoundTripCostBps ??
-        defaultMicroBurstConfig().exitEstimatedRoundTripCostBps)
-  )
-    throw new Error('MICRO_CONTEXTUAL_RISK_CONFIG_INVALID');
-
-  const symbols: Record<string, MicroBurstSymbolConfig> = {};
-  for (const name of config.universe.symbols) {
-    const override = micro.symbol_overrides[name];
-    symbols[name] = {
-      enabled: override?.enabled ?? true,
-      ...(override?.btc_conflict_threshold_bps !== undefined
-        ? { btcConflictThresholdBps: override.btc_conflict_threshold_bps }
-        : {}),
-    };
-  }
-
-  const pv = micro.prospective_validation;
-  const archive = micro.market_archive;
-  const mode = cappedStrategyMode(config.bot.mode, micro.mode);
-  return {
-    enabled: mode !== 'off',
-    mode: mode === 'live' ? 'LIVE' : mode === 'shadow' ? 'SHADOW' : 'OFF',
-    entryPolicy: 'MICRO',
-    symbols,
-    exitPolicy,
-    contextualRisk,
-    prospectiveValidation: {
-      enabled: pv.enabled,
-      cohortId: pv.cohort_id,
-    },
-    marketArchive: {
-      enabled: archive.enabled,
-      rootDir: archive.root_dir,
-      sqlitePath: archive.sqlite_path,
-      bookCheckpointIntervalMs: archive.book_checkpoint_interval_ms,
-      compression: archive.compression,
-      maxActiveSegmentRecords: archive.max_active_segment_records,
-      maxActiveSegmentBytes: archive.max_active_segment_bytes,
-      maxActiveSegmentDurationMs: archive.max_active_segment_duration_ms,
-      durabilityFlushIntervalMs: archive.durability_flush_interval_ms,
-    },
-  };
-}
-
 /** Everything the Binance adapter needs to talk to one venue. */
 export interface BinanceConnection {
   readonly environment: 'testnet' | 'mainnet';
   readonly apiKey: string;
   readonly apiSecret: string;
   readonly restBaseUrl: string;
-  readonly wsBaseUrl: string;
   readonly recvWindowMs: number;
   /** Shared cross-process rate-limit database; default is a file in the OS temp dir. */
   readonly rateLimitDbPath?: string;
 }
 
 export const BINANCE_ENDPOINTS = {
-  testnet: { rest: 'https://testnet.binancefuture.com', ws: 'wss://fstream.binancefuture.com/ws' },
-  mainnet: { rest: 'https://fapi.binance.com', ws: 'wss://fstream.binance.com/ws' },
+  testnet: { rest: 'https://testnet.binancefuture.com' },
+  mainnet: { rest: 'https://fapi.binance.com' },
 } as const;
 
 export function binanceConnection(config: BotConfig, secrets: Secrets): BinanceConnection {
@@ -336,7 +153,6 @@ export function binanceConnection(config: BotConfig, secrets: Secrets): BinanceC
     apiKey: credentials.apiKey,
     apiSecret: credentials.apiSecret,
     restBaseUrl: BINANCE_ENDPOINTS[environment].rest,
-    wsBaseUrl: BINANCE_ENDPOINTS[environment].ws,
     recvWindowMs: config.execution.recv_window_ms,
   });
 }
@@ -351,32 +167,7 @@ export function publicBinanceConnection(
     apiKey: '',
     apiSecret: '',
     restBaseUrl: BINANCE_ENDPOINTS[environment].rest,
-    wsBaseUrl: BINANCE_ENDPOINTS[environment].ws,
     recvWindowMs: 20_000,
     ...(rateLimitDbPath ? { rateLimitDbPath } : {}),
-  });
-}
-
-/** `observability.decision_blackbox`, camel-cased for the composition root. */
-export interface DecisionBlackBoxSettings {
-  readonly mode: 'off' | 'actionable' | 'sampled' | 'full';
-  readonly holdSampleRate: number;
-  readonly fullReplayFor: readonly BotConfig['observability']['decision_blackbox']['full_replay_for'][number][];
-  readonly retentionDays: number;
-  readonly maxTotalBytes: number;
-  readonly retentionCheckIntervalMs: number;
-  readonly summaryIntervalMs: number;
-}
-
-export function decisionBlackBoxSettings(config: BotConfig): DecisionBlackBoxSettings {
-  const section = config.observability.decision_blackbox;
-  return Object.freeze({
-    mode: section.mode,
-    holdSampleRate: section.hold_sample_rate,
-    fullReplayFor: Object.freeze([...section.full_replay_for]),
-    retentionDays: section.retention_days,
-    maxTotalBytes: section.max_total_mb * 1024 * 1024,
-    retentionCheckIntervalMs: section.retention_check_interval_ms,
-    summaryIntervalMs: section.summary_interval_ms,
   });
 }

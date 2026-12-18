@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseBotConfig } from '../config/loadConfig';
-import type { TradingRuntimeProgress } from '../runtime/BotRuntime';
+import type { RuntimeProgress } from '../runtime/BotRuntime';
 import { composeHealth } from './HealthComposition';
 
 const dirs: string[] = [];
@@ -17,37 +17,21 @@ function harness(
   options: {
     telegram?: boolean;
     alertsTelegram?: boolean;
-    microMode?: 'off' | 'shadow';
-    marketDataStatus?: string;
   } = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'health-composition-'));
   dirs.push(root);
   const config = parseBotConfig({
-    universe: { symbols: ['BTCUSDT'] },
     alerts: { telegram: options.alertsTelegram ?? true, restart_max_boots: 1 },
-    ...(options.microMode ? { strategies: { micro_burst: { mode: options.microMode } } } : {}),
   });
-  let progress: TradingRuntimeProgress = {
+  let progress: RuntimeProgress = {
     pid: 42,
     startedAtMs: NOW - 10_000,
     status: 'STARTING',
     startupPhase: 'EXCHANGE_SESSION',
     startupPhaseAtMs: NOW - 9_000,
-    loopTicks: 0,
   };
-  const diagnostics = vi.fn(() => ({
-    status: options.marketDataStatus ?? 'READY',
-    runtimeProgress: progress,
-    supervision: { lastTickAtMs: progress.lastLoopTickAtMs },
-    symbols: [
-      {
-        symbol: 'BTCUSDT',
-        orderBook: { lastUpdateAgeMs: 200 },
-        streams: { orderBook: { status: 'open' }, aggTrades: { status: 'open' } },
-      },
-    ],
-  }));
+  const diagnostics = vi.fn(() => ({ runtimeProgress: progress, portfolioStrategies: {} }));
   const sendAlert = vi.fn(async () => undefined);
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const health = composeHealth({
@@ -55,7 +39,7 @@ function harness(
     paths: { dataDir: path.join(root, 'data'), logsDir: path.join(root, 'logs') },
     logger,
     exchange: { clock: { health: () => ({ offsetMs: 3, syncs: 2, lastSyncAtMs: NOW - 1_000 }) } },
-    runtime: { getMarketDataDiagnostics: diagnostics, getRuntimeProgress: () => progress },
+    runtime: { getDiagnostics: diagnostics, getRuntimeProgress: () => progress },
     telegram: options.telegram === false ? null : { sendAlert },
     fs: {
       access: async () => undefined,
@@ -68,7 +52,7 @@ function harness(
     health,
     sendAlert,
     logger,
-    setProgress: (next: Partial<TradingRuntimeProgress>) => (progress = { ...progress, ...next }),
+    setProgress: (next: Partial<RuntimeProgress>) => (progress = { ...progress, ...next }),
   };
 }
 
@@ -92,37 +76,22 @@ describe('composeHealth', () => {
     });
   });
 
-  it('is not ready during startup and ready once the loop runs with fresh data', async () => {
+  it('is not ready during startup and ready once the runtime runs', async () => {
     const { health, setProgress } = harness();
     const starting = await health.readiness();
     expect(starting.httpStatus).toBe(503);
     expect(starting.body).toMatchObject({ status: 'not_ready', ready: false });
 
-    setProgress({ status: 'RUNNING', loopStartedAtMs: NOW - 5_000, lastLoopTickAtMs: NOW - 500 });
+    setProgress({ status: 'RUNNING' });
     const running = await health.readiness();
     expect(running.httpStatus).toBe(200);
     expect(running.body).toMatchObject({ status: 'ready', ready: true, activeAlerts: [] });
     expect((running.body as { checks: { name: string }[] }).checks.map((c) => c.name)).toEqual([
       'runtime',
-      'loop',
-      'market_data:BTCUSDT',
-      'websocket',
       'clock',
-      'storage:journals',
+      'storage:data',
       'storage:logs',
     ]);
-  });
-
-  it('does not require market data when micro-burst is off', async () => {
-    for (const [microMode, ready] of [
-      ['off', true],
-      ['shadow', false],
-    ] as const) {
-      const { health, setProgress } = harness({ microMode, marketDataStatus: 'NOT_READY' });
-      setProgress({ status: 'RUNNING', loopStartedAtMs: NOW - 5_000, lastLoopTickAtMs: NOW - 500 });
-      const report = await health.readiness();
-      expect(report.body).toMatchObject({ ready });
-    }
   });
 
   it('records boots in data_dir and alerts a restart loop through Telegram', async () => {

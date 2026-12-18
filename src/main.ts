@@ -7,13 +7,13 @@ import { loadSecrets } from './config/secrets';
 import { runtimePaths } from './config/paths';
 import { createCommandListener } from './bootstrap/CommandComposition';
 import { composeStrategyRuntime } from './bootstrap/StrategyComposition';
-import { MarketDataDiagnosticsServer } from './observability/MarketDataDiagnosticsServer';
+import { DiagnosticsServer } from './observability/DiagnosticsServer';
 import { runStartupCheck } from './bootstrap/StartupCheck';
 import { composeHealth } from './bootstrap/HealthComposition';
 
 export const HELP_TEXT = `Usage: node dist/main.js [options]
 
-Runs berzerker, the Binance USDT-M futures bot (supervision loop + strategy producers).
+Runs berzerker, the Binance USDT-M futures bot (daily portfolio strategies).
 
 Options:
   --config <path>    YAML config (default: $BOT_CONFIG or config/testnet.yaml)
@@ -22,7 +22,7 @@ Options:
                      (no exchange, Telegram or network access), print a summary, exit
   --help             show this help
 
-Related: npm run config:check, npm run risk:reset -- --reason "<why>"`;
+Related: npm run config:check, npm run risk:reset -- --trend --status`;
 
 export async function cleanupFailedStartup(input: {
   commands?: { stop(): void } | null;
@@ -112,8 +112,8 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     telegram: infrastructure.telegram,
   });
   previousBootAgoMs = health.recordBoot();
-  const diagnostics = new MarketDataDiagnosticsServer({
-    getDiagnostics: () => runtime.runtime.getMarketDataDiagnostics(),
+  const diagnostics = new DiagnosticsServer({
+    getDiagnostics: () => runtime.runtime.getDiagnostics(),
     getLiveness: health.liveness,
     getReadiness: health.readiness,
     logger: infrastructure.logger,
@@ -131,7 +131,7 @@ async function main(argv: readonly string[] = process.argv.slice(2)): Promise<vo
     health.stop();
     const completed = await stopWithTimeout(runtime.runtime.stop(), infrastructure.logger, signal);
     await diagnostics.stop().catch((error) =>
-      infrastructure.logger.warn('market_data_diagnostics_stop_failed', {
+      infrastructure.logger.warn('diagnostics_server_stop_failed', {
         error: String(error),
       }),
     );

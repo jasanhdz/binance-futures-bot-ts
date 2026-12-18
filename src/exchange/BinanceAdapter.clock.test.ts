@@ -31,7 +31,7 @@ describe('BinanceExchange signed timestamps', () => {
     await exchange.startClock();
     exchange.stopClock();
     expect(exchange.clock.offsetMs).toBeGreaterThan(9_000);
-    await exchange.cancelOrderById('BTCUSDT', 'ALGO_5');
+    await exchange.cancelPortfolioStop('BTCUSDT', '5');
     const url = new URL(String((fetch.mock.calls as unknown[][])[0][0]));
     expect(Number(url.searchParams.get('timestamp'))).toBeGreaterThan(Date.now() + 9_000);
     expect(url.searchParams.get('recvWindow')).toBe(String(testBinanceConnection().recvWindowMs));
@@ -48,25 +48,39 @@ describe('BinanceExchange signed timestamps', () => {
     vi.stubGlobal('fetch', fetch);
     const exchange = new BinanceExchange(logger, testBinanceConnection());
     const syncs = mockClient.futuresTime.mock.calls.length;
-    await exchange.cancelOrderById('BTCUSDT', 'ALGO_7');
+    await exchange.cancelPortfolioStop('BTCUSDT', '7');
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(mockClient.futuresTime.mock.calls.length).toBe(syncs + 1);
   });
 
-  it('re-syncs but never resends a stop order after -1021', async () => {
+  it('re-syncs but never resends a portfolio stop order after -1021', async () => {
     const fetch = vi.fn(async () => binanceError(-1021));
     vi.stubGlobal('fetch', fetch);
     const exchange = new BinanceExchange(logger, testBinanceConnection());
     const syncs = mockClient.futuresTime.mock.calls.length;
+    (exchange as any).exchangeInfoCache = {
+      ts: Date.now(),
+      data: {
+        symbols: [
+          {
+            symbol: 'BTCUSDT',
+            filters: [
+              { filterType: 'PRICE_FILTER', tickSize: '0.10' },
+              { filterType: 'LOT_SIZE', stepSize: '0.001', minQty: '0.001', maxQty: '1000' },
+              { filterType: 'MARKET_LOT_SIZE', stepSize: '0.001', minQty: '0.001', maxQty: '100' },
+              { filterType: 'MIN_NOTIONAL', notional: '5' },
+            ],
+          },
+        ],
+      },
+    };
     await expect(
-      exchange.sendStopCloseOnce({
+      exchange.placePortfolioStopOnce({
         symbol: 'BTCUSDT',
-        side: 'LONG',
-        positionSide: 'BOTH',
+        side: 'SELL',
+        quantity: 0.01,
         triggerPrice: 90,
-        closePosition: true,
-        workingType: 'MARK_PRICE',
-        clientOrderId: `bot_sl_${'a'.repeat(28)}`,
+        clientOrderId: 'te-sl-20261217-BTCUSDT',
       }),
     ).rejects.toMatchObject({ code: -1021 });
     expect(fetch).toHaveBeenCalledTimes(1);

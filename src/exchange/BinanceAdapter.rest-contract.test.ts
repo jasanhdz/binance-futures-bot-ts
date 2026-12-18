@@ -51,41 +51,26 @@ afterEach(() => {
 });
 
 describe('BinanceExchange over the in-house REST client', () => {
-  it('reads depth, mark/index, funding and candles from documented payloads', async () => {
+  it('reads mark price, klines and funding history from documented payloads', async () => {
     const { sent } = stubBinance({
-      'GET /fapi/v1/depth': F.DEPTH,
       'GET /fapi/v1/premiumIndex': F.PREMIUM_INDEX,
       'GET /fapi/v1/fundingRate': F.FUNDING_RATE,
       'GET /fapi/v1/klines': F.KLINES,
     });
     const exchange = new BinanceExchange(logger, testBinanceConnection());
-    expect(await exchange.getDepthSnapshot('BTCUSDT', 20)).toMatchObject({
-      lastUpdateId: 1_027_024,
-      bids: [['4.00000000', '431.00000000']],
-      asks: [['4.00000200', '12.00000000']],
-    });
     expect(await exchange.getMarkPrice('BTCUSDT')).toBe(11793.63104562);
-    expect(await exchange.getBasisSnapshot('BTCUSDT')).toMatchObject({
-      markPrice: 11793.63104562,
-      indexPrice: 11781.8049597,
-    });
-    expect(await exchange.getFundingRate('BTCUSDT')).toEqual({
-      rate: -0.0375,
-      nextFundingTime: 1_570_608_000_000,
-    });
-    const [candle] = await exchange.getCandles('BTCUSDT', '1m', 1);
-    expect(candle).toMatchObject({
+    const [kline] = await exchange.getKlinesRange('BTCUSDT', '1h', 1_499_040_000_000, 1);
+    expect(kline).toMatchObject({
       openTime: 1_499_040_000_000,
       open: 0.0163479,
       close: 0.015771,
       volume: 148976.11427815,
-      buyVolume: 1756.87402397,
       closeTime: 1_499_644_799_999,
     });
-    const depth = sent.find((s) => s.path === '/fapi/v1/depth')!;
-    expect(depth.params.toString()).toBe('symbol=BTCUSDT&limit=20');
-    expect(depth.apiKey).toBeUndefined();
-    expect(sent.find((s) => s.path === '/fapi/v1/klines')!.params.get('limit')).toBe('240');
+    expect(await exchange.getFundingRateHistory('BTCUSDT', 0, 1)).not.toHaveLength(0);
+    const klines = sent.find((s) => s.path === '/fapi/v1/klines')!;
+    expect(klines.params.get('startTime')).toBe('1499040000000');
+    expect(klines.apiKey).toBeUndefined();
   });
 
   it('signs account reads with recvWindow, timestamp and the API key', async () => {
@@ -99,18 +84,17 @@ describe('BinanceExchange over the in-house REST client', () => {
     expect(balance.params.get('signature')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('surfaces a Binance rejection with its code (cancel-all -2011)', async () => {
+  it('surfaces a Binance rejection with its code (algo cancel -2011)', async () => {
     stubBinance({
-      'DELETE /fapi/v1/allOpenOrders': {
+      'DELETE /fapi/v1/algoOrder': {
         status: 400,
         body: '{"code":-2011,"msg":"Unknown order sent."}',
       },
     });
     const exchange = new BinanceExchange(logger, testBinanceConnection());
-    await expect(exchange.cancelAllOrders('BTCUSDT')).rejects.toMatchObject({
+    await expect(exchange.cancelPortfolioStop('BTCUSDT', '42')).rejects.toMatchObject({
       code: -2011,
       status: 400,
-      response: { data: { code: -2011 } },
     });
   });
 
@@ -124,7 +108,7 @@ describe('BinanceExchange over the in-house REST client', () => {
     });
     const exchange = new BinanceExchange(logger, testBinanceConnection());
     const before = getRateLimitMetrics().rateLimitEvents;
-    await expect(exchange.getBasisSnapshot('BTCUSDT')).rejects.toMatchObject({
+    await expect(exchange.getMarkPrice('BTCUSDT')).rejects.toMatchObject({
       status: 429,
       code: -1003,
     });
@@ -132,26 +116,33 @@ describe('BinanceExchange over the in-house REST client', () => {
     expect(getRateLimitMetrics().lastStatus).toBe(429);
   });
 
-  it('serves getServerTimeWithSignal from /fapi/v1/time without signing', async () => {
+  it('serves getServerTime from /fapi/v1/time without signing before the first sync', async () => {
     const { sent } = stubBinance({ 'GET /fapi/v1/time': F.SERVER_TIME });
     const exchange = new BinanceExchange(logger, testBinanceConnection());
-    expect(await exchange.getServerTimeWithSignal(new AbortController().signal)).toBe(
-      1_499_827_319_559,
-    );
+    expect(await exchange.getServerTime()).toBe(1_499_827_319_559);
     const time = sent.find((s) => s.path === '/fapi/v1/time')!;
     expect(time.params.has('signature')).toBe(false);
   });
 
-  describe('market entry RESULT without avgPrice (testnet 2026-12, F6)', () => {
+  describe('portfolio order RESULT without avgPrice (testnet 2026-12, F6)', () => {
+    const CLIENT_ID = 'te-20261217-BTCUSDT-o001';
+    const buy = {
+      symbol: 'BTCUSDT',
+      side: 'BUY' as const,
+      quantity: 0.915,
+      reduceOnly: false,
+      type: 'MARKET' as const,
+      clientOrderId: CLIENT_ID,
+    };
     /**
      * Keys the testnet RESULT carried (15:23:27; same set on the 2026-12-17 re-run, which
      * also showed priceMatch/selfTradePreventionMode/goodTillDate): no avgPrice, no cumQuote.
      */
     const TESTNET_RESULT = {
       orderId: 4_051_210_993,
-      symbol: 'ETHUSDT',
+      symbol: 'BTCUSDT',
       status: 'FILLED',
-      clientOrderId: 'se_f6_entry',
+      clientOrderId: CLIENT_ID,
       price: '0.00',
       origQty: '0.915',
       executedQty: '0.915',
@@ -173,6 +164,7 @@ describe('BinanceExchange over the in-house REST client', () => {
     };
     const routes = (extra: Record<string, unknown>) => ({
       'GET /fapi/v1/positionSide/dual': { dualSidePosition: false },
+      'GET /fapi/v1/exchangeInfo': F.EXCHANGE_INFO,
       'POST /fapi/v1/order': TESTNET_RESULT,
       ...extra,
     });
@@ -184,7 +176,7 @@ describe('BinanceExchange over the in-house REST client', () => {
         }),
       );
       const exchange = new BinanceExchange(logger, testBinanceConnection());
-      await expect(exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry')).resolves.toEqual({
+      await expect(exchange.submitPortfolioOrderOnce(buy)).resolves.toMatchObject({
         avgPrice: 1467.04926776,
         orderId: '4051210993',
         executedQty: 0.915,
@@ -199,26 +191,26 @@ describe('BinanceExchange over the in-house REST client', () => {
         routes({ 'POST /fapi/v1/order': { ...TESTNET_RESULT, cumQuote: '1342.35' } }),
       );
       const exchange = new BinanceExchange(logger, testBinanceConnection());
-      const receipt = await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      const receipt = await exchange.submitPortfolioOrderOnce(buy);
       expect(receipt.avgPrice).toBeCloseTo(1342.35 / 0.915, 9);
       expect(sent.some((s) => s.method === 'GET' && s.path === '/fapi/v1/order')).toBe(false);
     });
 
-    it('falls back to the order trades, then to 0 (identified lookup path)', async () => {
+    it('falls back to the order trades, then to 0 (lookup by clientOrderId)', async () => {
       stubBinance(
         routes({
           'GET /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '0' },
           'GET /fapi/v1/userTrades': [
             {
               ...F.USER_TRADES[0],
-              symbol: 'ETHUSDT',
+              symbol: 'BTCUSDT',
               orderId: 4_051_210_993,
               price: '1467',
               qty: '0.5',
             },
             {
               ...F.USER_TRADES[0],
-              symbol: 'ETHUSDT',
+              symbol: 'BTCUSDT',
               orderId: 4_051_210_993,
               price: '1468',
               qty: '0.415',
@@ -227,16 +219,14 @@ describe('BinanceExchange over the in-house REST client', () => {
         }),
       );
       const exchange = new BinanceExchange(logger, testBinanceConnection());
-      const receipt = await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      const receipt = await exchange.submitPortfolioOrderOnce(buy);
       expect(receipt.avgPrice).toBeCloseTo((1467 * 0.5 + 1468 * 0.415) / 0.915, 9);
 
       stubBinance(routes({ 'GET /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '0' } }));
-      const unknown = await new BinanceExchange(logger, testBinanceConnection()).marketOpen(
-        'ETHUSDT',
-        'LONG',
-        0.915,
-        'se_f6_entry',
-      );
+      const unknown = await new BinanceExchange(
+        logger,
+        testBinanceConnection(),
+      ).submitPortfolioOrderOnce(buy);
       expect(unknown).toMatchObject({ avgPrice: 0, executedQty: 0.915, status: 'FILLED' });
     });
 
@@ -245,7 +235,7 @@ describe('BinanceExchange over the in-house REST client', () => {
         routes({ 'POST /fapi/v1/order': { ...TESTNET_RESULT, avgPrice: '1467.1' } }),
       );
       const exchange = new BinanceExchange(logger, testBinanceConnection());
-      await exchange.marketOpen('ETHUSDT', 'LONG', 0.915, 'se_f6_entry');
+      await exchange.submitPortfolioOrderOnce(buy);
       const [url, init] = fetcher.mock.calls.find(
         ([, i]) => (i as RequestInit).method === 'POST',
       ) as [string, RequestInit & { headers: Record<string, string> }];
@@ -254,7 +244,7 @@ describe('BinanceExchange over the in-house REST client', () => {
       expect(init.headers['X-MBX-APIKEY']).toBe('synthetic-key');
       const body = String(init.body);
       expect(body).toMatch(
-        /^symbol=ETHUSDT&type=MARKET&quantity=0\.915&newOrderRespType=RESULT&side=BUY&newClientOrderId=se_f6_entry&recvWindow=20000&timestamp=\d+&signature=[0-9a-f]{64}$/,
+        /^symbol=BTCUSDT&side=BUY&type=MARKET&quantity=0\.915&newClientOrderId=te-20261217-BTCUSDT-o001&newOrderRespType=RESULT&recvWindow=20000&timestamp=\d+&signature=[0-9a-f]{64}$/,
       );
     });
   });

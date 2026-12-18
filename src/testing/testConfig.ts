@@ -1,13 +1,12 @@
 /**
  * Test fixtures for configuration. Use these instead of environment variables.
  *
- *   const config = testConfig({ bot: { mode: 'live' }, risk: { max_trades_per_day: 5 } });
+ *   const config = testConfig({ bot: { mode: 'live' }, strategies: { trend_ensemble: { mode: 'live' } } });
  */
 import { parseBotConfig } from '../config/loadConfig';
 import type { BotConfig } from '../config/schema';
 import { secretsFromEnv, type Secrets } from '../config/secrets';
 import type { BinanceConnection } from '../config/views';
-import { TradingSettings } from '../config/TradingSettings';
 
 type DeepPartial<T> = T extends readonly (infer U)[]
   ? readonly U[]
@@ -17,8 +16,6 @@ type DeepPartial<T> = T extends readonly (infer U)[]
 
 /** Raw (YAML-shaped) overrides accepted by testConfig. */
 export type TestConfigOverrides = DeepPartial<BotConfig> & Record<string, unknown>;
-
-export const TEST_SYMBOLS = ['ETHUSDT', 'BTCUSDT'] as const;
 
 function merge(
   base: Record<string, unknown>,
@@ -42,10 +39,7 @@ function merge(
 
 /** Validated BotConfig built from schema defaults plus the given YAML-shaped overrides. */
 export function testConfig(overrides: TestConfigOverrides = {}): BotConfig {
-  return parseBotConfig(
-    merge({ universe: { symbols: [...TEST_SYMBOLS] } }, overrides as Record<string, unknown>),
-    'testConfig()',
-  );
+  return parseBotConfig(merge({}, overrides as Record<string, unknown>), 'testConfig()');
 }
 
 /** Secrets built from an explicit map (never from process.env). */
@@ -61,15 +55,7 @@ export function testBinanceConnection(
     apiKey: 'synthetic-key',
     apiSecret: 'synthetic-secret',
     restBaseUrl: 'https://exchange.invalid',
-    wsBaseUrl: 'wss://exchange.invalid/ws',
     recvWindowMs: 20_000,
     ...overrides,
   };
-}
-
-export function testTradingSettings(
-  overrides: TestConfigOverrides = {},
-  provenance = { codeCommitSha: 'b'.repeat(40), configHash: 'a'.repeat(64) },
-): TradingSettings {
-  return new TradingSettings(testConfig(overrides), provenance);
 }

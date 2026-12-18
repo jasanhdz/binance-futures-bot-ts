@@ -11,12 +11,9 @@
  */
 import { esDuration, esPct } from '../shared/spanishFormat';
 import type { Logger } from './Logger';
-import { clockProblem, lastLoopActivityMs, type HealthInputs } from './HealthChecks';
+import { clockProblem, type HealthInputs } from './HealthChecks';
 
 export interface AlertThresholds {
-  readonly marketDataStaleMs: number;
-  readonly wsDisconnectedMs: number;
-  readonly loopStalledMs: number;
   readonly clockMaxOffsetMs: number;
   readonly clockSyncMaxAgeMs: number;
   readonly diskMinFreeBytes: number;
@@ -27,7 +24,7 @@ export interface AlertThresholds {
 }
 
 export interface AlertCondition {
-  /** Stable identity used for deduplication (e.g. MARKET_DATA_STALE:BTCUSDT). */
+  /** Stable identity used for deduplication (e.g. PORTFOLIO_STALE:trend-ensemble). */
   readonly key: string;
   readonly message: string;
   readonly detail?: Record<string, unknown>;
@@ -41,8 +38,6 @@ export interface DirectorySize {
 }
 
 export interface AlertEvaluationContext {
-  /** When each subscribed symbol's streams were first seen not open (cleared when open). */
-  readonly disconnectedSinceMs: ReadonlyMap<string, number>;
   readonly directorySizes: readonly DirectorySize[];
   /** Boots inside `restartWindowMs`, this one included. */
   readonly recentBoots: number;
@@ -66,27 +61,6 @@ export function evaluateAlertConditions(
   const { nowMs, runtime } = inputs;
   const alerts: AlertCondition[] = [];
   const running = runtime.status === 'RUNNING';
-  if (running) {
-    const loopAt = lastLoopActivityMs(runtime);
-    if (loopAt !== undefined && nowMs - loopAt > thresholds.loopStalledMs)
-      alerts.push({
-        key: 'LOOP_STALLED',
-        message: `Bucle de supervisión sin tick desde hace ${seconds(nowMs - loopAt)}`,
-        detail: { lastTickAgeMs: nowMs - loopAt },
-      });
-    // Before any data arrives, staleness counts from the loop start.
-    const dataSince = runtime.loopStartedAtMs ?? runtime.startedAtMs;
-    for (const symbol of inputs.marketData.symbols) {
-      if (!symbol.subscribed) continue;
-      const ageMs = symbol.dataAgeMs ?? nowMs - dataSince;
-      if (ageMs > thresholds.marketDataStaleMs)
-        alerts.push({
-          key: `MARKET_DATA_STALE:${symbol.symbol}`,
-          message: `${symbol.symbol}: sin datos de mercado desde hace ${seconds(ageMs)}`,
-          detail: { dataAgeMs: symbol.dataAgeMs ?? null },
-        });
-    }
-  }
   for (const portfolio of inputs.portfolios ?? []) {
     if (portfolio.disabledReason) {
       alerts.push({
@@ -107,15 +81,6 @@ export function evaluateAlertConditions(
         },
       });
   }
-  for (const [symbol, since] of context.disconnectedSinceMs) {
-    if (nowMs - since > thresholds.wsDisconnectedMs)
-      alerts.push({
-        key: `WS_DISCONNECTED:${symbol}`,
-        message: `${symbol}: WebSocket de mercado cerrado desde hace ${seconds(nowMs - since)}`,
-        detail: { disconnectedForMs: nowMs - since },
-      });
-  }
-
   const clock = inputs.clock;
   if (clock) {
     const problem = clockProblem(nowMs, clock, thresholds);
@@ -207,7 +172,6 @@ interface ActiveAlert {
 
 export class AlertMonitor {
   private readonly active = new Map<string, ActiveAlert>();
-  private readonly disconnectedSince = new Map<string, number>();
   private directorySizes: DirectorySize[] = [];
   private directorySizesAtMs = Number.NEGATIVE_INFINITY;
   private timer: unknown;
@@ -258,12 +222,10 @@ export class AlertMonitor {
   private async evaluate(): Promise<AlertCondition[]> {
     const inputs = await this.deps.collect();
     const nowMs = inputs.nowMs;
-    this.trackDisconnections(inputs);
     await this.refreshDirectorySizes(nowMs);
     const conditions = evaluateAlertConditions(
       inputs,
       {
-        disconnectedSinceMs: this.disconnectedSince,
         directorySizes: this.directorySizes,
         recentBoots: this.deps.recentBoots(nowMs),
       },
@@ -310,21 +272,6 @@ export class AlertMonitor {
       }
     }
     return conditions;
-  }
-
-  private trackDisconnections(inputs: HealthInputs): void {
-    const open = new Set<string>();
-    for (const symbol of inputs.marketData.symbols) {
-      if (!symbol.subscribed || symbol.streamsOpen) {
-        open.add(symbol.symbol);
-        continue;
-      }
-      if (!this.disconnectedSince.has(symbol.symbol))
-        this.disconnectedSince.set(symbol.symbol, inputs.nowMs);
-    }
-    for (const symbol of [...this.disconnectedSince.keys()])
-      if (open.has(symbol) || !inputs.marketData.symbols.some((s) => s.symbol === symbol))
-        this.disconnectedSince.delete(symbol);
   }
 
   private async refreshDirectorySizes(nowMs: number): Promise<void> {

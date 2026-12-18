@@ -4,59 +4,32 @@ import type { USDTAccountSnapshot } from './Exchange';
  * Keyless shadow/off exchange: a decorator that never reaches a signed Binance endpoint.
  *
  * Used when `bot.mode` is shadow/off and the selected environment has no API credentials.
- * Public market data (candles, depth, aggTrades, mark price, funding, server time) is
+ * Public market data (historical klines and funding, mark price, book top, server time) is
  * forwarded unchanged. Every signed method is answered locally instead:
- * - account reads describe a flat paper account (no positions, no orders, no fills) whose
+ * - account reads describe a flat paper account (no positions, no orders) whose
  *   wallet/equity is `execution.shadow_paper_equity_usdt`;
  * - lookups that return "unknown" by contract (null) return null;
  * - mutations and metadata that need signed endpoints reject with
  *   ACCOUNT_READS_DISABLED_NO_CREDENTIALS (shadow never sends orders anyway).
- * The session starts the server clock only: no account pre-warm and no user-data stream.
+ * The session starts the server clock only.
  */
 export const ACCOUNT_READS_DISABLED_NO_CREDENTIALS = 'ACCOUNT_READS_DISABLED_NO_CREDENTIALS';
 
 /** Signed reads whose "no evidence" answer is null. */
-const NULL_READS = [
-  'readActivePosition',
-  'readFreshActivePosition',
-  'readMarketOpenByClientOrderId',
-  'readRecoverableEntryPosition',
-  'readMarketOpenEvidence',
-  'readStopCloseByClientOrderId',
-  'readTriggeredStop',
-  'readStopCloseState',
-  'readMarketCloseByClientOrderId',
-  'readCancelTarget',
-  'openStopForSide',
-  'readLiquidationPrice',
-  'readMicroBurstEntryRisk',
-  'readMicroBurstExitCosts',
-  'readMicroBurstSettlement',
-  'readHistoricalMicroClose',
-  'readHistoricalMicroSettlement',
-  'readMicroFlatAndOpenOrders',
-] as const;
+const NULL_READS = ['readPortfolioOrder', 'readPortfolioStop'] as const;
 
 /** Signed reads whose "nothing there" answer is an empty list. */
-const EMPTY_LIST_READS = ['listCloseOrdersForSide', 'getRecentFills'] as const;
+const EMPTY_LIST_READS = ['readOpenPositions', 'listPortfolioStops'] as const;
 
-/** Mutations and signed metadata: always rejected, never forwarded. */
+/** Mutations and signed metadata/account reads of the live book: always rejected. */
 export const PUBLIC_ONLY_REJECTED_METHODS = [
-  'getSymbolFilters',
+  'readPortfolioAccount',
+  'readPortfolioSymbolRules',
   'setLeverage',
   'ensureMarginType',
-  'prewarm',
-  'marketOpen',
-  'placeStopClose',
-  'placeTpClose',
-  'sendStopCloseOnce',
-  'sendMarketCloseOnce',
-  'closeSideMarketSafe',
-  'cancelOrderById',
-  'cancelAllOrders',
-  'cancelOrdersByIds',
-  'cancelCloseOrdersForSide',
-  'cancelStopOrdersForSide',
+  'submitPortfolioOrderOnce',
+  'placePortfolioStopOnce',
+  'cancelPortfolioStop',
 ] as const;
 
 /** Every method answered locally (exported for tests and audits). */
@@ -66,7 +39,6 @@ export const PUBLIC_ONLY_SIGNED_METHODS: readonly string[] = [
   ...PUBLIC_ONLY_REJECTED_METHODS,
   'getUSDTBalance',
   'getUSDTAccountSnapshot',
-  'hasOpenPosition',
   'startSession',
 ];
 
@@ -92,7 +64,6 @@ export function createPublicOnlyExchange<T extends object>(
   const overrides: Record<string, unknown> = {
     getUSDTBalance: async () => equity,
     getUSDTAccountSnapshot: async () => ({ ...snapshot }),
-    hasOpenPosition: async () => false,
     startSession: async () => {
       const startClock = (target as { startClock?: () => Promise<void> }).startClock;
       if (typeof startClock === 'function') await startClock.call(target);

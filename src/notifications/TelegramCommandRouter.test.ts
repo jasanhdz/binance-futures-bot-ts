@@ -7,13 +7,7 @@ function handlers(): TelegramCommandHandlersPort {
     handleHelp: vi.fn(() => 'HELP'),
     handleStatus: vi.fn(async () => 'STATUS'),
     handleAccount: vi.fn(async () => 'ACCOUNT'),
-    handlePositions: vi.fn(async () => 'POSITIONS'),
-    handleTrade: vi.fn(async () => 'TRADE'),
-    handleTrades: vi.fn(async () => 'TRADES'),
     handleConfig: vi.fn(async () => 'CONFIG'),
-    handleRisk: vi.fn(async () => 'RISK'),
-    handleBrackets: vi.fn(async () => 'BRACKETS'),
-    handleResetRisk: vi.fn(async () => 'RESET'),
   };
 }
 
@@ -60,73 +54,29 @@ describe('TelegramCommandRouter', () => {
     );
   });
 
-  it('passes /trade symbol argument to handler for authorized chat', async () => {
-    const h = handlers();
-    const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => 1000 });
-
-    await router.handleMessage({ chatId: '123', text: '/trade LINKUSDT' });
-
-    expect(h.handleTrade).toHaveBeenCalledWith('LINKUSDT');
-  });
-
-  it('routes /trades to handler for authorized chat', async () => {
-    const h = handlers();
-    const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => 1000 });
-
-    await expect(router.handleMessage({ chatId: '123', text: '/trades' })).resolves.toBe('TRADES');
-    expect(h.handleTrades).toHaveBeenCalled();
-  });
-
-  it('routes /risk, /config and /brackets to their read-only handlers', async () => {
-    let now = 1000;
+  it('routes /status, /account and /config to their read-only handlers', async () => {
+    let now = 0;
     const h = handlers();
     const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => now });
-
-    await expect(router.handleMessage({ chatId: '123', text: '/risk' })).resolves.toBe('RISK');
-    now += 5000;
-    await expect(router.handleMessage({ chatId: '123', text: '/config' })).resolves.toBe('CONFIG');
-    now += 5000;
-    await expect(router.handleMessage({ chatId: '123', text: '/brackets' })).resolves.toBe(
-      'BRACKETS',
-    );
+    for (const [text, expected] of [
+      ['/status', 'STATUS'],
+      ['/account@berzerker_bot', 'ACCOUNT'],
+      ['/config', 'CONFIG'],
+    ]) {
+      now += 10_000;
+      await expect(router.handleMessage({ chatId: '123', text })).resolves.toBe(expected);
+    }
   });
 
-  it.each([
-    '/signal ETHUSDT',
-    '/riskmode RISK_OFF',
-    '/blocks',
-    '/momentum',
-    '/probe',
-    '/report today',
-  ])('treats removed command %s as unknown (help)', async (text) => {
+  it('answers retired micro-burst commands with the help text', async () => {
+    let now = 0;
     const h = handlers();
-    const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => 1000 });
-    await expect(router.handleMessage({ chatId: '123', text })).resolves.toBe('HELP');
-  });
-
-  it('allows /reset_risk only for explicitly allowed user ids and passes the reason', async () => {
-    const h = handlers();
-    let now = 1000;
-    const router = new TelegramCommandRouter(h, {
-      allowedChatIds: ['123'],
-      allowedUserIds: ['42'],
-      now: () => (now += 5000),
-    });
-    await expect(
-      router.handleMessage({ chatId: '123', text: '/reset_risk reviewed', fromUserId: '7' }),
-    ).resolves.toContain('Unauthorized');
-    await expect(
-      router.handleMessage({ chatId: '123', text: '/reset_risk reviewed' }),
-    ).resolves.toContain('Unauthorized');
-    expect(h.handleResetRisk).not.toHaveBeenCalled();
-    await expect(
-      router.handleMessage({
-        chatId: '123',
-        text: '/reset_risk reviewed losses',
-        fromUserId: '42',
-        fromUsername: 'owner',
-      }),
-    ).resolves.toBe('RESET');
-    expect(h.handleResetRisk).toHaveBeenCalledWith('reviewed losses', 'telegram:42:owner');
+    const router = new TelegramCommandRouter(h, { allowedChatIds: ['123'], now: () => now });
+    for (const text of ['/positions', '/trades', '/risk', '/brackets', '/reset_risk why']) {
+      now += 10_000;
+      await expect(router.handleMessage({ chatId: '123', text, fromUserId: '7' })).resolves.toBe(
+        'HELP',
+      );
+    }
   });
 });

@@ -148,23 +148,19 @@ describe('/ready and alerts see the new portfolios', () => {
     const nowMs = Date.UTC(2027, 0, 10);
     const inputs = {
       nowMs,
-      runtime: { status: 'RUNNING', startedAtMs: nowMs - 86_400_000, lastLoopTickAtMs: nowMs },
-      marketData: { initialized: true, symbols: [] },
+      runtime: { status: 'RUNNING', startedAtMs: nowMs - 86_400_000 },
       storage: [],
       portfolios,
     } as const;
-    const report = evaluateReadiness(inputs, {
-      loopStaleMs: 60_000,
-      marketDataStaleMs: 60_000,
-    } as never);
+    const report = evaluateReadiness(inputs, {} as never);
     expect(report.checks.filter((c) => c.name.startsWith('strategy:')).map((c) => c.name)).toEqual([
       'strategy:funding_xs',
       'strategy:combo_trend_funding',
     ]);
     const alerts = evaluateAlertConditions(
       inputs,
-      { disconnectedSinceMs: new Map(), directorySizes: [], recentBoots: 1 },
-      { marketDataStaleMs: 60_000, wsDisconnectedMs: 60_000 } as never,
+      { directorySizes: [], recentBoots: 1 },
+      {} as never,
     );
     expect(alerts.map((a) => a.key)).toContain('PORTFOLIO_DISABLED:combo_trend_funding');
   });

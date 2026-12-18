@@ -10,21 +10,11 @@ import { secretsFromEnv } from '../config/secrets';
 
 const PUBLIC_METHODS = [
   'getServerTime',
-  'getServerTimeWithSignal',
-  'getCandles',
-  'getLastCandle',
-  'getCachedCandles',
-  'subscribeToCandles',
-  'subscribeToKlineCandles',
-  'subscribeToPartialDepth',
-  'subscribeToDepthDiff',
-  'subscribeToAggTrades',
-  'getDepthSnapshot',
+  'getKlinesRange',
+  'getFundingRateHistory',
   'getMarkPrice',
-  'getFundingRate',
-  'getBasisSnapshot',
+  'readBookTop',
   'stopSession',
-  'onAccountEvent',
 ] as const;
 
 /** A target whose every method is a spy; signed ones fail like Binance without keys. */
@@ -45,22 +35,17 @@ describe('createPublicOnlyExchange', () => {
   it('never calls a signed method of the target', async () => {
     const target = spyTarget();
     const exchange = createPublicOnlyExchange(target, { paperEquityUsdt: 1_000 }) as any;
-    await exchange.startSession(['BTCUSDT']);
-    expect(await exchange.hasOpenPosition('BTCUSDT', 'ANY')).toBe(false);
-    for (const side of ['LONG', 'SHORT'])
-      expect(await exchange.readActivePosition('BTCUSDT', side)).toBeNull();
-    expect(await exchange.readFreshActivePosition('BTCUSDT', 'LONG')).toBeNull();
-    expect(await exchange.listCloseOrdersForSide('BTCUSDT', 'LONG')).toEqual([]);
-    expect(await exchange.getRecentFills('BTCUSDT')).toEqual([]);
-    expect(await exchange.readLiquidationPrice('BTCUSDT', 'LONG')).toBeNull();
-    expect(await exchange.readMicroBurstSettlement({})).toBeNull();
-    expect(await exchange.readMicroFlatAndOpenOrders('BTCUSDT')).toBeNull();
+    await exchange.startSession();
+    expect(await exchange.readOpenPositions()).toEqual([]);
+    expect(await exchange.listPortfolioStops('BTCUSDT', 'te-sl-')).toEqual([]);
+    expect(await exchange.readPortfolioOrder('BTCUSDT', 'te-1')).toBeNull();
+    expect(await exchange.readPortfolioStop('BTCUSDT', 'te-sl-1')).toBeNull();
     for (const method of PUBLIC_ONLY_REJECTED_METHODS)
       await expect(exchange[method]('BTCUSDT')).rejects.toThrow(
         `${ACCOUNT_READS_DISABLED_NO_CREDENTIALS}:${method}`,
       );
     for (const method of PUBLIC_ONLY_SIGNED_METHODS) expect(target[method]).not.toHaveBeenCalled();
-    // The session only syncs the server clock (public /time): no pre-warm, no user-data stream.
+    // The session only syncs the server clock (public /time).
     expect(target.startClock).toHaveBeenCalledTimes(1);
   });
 
