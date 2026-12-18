@@ -99,7 +99,8 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 | `src/main.ts` | Punto de entrada: argumentos, carga de config y secretos, señales. |
 | `config/` | `base.yaml` (todo lo compartido) + overlays `testnet.yaml` (por defecto), `mainnet.yaml` y `testnet-trend-live.yaml` (libro live de trend en testnet) que hacen `extends: base.yaml`; `server-monitor.yaml` (monitor del servidor). `bot*.yaml`: alias obsoletos. |
 | `research/` | Investigación offline (datos públicos, edge, backtests, monitor mensual, informes de shadow); no entra en el build. |
-| `docs/` | Documentación vigente; `docs/history/` guarda la anterior al refactor. |
+| `docs/` | Documentación vigente; `docs/history/` guarda la anterior al refactor y la de micro-burst (archivada). |
+| `scripts/` | Tareas programadas con pm2 (respaldo diario, resumen semanal, monitor mensual; ver [docs/RUNBOOK.md](docs/RUNBOOK.md#procesos-pm2-del-servidor)), `test-stress.mjs` y `check-docs.ts`. |
 | `.github/` | CI (`ci.yml`) y Dependabot. |
 | `data/`, `logs/` | Estado durable y logs en ejecución (no versionados; rutas configurables). |
 | `ecosystem.config.js`, `Dockerfile` | Despliegue con pm2 o Docker ([docs/RUNBOOK.md](docs/RUNBOOK.md)). |
@@ -112,7 +113,7 @@ Cambiar de modo o entorno = editar el YAML y **reiniciar** (no hay recarga en ca
 - [docs/strategies/trend-ensemble.md](docs/strategies/trend-ensemble.md) — trend-ensemble (shadow), por qué está congelada y el plan de evaluación.
 - [docs/strategies/funding-xs.md](docs/strategies/funding-xs.md) — funding-xs (shadow) y la combinación H6.
 - [docs/RISK_POLICY.md](docs/RISK_POLICY.md) — límites de riesgo del libro live.
-- [docs/RUNBOOK.md](docs/RUNBOOK.md) — despliegue, validación en testnet, emergencias.
+- [docs/RUNBOOK.md](docs/RUNBOOK.md) — procesos pm2, Telegram (alertas, reportes y comandos), monitor del servidor, respaldo, emergencias.
 - [docs/TESTNET_VALIDATION.md](docs/TESTNET_VALIDATION.md) — validar el libro live de trend-ensemble en testnet (dinero ficticio).
 - [docs/history/micro-burst.md](docs/history/micro-burst.md) — micro-burst (archivada) y su evidencia.
 - [docs/RESEARCH.md](docs/RESEARCH.md) — cómo investigar y criterios para operar en real.

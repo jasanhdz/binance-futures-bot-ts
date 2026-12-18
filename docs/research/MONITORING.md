@@ -142,20 +142,34 @@ terminar el mes:
 Con `--telegram` envía las 5 líneas del resumen al **canal de reportes** (bot "Logs"):
 `TELEGRAM_REPORTS_BOT_TOKEN` + `TELEGRAM_REPORTS_CHAT_ID` del fichero de `--env-file` (o
 del entorno); si faltan, usa el bot de alertas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`),
-igual que el bot (ver "Telegram: dos bots" en [RUNBOOK](../RUNBOOK.md)). Si no hay ninguno,
-lo omite y lo anota en el log. Los secretos se leen solo con `src/config/secrets.ts` y nunca
-se imprimen.
+igual que el bot (ver [Telegram: dos bots](../RUNBOOK.md#telegram-dos-bots-alertas-y-reportes)).
+Si no hay ninguno, lo omite y lo anota en el log. Los secretos se leen solo con
+`src/config/secrets.ts` y nunca se imprimen.
 
-## Programarlo con cron
+## Programarlo
 
 `scripts/monthly-candidate-monitor.sh` va a la raíz del repositorio, ejecuta
-`npm run -s research:monitor:candidates -- --telegram --env-file .env`, añade la salida a
-`research/data/cache/reports/monitor/cron.log` (el `.env` real es el de abajo) y usa `flock` para que dos ejecuciones no
-se solapen (la segunda sale sin hacer nada). No se instala solo: lo añade el propietario
-con `crontab -e`.
+`npm run -s research:monitor:candidates -- --out-dir <dir> --telegram --env-file "$REPORTS_ENV_FILE"`
+(`<dir>` = `research/data/cache/reports/monitor`, o `MONITOR_OUT_DIR`), añade la salida a
+`<dir>/cron.log` y usa `flock` para que dos ejecuciones no se solapen (la segunda sale sin
+hacer nada). Los argumentos extra pasan tal cual (p. ej. `--as-of 2027-01`). No se instala
+solo.
 
-El día 3 de cada mes a las 07:17 (hora local del equipo), para dar tiempo a que
-data.binance.vision publique el mes anterior:
+Se ejecuta el día 3 de cada mes a las 07:17 (hora local del equipo), para dar tiempo a que
+data.binance.vision publique el mes anterior. En el servidor es la tarea pm2
+`candidate-monitor` (el nombre que espera el monitor del servidor, ver
+[RUNBOOK](../RUNBOOK.md#procesos-pm2-del-servidor)):
+
+```js
+// pm2 start <fichero>.config.js && pm2 save
+module.exports = { apps: [{
+  name: 'candidate-monitor', script: '<repo>/scripts/monthly-candidate-monitor.sh',
+  interpreter: '/bin/bash', cwd: '<repo>', cron_restart: '17 7 3 * *',
+  autorestart: false, watch: false,
+}]};
+```
+
+Alternativa con cron (`crontab -e`):
 
 ```cron
 17 7 3 * * /ruta/al/repo/scripts/monthly-candidate-monitor.sh
@@ -164,16 +178,6 @@ data.binance.vision publique el mes anterior:
 cron arranca con un `PATH` mínimo. Si `node`/`npm` no están en `/usr/bin` (por ejemplo,
 con nvm), añade antes una línea `PATH=/ruta/a/node/bin:/usr/bin:/bin` en el crontab. Para
 comprobarlo sin esperar al día 3, ejecuta el script a mano y mira `cron.log`.
-
-## Limitaciones
-
-- **El OOS vivo no es 100 % nuevo**: sus primeros 35 meses ya se vieron al congelar las
-  candidatas. Solo la ventana post-estudio es dato totalmente virgen.
-- **Sesgo de supervivencia**: el universo de 12 símbolos se eligió en 2026 entre los que
-  siguen líquidos; el monitor no lo corrige.
-- **Mirar cada mes** infla la probabilidad de un falso "pasa" (ver arriba).
-- La combinación ignora los costes de rebalancear entre las dos carteras.
-- El backtest no modela margen ni liquidaciones (como en los estudios).
 
 ### Credenciales de Telegram para reportes
 
@@ -185,3 +189,13 @@ el `.env` del repositorio. Basta con que ese fichero tenga `TELEGRAM_REPORTS_BOT
 va al bot de alertas. `REPORTS_ENV_FILE=<ruta>` cambia el fichero (por ejemplo, el antiguo
 `~/.config/berzerker/bot-reports.env`, cuyo `TELEGRAM_BOT_TOKEN` era ya el bot de logs:
 sigue funcionando por el respaldo).
+
+## Limitaciones
+
+- **El OOS vivo no es 100 % nuevo**: sus primeros 35 meses ya se vieron al congelar las
+  candidatas. Solo la ventana post-estudio es dato totalmente virgen.
+- **Sesgo de supervivencia**: el universo de 12 símbolos se eligió en 2026 entre los que
+  siguen líquidos; el monitor no lo corrige.
+- **Mirar cada mes** infla la probabilidad de un falso "pasa" (ver arriba).
+- La combinación ignora los costes de rebalancear entre las dos carteras.
+- El backtest no modela margen ni liquidaciones (como en los estudios).

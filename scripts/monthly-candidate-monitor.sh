@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Monthly monitor of the frozen research candidates, meant for cron.
+# Monthly monitor of the frozen research candidates, meant for pm2 `cron_restart` (app
+# `candidate-monitor`, day 3 at 07:17 local time) or cron.
 # Runs `npm run research:monitor:candidates` (public data only, no keys, no orders), sends
 # the Telegram summary to the REPORTS channel (TELEGRAM_REPORTS_BOT_TOKEN/CHAT_ID, falling
 # back to the alerts bot TELEGRAM_BOT_TOKEN/CHAT_ID), logs to <reports>/cron.log and uses
 # flock so two runs never overlap.
-# Setup and crontab line: docs/research/MONITORING.md. Extra arguments are passed through
+# Setup (pm2 app or crontab line): docs/research/MONITORING.md. Extra arguments are passed through
 # (e.g. --as-of 2027-01).
 set -euo pipefail
 

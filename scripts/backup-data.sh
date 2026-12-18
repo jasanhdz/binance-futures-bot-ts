@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Daily snapshot of the bot's persisted state (data/ and logs/), meant for pm2 cron_restart.
+# Daily snapshot of the bot's persisted state (data/ and logs/), meant for pm2 cron_restart
+# (app `bot-backup`, 02:17 daily).
 #
 # - Each run creates BACKUP_ROOT/<YYYYmmddTHHMMSS>/ with rsync --link-dest against the
 #   previous snapshot, so unchanged files are hard links and cost no extra space.
-# - SQLite databases (net-loss ledger, research stores) are copied with the online
+# - SQLite databases (e.g. archived micro-burst stores, research stores) are copied with the online
 #   backup API (better-sqlite3), never as raw files, so the copy is consistent even
 #   while the bot is writing.
 # - Keeps the newest KEEP snapshots (default 30) and deletes older ones.

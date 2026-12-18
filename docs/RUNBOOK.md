@@ -26,9 +26,29 @@ del propietario tras el shadow. Micro-burst se archivó
 
 ## Despliegue con pm2
 
-`ecosystem.config.js` define una app `berzerker-bot` (nombre histórico, se conserva para no romper pm2): `dist/main.js --config
-config/mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
-exponencial (máx. 10 reinicios rápidos), sin `watch`.
+### Procesos pm2 del servidor
+
+| Proceso | Qué ejecuta | Cuándo | Dónde se documenta |
+| ------- | ----------- | ------ | ------------------ |
+| `berzerker-shadow` | El bot: `dist/main.js --config config/bot.mainnet.yaml` (alias de `config/mainnet.yaml`) con `--env-file` apuntando a `~/.config/berzerker/bot-shadow.env` (ruta absoluta). Diagnóstico en `127.0.0.1:8010`. | Demonio | [Shadow de trend-ensemble](#shadow-de-trend-ensemble) |
+| `server-monitor` | `dist/ops/server-monitor/main.js --config config/server-monitor.yaml` | Demonio | [Monitor del servidor](#monitor-del-servidor) |
+| `bot-backup` | `scripts/backup-data.sh` | `cron_restart: '17 2 * * *'` (02:17) | [Respaldo diario](#respaldo-diario-de-data-y-logs) |
+| `weekly-shadow-summary` | `scripts/weekly-shadow-summary.sh` | `cron_restart: '0 8 * * 1'` (lunes 08:00) | [Resumen semanal](#resumen-semanal-de-los-shadow) |
+| `candidate-monitor` | `scripts/monthly-candidate-monitor.sh` | `cron_restart: '17 7 3 * *'` (día 3, 07:17) | [MONITORING.md](research/MONITORING.md#programarlo) |
+
+Las horas de `cron_restart` son la hora local del servidor. El monitor del servidor
+comprueba exactamente estos nombres: `berzerker-shadow` en `pm2.expected_online` y las tres
+tareas en `pm2.scheduled_jobs` (`config/server-monitor.yaml`); con otro nombre avisa
+`PM2_DOWN` o `PM2_JOB_MISSING`. Ninguno se instala solo: los registra el propietario
+(`pm2 start …` + `pm2 save`).
+
+### `ecosystem.config.js`
+
+`ecosystem.config.js` define la app `berzerker-bot`: `dist/main.js --config
+config/mainnet.yaml` (secretos del `.env` del repo), un único proceso, `kill_timeout` 30 s,
+reinicios con backoff exponencial (máx. 10 reinicios rápidos), sin `watch`. Es la forma
+documentada de arrancar el bot desde cero; el shadow del servidor corre como
+`berzerker-shadow` (arriba).
 
 ```bash
 npm ci
@@ -83,7 +103,7 @@ docker stop -t 30 berzerker-bot
 
 | Qué | Dónde |
 | --- | ----- |
-| Salida de consola | `pm2 logs berzerker-bot` (`~/.pm2/logs/`) o `docker logs` |
+| Salida de consola | `pm2 logs berzerker-shadow` (o el nombre de tu app; `~/.pm2/logs/`) o `docker logs` |
 | Log JSON diario | `logs/history-YYYY-MM-DD.log` (`logging.dir`, retención `logging.retain_days`) |
 | Layout persistido | `data/.layout-version`, `data/migrations.log`, `data/legacy-backup/<id>/` y `logs/legacy-backup/<id>/` (estado retirado, p. ej. el de micro-burst; ver "Actualizar") |
 | Shadow de trend-ensemble | `data/trend-ensemble/` (`state.json`, `days.jsonl`, `market/`) |
@@ -236,7 +256,7 @@ El bot de **alertas** también acepta comandos (getUpdates, long-poll). Se activ
 | `/pnl [trend\|funding\|combo]` | Por cartera: capital papel, PnL del día, 7 días y total, DD máx (y actual), costes y funding acumulados. El combo cuenta desde su inicio. |
 | `/health` | Checks de `/ready` y salud del servidor: avisos del monitor del servidor y hace cuánto escribió su estado (aviso si > 10 min); si no hay fichero, solo `/ready`. |
 | `/alerts` | Avisos activos del bot (AlertMonitor) y del monitor del servidor, con desde cuándo. |
-| `/account` | Wallet, equity, disponible y PnL no realizado de la cuenta (REST del exchange; en shadow sin claves, N/D). |
+| `/account` | Wallet, equity, disponible y PnL no realizado de la cuenta (REST del exchange; en shadow sin claves, la cuenta de papel local con `execution.shadow_paper_equity_usdt`). |
 | `/config` | Entorno, modo, fichero y hash de la config y modo de cada estrategia (sin secretos). |
 | `/reset_risk <motivo>` | **Acción**: libera el kill switch de trend-ensemble live, igual que `npm run risk:reset -- --trend --reason` (ver [RISK_POLICY](RISK_POLICY.md#cómo-resetear)). |
 
@@ -363,9 +383,10 @@ cuando `strategies.trend_ensemble.mode: shadow` y `bot.mode` no es `off`. Nunca 
 
 **Desplegar o actualizar** (el proceso de pm2 del shadow de mainnet se llama
 `berzerker-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
---env-file /dev/null`; ese alias sigue valiendo una versión, el nombre nuevo es
-`config/mainnet.yaml`). Desde el ADR 0009 el proceso solo ejecuta las carteras (sin
-WebSockets de mercado ni user-data stream) y una config local con claves retiradas
+--env-file <ruta absoluta a ~/.config/berzerker/bot-shadow.env>`, el fichero de secretos
+fuera del repo con las variables `TELEGRAM_*`; ese alias sigue valiendo una versión, el
+nombre nuevo es `config/mainnet.yaml`). Desde el ADR 0009 el proceso solo ejecuta las
+carteras (sin WebSockets de mercado ni user-data stream) y una config local con claves retiradas
 (`universe`, `strategies.micro_burst`, `protection`, ...) no arranca: límpiala antes de
 desplegar. El primer arranque aplica la migración de layout v3 (archiva el estado de
 micro-burst en `data/legacy-backup/`, ver "Actualizar").
@@ -498,11 +519,12 @@ data.binance.vision publica mensualmente) se toma de la caché REST pública del
 mensual; el envío va al canal de reportes con respaldo al de alertas), usa `flock` para no solaparse y añade la salida a
 `data/reports/weekly/cron.log` (`WEEKLY_DATA_DIR` cambia `data/`). Para lanzarlo los lunes a
 las 08:00 hora local con pm2, el propietario añade esta app (p. ej. en
-`ecosystem.config.js` o un fichero aparte) y ejecuta `pm2 start` + `pm2 save`:
+`ecosystem.config.js` o un fichero aparte) y ejecuta `pm2 start` + `pm2 save`. El nombre
+`weekly-shadow-summary` es el que espera el monitor del servidor:
 
 ```js
 {
-  name: 'shadow-weekly',
+  name: 'weekly-shadow-summary',
   script: 'scripts/weekly-shadow-summary.sh',
   interpreter: 'bash',
   cwd: __dirname,

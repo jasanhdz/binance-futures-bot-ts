@@ -13,7 +13,7 @@ describe el código de la rama actual: solo estrategias de cartera (micro-burst 
 | [strategies/trend-ensemble.md](strategies/trend-ensemble.md) | Tendencia diaria congelada `ens-1d-LS` en shadow (cartera de papel): reglas, tamaño, por qué no se toca, evidencia y plan/criterios de shadow. |
 | [strategies/funding-xs.md](strategies/funding-xs.md) | Carry de funding transversal congelado `xs-7d-r1d` en shadow (cartera de papel) y la combinación pre-registrada H6 con trend-ensemble. |
 | [RISK_POLICY.md](RISK_POLICY.md) | Límites del libro live de trend-ensemble (capital asignado, kill switch, pérdida diaria, stops de emergencia), posiciones externas, cómo resetear. |
-| [RUNBOOK.md](RUNBOOK.md) | pm2/Docker, pre-flight, validación en testnet, parada de emergencia, actualización, rollback, troubleshooting. |
+| [RUNBOOK.md](RUNBOOK.md) | Procesos pm2 del servidor y Docker, pre-flight, Telegram (canales y comandos), salud y alertas, shadow, monitor del servidor, respaldo, parada de emergencia, actualización, rollback, troubleshooting. |
 | [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md) | Validación del libro live de trend-ensemble en testnet: config, sesiones T1–T7 y qué hacer si algo falla. |
 | [RESEARCH.md](RESEARCH.md) | Cómo se investiga (datos públicos, edge, backtests, monitor), criterios para pasar a real. |
 | [research/PROTOCOL.md](research/PROTOCOL.md) | Protocolo obligatorio de una idea a real: etapas, reglas, dónde encaja el ML, plantilla de informe. |

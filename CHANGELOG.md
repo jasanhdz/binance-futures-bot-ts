@@ -18,7 +18,8 @@ después; ver "Retirada de micro-burst".
   `src/config/schema.ts` (todas las claves, mismos defaults, columna de mainnet igual a la
   config efectiva de `config/mainnet.yaml`) y nombran todos los `config/*.yaml`; y que las
   rutas entre comillas invertidas, los nombres de fichero y los enlaces relativos (con su
-  ancla) de la documentación vigente existen.
+  ancla) de la documentación vigente existen. También falla con marcadores de conflicto o
+  filas de tabla con distinto número de celdas que la cabecera.
 - Docs revisadas tras las últimas integraciones: procesos pm2 reales y sus horarios en el
   RUNBOOK, variables y comandos de Telegram coherentes (también en `.env.example`), AGENTS.md
   sin líneas duplicadas y este CHANGELOG en una sola sección `Unreleased`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Weekly summary of the shadow paper portfolios (trend-ensemble, funding-xs, combo H6),
-# meant for pm2 `cron_restart` (or cron) on Monday 08:00 local time.
+# meant for pm2 `cron_restart` (app `weekly-shadow-summary`) or cron on Monday 08:00 local time.
 # Runs `npm run ops:shadow:weekly` (reads data/ and the public-data cache, downloads missing
 # public archives from data.binance.vision with --download; no keys, no orders), sends the
 # short summary to the Telegram REPORTS channel (TELEGRAM_REPORTS_BOT_TOKEN/CHAT_ID, falling

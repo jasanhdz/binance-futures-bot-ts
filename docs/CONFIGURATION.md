@@ -83,7 +83,7 @@ Lo común a todos los entornos vive en **`config/base.yaml`**; cada entorno es u
 | `config/testnet.yaml` | testnet | shadow | Default seguro: `bot.environment`/`bot.mode` y `funding_xs` en shadow como prueba de humo (la combinación queda en `off`). |
 | `config/mainnet.yaml` | mainnet | shadow | Entorno y `trend_ensemble`, `funding_xs` y `combo_trend_funding` en shadow. Nunca se versiona en `live` (el esquema rechaza trend live en mainnet). |
 | `config/testnet-trend-live.yaml` | testnet | **live** | Validación del libro live de trend-ensemble ([TESTNET_VALIDATION.md](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live)): `trend_ensemble.mode: live` con 2000 USDT, `data_dir`/`logs` propios, diagnóstico en 8012. |
-| `config/bot.yaml`, `config/bot.mainnet.yaml` | | | **Alias obsoletos** (solo `extends:` del overlay equivalente). Se mantienen para que sigan funcionando los comandos existentes y el proceso pm2 que arrancó con `--config config/bot.mainnet.yaml`. Dan exactamente la misma config y el mismo hash que su overlay. `config/testnet-live.yaml` y su alias `config/bot.testnet-live.yaml` (kit de micro-burst) se eliminaron. |
+| `config/bot.yaml`, `config/bot.mainnet.yaml` | | | **Alias obsoletos** (solo `extends:` del overlay equivalente). Se mantienen para que sigan funcionando los comandos existentes y el proceso pm2 `berzerker-shadow`, que arranca con `--config config/bot.mainnet.yaml`. Dan exactamente la misma config y el mismo hash que su overlay. `config/testnet-live.yaml` y su alias `config/bot.testnet-live.yaml` (kit de micro-burst) se eliminaron. |
 
 Reglas de `extends` (`resolveConfigLayers` en `src/config/loadConfig.ts`):
 
