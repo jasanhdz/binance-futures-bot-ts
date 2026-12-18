@@ -7,7 +7,8 @@
  *    in src/config/schema.ts with the same default, every schema leaf is documented, and
  *    every config/*.yaml is mentioned in CONFIGURATION.md.
  * 3. Paths and links: every backticked repo path and every relative Markdown link (and its
- *    #anchor, for Markdown targets) resolves.
+ *    #anchor, for Markdown targets) resolves, and bare file names exist in the repository.
+ * 4. Markdown hygiene: no merge-conflict markers, table rows match their header.
  *
  * docs/history/** and research reports are historical by design and are not scanned.
  * Exits with code 1 and one line per problem.
@@ -242,6 +243,26 @@ for (const [file, body] of text) {
       !REMOVED_PATHS.has(`config/${match[1]}`)
     )
       fail(file, `file \`${match[1]}\` does not exist in the repository`);
+}
+
+// ─── 4. Markdown hygiene ────────────────────────────────────────────────────
+// Leftover merge-conflict markers and table rows whose cell count differs from the header.
+for (const [file, body] of text) {
+  let fenced = false;
+  let header: number | undefined;
+  body.split('\n').forEach((line, index) => {
+    if (line.trimStart().startsWith('```')) fenced = !fenced;
+    if (fenced) return;
+    if (/^(<{7}|={7}|>{7})( |$)/.test(line)) fail(file, `line ${index + 1}: merge-conflict marker`);
+    if (!line.startsWith('|')) {
+      header = undefined;
+      return;
+    }
+    const cells = line.trimEnd().split(/(?<!\\)\|/).length - 2;
+    if (header === undefined) header = cells;
+    else if (cells !== header)
+      fail(file, `line ${index + 1}: table row has ${cells} cells, header has ${header}`);
+  });
 }
 
 // ─── report ─────────────────────────────────────────────────────────────────
