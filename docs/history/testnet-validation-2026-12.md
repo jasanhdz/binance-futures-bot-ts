@@ -607,3 +607,131 @@ quedaba cerca (2737 ms y 3570 ms), así que la guía pasa esa variante a 1000 ms
 **Pendiente:** repetir en testnet T2 con el arranque a los :59 s (el caso de T-1: cada
 periodo debe tener su `trend_live_cycle_result`, algunos con `waitedForMonitorMs` > 0) y la
 sesión 4 (timeout a los ~3 s desde el fill) más su variante de 1000 ms.
+
+## Cuarta ejecución (código a8eaeef, tras archivar micro)
+
+Sesiones trend T1–T7 **sin ningún parche** (ni en `src/` ni en `dist/`) sobre `origin/main` =
+`a8eaeef`, tras archivar micro-burst ([ADR 0009](../decisions/0009-archive-micro-burst.md):
+`BinanceAdapter` reducido, sin user-data stream ni `AccountState`; el ejecutor live lee la
+cuenta, las órdenes y los stops por REST). Binance USDT-M **testnet**, 2026-12-18
+07:41–08:30 UTC, mismo host. Saldo ficticio 4 937,94 → 4 933,18 USDT.
+
+**Conclusión corta:** T1–T7 **PASS**. El estado del exchange (posiciones, órdenes normales y
+*algo*) cuadró en cada comprobación con `state.json` y `orders.jsonl`; ningún
+`clientOrderId` repetido. La corrección de T-1 queda **validada en testnet**: con el arranque
+a los :58 s el monitor coincidió con los ciclos y estos esperaron (`waitedForMonitorMs` 7344 y
+7252) y se ejecutaron. Nada de lo que hace el libro trend dependía del user-data stream
+retirado: fills por la respuesta de la orden o consulta REST, stops disparados detectados por
+consulta REST del *algo* (5–42 s tras el disparo). Ningún fallo grave; tres observaciones
+nuevas (C-1 a C-3).
+
+### Cómo se ejecutó
+
+- Configs: overlays en `/tmp/tv4/*.yaml` que extienden `config/testnet-trend-live.yaml` (la
+  versionada no se tocó) con `telegram.enabled: false` y `data_dir`/`logging.dir` absolutos
+  del worktree. El lanzador `/tmp/tv4/run.sh` ejecuta `configCheck --env-file /dev/null` antes
+  de cada arranque y se niega si el `environment` fusionado no es `testnet`. Por sesión:
+  `test_rebalance_every_ms: 180000` + `test_flip_targets_every_cycle: true` (T2, T3, T7),
+  `emergency_stop_vol_multiple: 0.05` sin giros (T4), `risk.portfolio.max_drawdown_pct: 0.001`
+  (T5), `live_capital_usdt: 50000` en `data/testnet-trend-live-t6/` (T6), `order_type:
+  limit_ioc` (T7).
+- `data/testnet-trend-live/` **nuevo**: el worktree de la tercera ejecución ya no existe, así
+  que su `halt.json` latcheado no se heredó. Primer arranque con descarga de velas
+  07:41–07:52 y `state_layout_migrated 1→3` sin acciones.
+- Secretos: `--env-file` del repo principal, nunca leído ni impreso.
+- Procesos: `node dist/main.js` en segundo plano (diagnóstico 8012), uno cada vez. pm2 no se
+  tocó (`berzerker-shadow` y `server-monitor` con el mismo pid toda la ejecución).
+- `/tmp/tv4/acct.mjs` (copia de la herramienta de la tercera ejecución, URL fija de testnet):
+  solo lecturas REST (`positionRisk`, `openOrders`, `openAlgoOrders`, `allOrders` con búsqueda
+  de duplicados, `allAlgoOrders`). **Ninguna orden manual** en toda la ejecución.
+
+### Intervenciones manuales
+
+| # | Hora (UTC) | Qué | Por qué |
+| - | ---------- | --- | ------- |
+| M1 | 07:53:58 | Arranque de T2 a los :58 s de un minuto | Reproducir a propósito el caso de T-1 (monitor y ciclo a la vez) |
+| M2 | 08:03:12.622 | `kill -9` (script que vigila el log y mata tras el 3.er `order_params_formatted` de cierre del ciclo `T5y1oh`) | T3 |
+| M3 | 08:24:10 | `risk:reset -- --trend --reason "testnet fourth run T5: …"` con el bot parado | T5; el arranque siguiente (T7) registró `trend_live_halt_reset_applied` |
+| M4 | 08:28:13 | Bot con `max_drawdown_pct: 0.0001` | Aplanar el libro con el propio kill switch antes de T6 (sin órdenes manuales) |
+| M5 | 08:29:40 | Copia de `trend-ensemble/market/` al `data_dir` de T6 | Evitar otra descarga de ~11 min |
+
+El halt de trend queda **latcheado** a propósito (`MAX_DRAWDOWN` de M4) en
+`data/testnet-trend-live/`.
+
+### Trend-ensemble live: T1–T7
+
+| # | Sesión | Resultado | Evidencia |
+| - | ------ | --------- | --------- |
+| T1 | Ciclo completo desde plano + idempotencia | **PASS** | 07:52:18 `trend_live_started baselineAccountEquity=4937.94`; `trend_live_symbol_configured` ×12 (ISOLATED, 2×; cada uno precedido de un `binance_metadata_invalidated -4046`, ver C-3); `trend_live_plan` 12 órdenes (todo corto, bruto 0,34); `te-20261217-<SÍMBOLO>-o001` FILLED `via: RESPONSE`; 12 `te-sl-20261217-…` BUY reduce-only; `trend_ensemble_live_tracking`; 07:52:54 `trend_live_rebalanced COMPLETE` + `trend_live_cycle_result PROCESSED`. Exchange: 12 cortos ISOLATED 2× y 12 *algo* con la cantidad de cada posición = `state.stops`. Reinicio (SIGTERM, 07:53:18): `trend_live_cycle_result UP_TO_DATE cycle=20261217` en el log (antes solo en diagnóstico) y ninguna orden. Sin troceo (patas ≈ 57 USDT). |
+| T2 | Ciclos de prueba y giros + T-1 | **PASS** | Ciclos `T5y1od` (giro: 12 `-c001` reduce-only y 12 `-o002`, 24 órdenes), `T5y1of` (giro ya aplicado: 0 órdenes, stops renovados), `T5y1og` (vuelta: 24 órdenes; cada stop nuevo `te-sl-T5y1og-…` colocado antes de cancelar el viejo). **T-1:** `T5y1of` y `T5y1og` llegaron con el monitor en curso y registraron `waitedForMonitorMs=7344` y `7252`; ninguno se perdió. Ver C-1 (periodo `T5y1oe` sin ciclo). |
+| T3 | `kill -9` a mitad de ciclo | **PASS** | `kill -9` 08:03:12.622, 53 ms después del `INTENT` de `te-T5y1oh-BNBUSDT-c001` (sin `RESULT`). Binance **no** la recibió (`allOrders` sin ella). Arranque 08:03:21: `trend_live_orders_unresolved` → `cycle_result NOT_READY` (reintento al periodo siguiente) → 08:04:21 el monitor registra `trend_live_order_never_accepted ageMs=69210` (gracia 60 s) → 08:06:03 ciclo `T5y1oi` replanifica desde el estado real (solo BTC y ETH, cerrados antes del kill) → `COMPLETE`. El camino `via: LOOKUP` no se ejerció esta vez (sí en la tercera ejecución). `allOrders` de los 12 símbolos: **ningún `clientOrderId` repetido**; 64 órdenes `te-` en Binance = 65 `INTENT` del journal − la no aceptada. |
+| T4 | Stop de emergencia | **PASS** | `emergency_stop_vol_multiple: 0.05` (stops a ~0,17 %). Disparos (hora del fill del stop en `allOrders` → detección): ADA 08:19:19.1 → 08:19:24.2 por el monitor (5 s); LTC 08:19:53.1 → 08:20:25.3 por el monitor (32 s); DOGE 08:17:36.1 → 08:18:18.6 y DOT 08:20:50.1 → 08:21:23.5 detectados dentro del ciclo (42 s y 33 s; ver C-2). Binance: *algo* `FINISHED` y orden `MARKET` reduce-only con el id `te-sl-…`. El ciclo siguiente (`T5y1on`) reabrió solo ADA, LTC y DOT. |
+| T5 | Kill switch + `risk:reset -- --trend` | **PASS** | `max_drawdown_pct: 0.001`: 08:23:21.9 `trend_live_kill_switch drawdown=0.0015` (primer tick del monitor, 60 s tras el arranque; ver C-2) → 12 `te-20261218-…-k001` reduce-only FILLED → 08:23:36.7 `trend_live_flattened residual=[]`; Binance sin posiciones, órdenes ni *algo*; `state.stops={}`; `halt.json` latcheado; 08:24:00 `cycle_result HALTED reason=MAX_DRAWDOWN`. M3 → 08:24:16 `trend_live_halt_reset_applied actor=cli:jasan` → ciclo `T5y1oo` con `drawdown=0` y 12 aperturas. |
+| T6 | Margen insuficiente | **PASS** | `live_capital_usdt: 50000`, `data_dir` nuevo: 08:30:02 `trend_live_insufficient_balance requiredMargin=9089.8 availableBalance=4933.2 action="reductions only this cycle"` → 0 órdenes → `trend_live_rebalanced INCOMPLETE marginBlocked=true` (12 símbolos) → `daily_portfolio_job_result PROCESSED retry=false` con la siguiente ejecución a las 00:02 UTC: sin bucle de reintentos. `-2019` sigue sin poder provocarse (la comprobación previa lo evita). |
+| T7 | `limit_ioc` | **PASS** | `order_params_formatted kind=PORTFOLIO_LIMIT_IOC` a mid ∓ 10 bps (BTCUSDT venta a 44703.8 con referencia ≈ 44748). Ciclo `T5y1oo` (desde plano): LINK y LTC `EXPIRED` sin llenar en las 3 pasadas (`-o001…-o003`) → `INCOMPLETE residualSymbols=[LINKUSDT, LTCUSDT]`; `T5y1op` (giro): 10 cierres + 10 aperturas llenos, LINK/LTC otra vez `EXPIRED` ×3 → `INCOMPLETE`. Exchange: 10 largos y 10 *algo* SELL idénticos a `state.stops`, sin posición en LINK/LTC. |
+
+**Seguimiento live frente a papel:** 13 `trend_ensemble_live_tracking` (uno por ciclo
+`PROCESSED`, también en `live/tracking.jsonl`), `trackingDifference` nulo en los ciclos
+girados y ≈ −0,1 % en los demás (costes del testnet). 19 `trend_live_cycle_result` en total,
+una línea por ciclo, incluidos `UP_TO_DATE`, `NOT_READY` y `HALTED`.
+
+**Dependencias del user-data stream retirado.** Revisado en código y en testnet: el ejecutor
+live no lo usaba. Fills: respuesta de `submitPortfolioOrderOnce` o consulta por
+`clientOrderId` hasta estado terminal (`TrendLiveExecutor.ts:769-783`); cuenta y posiciones:
+`readPortfolioAccount` (REST fresco, `BinanceAdapter.ts:796`); stops: `readPortfolioStop` /
+`listPortfolioStops` (`BinanceAdapter.ts:1104-1141`). La detección de un stop disparado es
+por sondeo: latencia ≤ `monitor_interval_ms` (60 s en testnet; **300 s** con el valor de
+`base.yaml`) más la duración de un ciclo si coincide. Solo afecta al aviso y al estado
+interno: el stop ya actuó en Binance.
+
+### Observaciones nuevas
+
+**C-1 — En modo de prueba, un ciclo que empieza en el último segundo de un periodo deja el
+periodo siguiente sin ciclo.** El arranque de T2 (07:53:58) ejecutó el ciclo con
+`serverNow` < 07:54:00, así que tomó el periodo `T5y1od`; terminó a las 07:54:48 y el
+programador calcula la siguiente ejecución desde **ese** instante
+(`src/runtime/DailyPortfolioScheduler.ts:147-150`, `nextDailyRunAt(now, 0, periodMs)`) →
+07:57:00, periodo `T5y1of`. El periodo `T5y1oe` (07:54–07:57) no tuvo ciclo ni
+`trend_live_cycle_result`, y como `od` y `of` son ambos impares (girados), `of` no envió
+órdenes. Solo afecta a `test_rebalance_every_ms` (el id de ciclo sale del cubo de `serverNow`,
+`TrendLiveExecutor.ts:271-279`); en modo diario el id es el día del papel y un ciclo dura
+segundos. Sin impacto en producción; matiza la frase de la guía "cada periodo debe tener su
+`trend_live_cycle_result`".
+
+**C-2 — La detección de stops disparados y el kill switch van detrás del plan.**
+(a) En `cycle()` el plan y los envíos ocurren antes de `maintainStops`
+(`TrendLiveExecutor.ts:412`), que es donde se comprueba si el stop conocido se disparó
+(`TrendLiveExecutor.ts:966-981`). Si un stop salta entre el último tick del monitor y el
+ciclo, el ciclo reabre la posición y **después** registra `trend_live_emergency_stop_triggered`
+con `positionNow` ≠ 0 (DOGE −1147, DOT −81.8), y la alerta dice "el próximo rebalanceo la
+vuelve a planificar" cuando ya se replanificó. El resultado es correcto (mismo objetivo); el
+mensaje engaña. Además, durante un ciclo el tick del monitor se omite (`BUSY`), así que la
+latencia de detección puede llegar a `monitor_interval_ms` + duración del ciclo.
+(b) Un arranque con el ciclo ya ejecutado devuelve `UP_TO_DATE`
+(`TrendLiveExecutor.ts:297`) antes de evaluar el riesgo (`:318`), así que el kill switch
+espera al primer tick del monitor (T5: 60 s tras el arranque; 300 s con `base.yaml`).
+
+**C-3 — `binance_metadata_invalidated -4046` en `warn` en cada configuración de símbolo.**
+`ensureMarginType` sobre un símbolo que ya es ISOLATED recibe `-4046 No need to change
+margin type`; el adaptador lo trata como "ya está" (`BinanceAdapter.ts:738-740`), pero antes
+`invalidateMetadataFor` (`BinanceAdapter.ts:404-414`, vía `MetadataCache.invalidationFor`,
+`src/exchange/MetadataCache.ts:77`) vacía la caché de tipo de margen de **todos** los
+símbolos y lo registra en `warn`. 24 líneas `warn` benignas en la ejecución; ruido para las
+alertas y una caché que se vacía sin motivo.
+
+### Estado final
+
+Cuenta testnet **plana** (08:30:24 UTC: sin posiciones, sin órdenes normales ni *algo*;
+saldo 4 933,18 USDT, `dualSidePosition=false`). Ningún proceso del bot ni de las
+herramientas vivo; pm2 intacto (`berzerker-shadow` y `server-monitor` online con el mismo pid;
+`bot-backup`, `weekly-shadow-summary` y `candidate-monitor` sin tocar). Trend: `halt.json`
+latcheado (`MAX_DRAWDOWN`, de M4) en `data/testnet-trend-live/`; `data/testnet-trend-live-t6/`
+con capital 50 000 (solo T6, sin órdenes). Evidencia en el worktree (no versionada):
+`logs/testnet-trend-live/`, `data/testnet-trend-live*/`; configs y herramientas en `/tmp/tv4/`.
+
+### Pendiente
+
+1. Valorar C-1 a C-3 (ninguno bloquea; C-2a es el texto del aviso y el orden de la
+   comprobación).
+2. `-2019` real del exchange (T6) y el camino `via: LOOKUP` de T3 no se observaron en esta
+   ejecución (el segundo sí en la tercera).
