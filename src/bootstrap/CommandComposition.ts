@@ -38,7 +38,7 @@ import { trendEnsembleDir } from './TrendEnsembleComposition';
 type StrategyRuntimeComposition = ReturnType<typeof composeStrategyRuntime>;
 
 /** Reads one portfolio's store; a missing/unreadable store becomes a short Spanish reason. */
-function loadPortfolio(kind: PortfolioSummaryKind, dataDir: string): PortfolioQueryResult {
+export function loadPortfolio(kind: PortfolioSummaryKind, dataDir: string): PortfolioQueryResult {
   try {
     if (kind === 'combo') {
       const store = new ComboStore(comboTrendFundingDir(dataDir));

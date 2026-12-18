@@ -67,6 +67,10 @@ describe('bot config schema', () => {
     });
     expect(config.runtime.adoption_scan_interval_ms).toBe(30_000);
     expect(config.telegram.commands_enabled).toBe(false);
+    expect(config.telegram.action_commands_enabled).toBe(false);
+    expect(config.telegram.server_monitor_state_file).toBe(
+      '~/.local/state/berzerker-monitor/state.json',
+    );
     expect(Object.isFrozen(config.risk)).toBe(true);
   });
 
@@ -402,6 +406,21 @@ describe('committed config files', () => {
       ).toEqual([`extends: ${target}`]);
     },
   );
+
+  it('mainnet enables the read-only Telegram queries but never the actions', () => {
+    const load = (name: string) =>
+      loadConfig({
+        path: path.join(REPO_ROOT, 'config', name),
+        secrets: testSecrets(),
+        secretProblems: 'warn',
+      }).config.telegram;
+    expect(load('mainnet.yaml')).toMatchObject({
+      commands_enabled: true,
+      action_commands_enabled: false,
+    });
+    for (const name of ['testnet.yaml', 'testnet-live.yaml', 'testnet-trend-live.yaml'])
+      expect(load(name).action_commands_enabled).toBe(false);
+  });
 
   it('every committed overlay extends base.yaml and stays small', () => {
     for (const name of [
