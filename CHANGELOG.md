@@ -329,7 +329,7 @@ Detalle y mapa a commits en
   (antes `data/state_PROD_AEGIS_STATE_JSON[_<SYMBOL>].json`); historial de operaciones en
   `logs/trade-history/{signals,trades,trade-events,account-snapshots}-<FECHA>.jsonl`
   (antes `logs/aegis/turbo_*_<FECHA>.jsonl` y `account_snapshots_*`). Tabla completa en
-  [ARCHITECTURE.md](docs/ARCHITECTURE.md#migración-de-layout-v1--v2).
+  [ARCHITECTURE.md](docs/ARCHITECTURE.md#v1--v2-nombres-neutros).
 - **Migración automática al arrancar** (`src/persistence/migrations/`), antes de abrir
   estado, journals o ledger: renombrado atómico (copia + fsync + rename entre
   dispositivos), idempotente y reanudable tras un crash, con lock, `data/.layout-version`,

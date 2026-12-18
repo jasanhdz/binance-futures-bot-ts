@@ -6,7 +6,7 @@
 nvm use                 # Node 24 LTS (.nvmrc)
 npm ci
 cp .env.example .env    # opcional: solo para probar contra testnet
-npm run check           # typecheck + lint + formato + tests; debe quedar en verde
+npm run check           # typecheck + lint + formato + docs:check + tests; debe quedar en verde
 ```
 
 Los tests son offline: `src/testing/OfflineTestSetup.ts` simula dotenv y elimina las
@@ -14,7 +14,7 @@ credenciales de Binance antes de cargar ningún módulo. Para validar sin tus se
 `--env-file /dev/null` (como hace CI).
 
 CI (`.github/workflows/ci.yml`) ejecuta en cada push y PR: `npm ci`, typecheck, lint,
-format check, tests, build, `node dist/main.js --check --env-file /dev/null` y
+format check, `docs:check`, tests, build, `node dist/main.js --check --env-file /dev/null` y
 `config:check` de cada YAML versionado.
 
 ## Normas de código
@@ -71,8 +71,9 @@ lógico por commit; los cambios de formato van aparte.
    o conviene que sea visible); solo si un entorno necesita otro valor, ponlo además en
    su overlay (`config/mainnet.yaml`, ...).
 4. Test en `src/config/loadConfig.test.ts` (default, rango, rechazo de valores malos).
-5. Documenta la fila en [docs/CONFIGURATION.md](docs/CONFIGURATION.md) y anota el cambio
-   en [CHANGELOG.md](CHANGELOG.md). Si renombras o eliminas una clave, es un cambio
+5. Documenta la fila en [docs/CONFIGURATION.md](docs/CONFIGURATION.md) (`npm run docs:check`
+   falla si falta o si su default no coincide con el esquema) y anota el cambio en
+   [CHANGELOG.md](CHANGELOG.md). Si renombras o eliminas una clave, es un cambio
    incompatible (los YAML antiguos fallarán al arrancar): dilo en el CHANGELOG.
 6. `npm run config:check` con cada YAML versionado.
 

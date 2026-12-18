@@ -73,7 +73,8 @@ hypothesis (docs/research/PROTOCOL.md).
 
 ```bash
 npm ci
-npm run check                      # typecheck + lint + format:check + test (run before every commit)
+npm run check                      # typecheck + lint + format:check + docs:check + test (run before every commit)
+npm run docs:check                 # docs vs code: npm scripts, config keys/defaults, paths and links
 npm run build                      # dist/ from src/
 node dist/main.js --check --env-file /dev/null           # offline composition check
 npm run config:check -- --env-file /dev/null --config config/testnet.yaml

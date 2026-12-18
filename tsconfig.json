@@ -1,5 +1,5 @@
 {
-  // Type-checks everything (bot, tests and research). The production build uses
+  // Type-checks everything (bot, tests, research and scripts). The production build uses
   // tsconfig.build.json; research/ has its own tsconfig.json for tooling.
   "compilerOptions": {
     "target": "ES2020",
@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "research"]
+  "include": ["src", "research", "scripts"]
 }

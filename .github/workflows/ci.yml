@@ -37,6 +37,9 @@ jobs:
       - name: Format
         run: npm run format:check
 
+      - name: Docs
+        run: npm run docs:check
+
       - name: Test
         run: npm test
 
