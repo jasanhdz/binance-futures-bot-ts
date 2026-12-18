@@ -4,7 +4,7 @@
 // and order-dependent tests fail here instead of intermittently in `npm test`.
 //
 //   npm run test:stress                                  # e2e simulator suites, 5 x 4
-//   npm run test:stress -- --rounds 10 --parallel 6 src/market-data
+//   npm run test:stress -- --rounds 10 --parallel 6 src/runtime
 //
 // Exit code 1 if any run failed; the failing runs' output is printed.
 import { spawn } from 'node:child_process';

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { RuntimeSchema, LoggingSchema } from './schema';
 
 export interface RuntimePaths {
-  /** Durable runtime data: journals, symbol state, ledgers, telemetry. */
+  /** Durable runtime data: portfolio state, the trend live journal, caches. */
   readonly dataDir: string;
   /** Logs and human-readable journals. */
   readonly logsDir: string;

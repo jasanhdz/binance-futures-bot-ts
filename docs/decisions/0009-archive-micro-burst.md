@@ -81,11 +81,15 @@ que se conservan).
   (`*.local.yaml`) con esas claves debe limpiarse. `config/bot.testnet-live.yaml` desaparece.
 - Las posiciones manuales en la cuenta del bot ya no tienen protección automática.
 - `GET /diagnostics/market-data` pasa a llamarse `GET /diagnostics/runtime` (ya no hay datos de
-  mercado en streaming); `/health` y `/ready` no cambian de ruta.
+  mercado en streaming; la ruta antigua queda como alias obsoleto); `/health` y `/ready` no
+  cambian de ruta.
 - `/ready` deja de mirar datos de mercado y el bucle de supervisión: reloj, disco y
   arranque del runtime.
 - `npm run ops:testnet:*`, `ops:unlock-journals`, `research:record/replay/analyze/audit`,
-  `bench:*` desaparecen.
+  `bench:*` desaparecen; `risk:reset` solo acepta `--trend`. La dependencia `ws` se elimina
+  (ya no hay WebSockets).
+- Los nombres de los procesos pm2 (`micro-burst-bot`, `micro-burst-shadow`) se conservan: son
+  identidades operativas del servidor, no código.
 - Se sustituye la decisión de [ADR 0001](0001-remove-aegis-and-momentum.md) ("solo
   micro-burst"); ADR 0003 (tamaño por riesgo de micro) y 0006 (user-data stream) quedan
   retiradas con el código que describían.

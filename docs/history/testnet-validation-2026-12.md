@@ -1,6 +1,11 @@
 # Validación en testnet — resultados (2026-12-17)
 
-Ejecución del kit de [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md) (sesiones 1–8) sobre
+> **Histórico.** Sesiones 1–8 del kit de micro-burst, retirado con la estrategia
+> ([ADR 0009](../decisions/0009-archive-micro-burst.md); código en la etiqueta
+> `archive/micro-burst-20261217`). La validación vigente son las sesiones T1–T7 de
+> trend-ensemble en [TESTNET_VALIDATION.md](../TESTNET_VALIDATION.md).
+
+Ejecución del kit de [TESTNET_VALIDATION.md](../TESTNET_VALIDATION.md) (sesiones 1–8) sobre
 Binance USDT-M **testnet** (dinero ficticio), código `ceb5d5a` (`origin/main`).
 Hora: 2026-12-17 15:07–15:51 UTC. Host: el servidor del bot (mismo host que el shadow de
 mainnet, que no se tocó).
@@ -144,7 +149,7 @@ estado `IDLE` con `microBurstPnlUnverified: true`; `SettlementReconciler` solo l
 `microBurstStopCloseOrderIds` (`src/positions/SettlementReconciler.ts:107-114`) y
 `hasPendingSafety()` (`:66-79`) bloquea todas las entradas con
 `MICRO_SAFETY_RECONCILIATION_PENDING` (15:35:53). Contradice
-[RUNBOOK.md](RUNBOOK.md) ("una posición que cerraste a mano se detecta como cerrada y su
+[RUNBOOK.md](../RUNBOOK.md) ("una posición que cerraste a mano se detecta como cerrada y su
 liquidación pasa por el ledger") y la sesión 7 de la guía. No hay herramienta para
 resolverlo.
 

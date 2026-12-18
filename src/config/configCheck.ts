@@ -38,7 +38,7 @@ export function runConfigCheck(argv: readonly string[]): string {
     !hasCredentials(credentialsFor(secrets, config.bot.environment))
   )
     warnings.push(
-      `no ${config.bot.environment} API key: running on public market data, the net-loss ledger stays closed`,
+      `no ${config.bot.environment} API key: running on public market data with a local paper account`,
     );
   if (config.bot.mode === 'live' && config.bot.environment === 'mainnet')
     warnings.push('LIVE on MAINNET: real money orders will be sent');

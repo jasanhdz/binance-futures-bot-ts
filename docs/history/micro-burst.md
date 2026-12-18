@@ -1,4 +1,13 @@
-# Estrategia micro-burst
+# Estrategia micro-burst (archivada)
+
+> **Archivada el 2026-12-17** ([ADR 0009](../decisions/0009-archive-micro-burst.md)): el código,
+> la configuración, los tests y las herramientas de investigación de micro-burst ya no están en
+> la rama principal. El árbol completo está en la etiqueta git
+> **`archive/micro-burst-20261217`** (`git checkout archive/micro-burst-20261217`). Este
+> documento describe ese código; las rutas, claves de config y enlaces a `CONFIGURATION.md`,
+> `RISK_POLICY.md` o `RESEARCH.md` se refieren a aquella versión. El estudio de ventaja H0 se
+> sigue pudiendo reproducir con `research/edge` + `research/signals`.
+
 
 > **Estado: sin ventaja neta demostrada.** Ver [Evidencia y estado](#evidencia-y-estado)
 > antes de pensar en usarla con dinero real.
@@ -151,18 +160,18 @@ Resumen honesto de lo que se sabe hasta diciembre de 2026:
 
 | Evidencia | Resultado |
 | --------- | --------- |
-| 61 operaciones shadow (ETH) re-simuladas con la salida inteligente v0.7.0 | Profit factor **≈ 0,84 bruto**; win rate 32,7 %; **62 % de las salidas fueron `EARLY_FAILURE`** ([informe](../history/experiments/micro-burst-intelligent-exit-audit.md)). |
+| 61 operaciones shadow (ETH) re-simuladas con la salida inteligente v0.7.0 | Profit factor **≈ 0,84 bruto**; win rate 32,7 %; **62 % de las salidas fueron `EARLY_FAILURE`** ([informe](experiments/micro-burst-intelligent-exit-audit.md)). |
 | 310 salidas shadow (2026-08-28 → 09-04, coste 14 bps) | Media **−14,2 bps netos** por operación, IC 95 % [−15,4, −12,9]. |
 | 14 operaciones reales verificadas (2026-09-07 → 10-02) | **13 con pérdida, 1 ganadora**, total **−19,39 USDT**; en varias las comisiones superaron al PnL bruto. |
 | Era Aegis (antes de micro-burst) | 146 operaciones 6–11 may: +45,27 USD (PF 1,27); 718 episodios 7 may–15 ago: ≈ −425 USD netos. |
 | Estudio de ventaja v1 (2026-12, [informe](../research/reports/2026-12-micro-burst-edge-v1.md)) | 274 episodios registrados sobre aggTrades públicos: **bruto +0,22 bps [−1,90, +2,31]**, indistinguible de lado aleatorio y hora aleatoria; neto taker −12,15 [−14,31, −10,16]. Igual con 1.049 episodios de una aproximación con velas. Maker y horizontes 15–60 min no lo arreglan. |
-| Costes | Comisiones ≈ **10 bps ida y vuelta** sobre el nocional ([revisión de pérdidas](../history/micro-burst-loss-review-2026-09-29.md)), frente a movimientos útiles típicos de **0–5 bps** en el horizonte de la estrategia. |
+| Costes | Comisiones ≈ **10 bps ida y vuelta** sobre el nocional ([revisión de pérdidas](micro-burst-loss-review-2026-09-29.md)), frente a movimientos útiles típicos de **0–5 bps** en el horizonte de la estrategia. |
 
 El detalle (operación por operación, fuentes y desglose por motivo de salida) está en
-[live-and-shadow-results-2026](../history/evidence/live-and-shadow-results-2026.md).
+[live-and-shadow-results-2026](evidence/live-and-shadow-results-2026.md).
 Otros informes en `docs/history/` muestran resultados mejores en
 simulaciones sobre trayectorias reconstruidas (p. ej. PF 2,07 en
-[expected-continuation](../history/experiments/micro-burst-expected-continuation-exit-report.md)),
+[expected-continuation](experiments/micro-burst-expected-continuation-exit-report.md)),
 pero no incluyen costes reales ni ejecución y no son comparables.
 
 **Conclusión: no se ha demostrado una ventaja neta positiva.** Con comisiones de taker de

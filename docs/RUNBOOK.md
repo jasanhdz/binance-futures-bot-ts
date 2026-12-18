@@ -1,30 +1,32 @@
 # Runbook de operación
 
-Recordatorio: la estrategia **no tiene ventaja neta demostrada**
-([evidencia](strategies/micro-burst.md#evidencia-y-estado)). Por defecto todo arranca en
-`shadow`. Pasar a `live` en mainnet es una decisión explícita del propietario.
+El bot ejecuta solo las estrategias de cartera diarias (trend-ensemble, funding-xs y la
+combinación H6 en shadow; el libro live de trend-ensemble solo en testnet). Por defecto todo
+arranca en `shadow`; el esquema rechaza trend live en mainnet hasta una decisión explícita
+del propietario tras el shadow. Micro-burst se archivó
+([ADR 0009](decisions/0009-archive-micro-burst.md)).
 
 ## Antes de arrancar (pre-flight)
 
 1. `git status` limpio y en el commit que quieres desplegar (el commit sale en el banner;
    `-dirty` si hay cambios).
 2. `npm ci && npm run check` en verde.
-3. `npm run config:check -- --config <yaml>`: revisa `environment`, `mode`, símbolos,
-   `risk:` y los avisos (`LIVE on MAINNET`, secretos que faltan).
+3. `npm run config:check -- --config <yaml>`: revisa `environment`, `mode`, estrategias
+   y los avisos (secretos que faltan).
 4. `npm run build && node dist/main.js --check --config <yaml>`: compone el runtime
-   offline (sin red, journals ni ledger).
-5. Primero **testnet** (`config/testnet.yaml` en shadow; `config/testnet-live.yaml` en
-   live), y la [validación en testnet](TESTNET_VALIDATION.md) completa antes de cualquier
-   `live` en mainnet.
-6. Cuenta de Binance sin posiciones abiertas en los símbolos del universo: al arrancar
-   en live el bot pone modo one-way y margen ISOLATED (Binance solo lo permite sin
-   posición) y lee el apalancamiento de cada símbolo.
+   offline (sin red ni Telegram; no toca `data_dir`).
+5. Para el libro live: solo testnet (`config/testnet-trend-live.yaml`), con las sesiones
+   [T1–T7](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live), en una cuenta **dedicada**,
+   en modo one-way y sin posiciones ni órdenes (el libro fija ISOLATED 2× por símbolo, y
+   Binance solo cambia el margen sin posición).
+6. Si la cuenta tiene posiciones que no son del libro live, el aviso de arranque las lista:
+   **el bot no las protege**.
 7. Reloj del host sincronizado (NTP/chrony). El bot compensa el offset, pero un reloj muy
    desviado complica el diagnóstico.
 
 ## Despliegue con pm2
 
-`ecosystem.config.js` define una app `micro-burst-bot`: `dist/main.js --config
+`ecosystem.config.js` define una app `micro-burst-bot` (nombre histórico, se conserva para no romper pm2): `dist/main.js --config
 config/mainnet.yaml`, un único proceso, `kill_timeout` 30 s, reinicios con backoff
 exponencial (máx. 10 reinicios rápidos), sin `watch`.
 
@@ -45,11 +47,11 @@ Para usar otro YAML, edita `args` en `ecosystem.config.js` o crea un
 solo lo necesario) y apunta a él.
 
 **Configs en capas (2026-12).** Los YAML son `config/base.yaml` + un overlay por entorno
-(`testnet.yaml`, `mainnet.yaml`, `testnet-live.yaml`; ver
+(`testnet.yaml`, `mainnet.yaml`, `testnet-trend-live.yaml`; ver
 [CONFIGURATION.md](CONFIGURATION.md#estructura-base--overlays)). Los nombres antiguos
-`config/bot.yaml`, `config/bot.mainnet.yaml` y `config/bot.testnet-live.yaml` siguen
-funcionando **una versión más** como alias (dan la misma config y el mismo hash que su
-overlay). Un proceso pm2 ya registrado con `--config config/bot.mainnet.yaml` sigue
+`config/bot.yaml` y `config/bot.mainnet.yaml` siguen funcionando como alias (dan la misma
+config y el mismo hash que su overlay); `config/bot.testnet-live.yaml` se eliminó con el kit
+de micro-burst. Un proceso pm2 ya registrado con `--config config/bot.mainnet.yaml` sigue
 arrancando sin cambios; para pasarlo al nombre nuevo, en una parada planificada:
 `pm2 delete <app>` y volver a arrancarlo con `--config config/mainnet.yaml` (o
 `pm2 start ecosystem.config.js`), y `pm2 save`. Antes de retirar los alias, comprueba
@@ -72,10 +74,8 @@ docker logs -f micro-burst-bot
 docker stop -t 30 micro-burst-bot
 ```
 
-- Los volúmenes deben pertenecer al uid del usuario `node` del contenedor (1000): el
-  ledger exige que su directorio sea del proceso y tenga permisos 0700.
-- Sin git dentro de la imagen, el commit aparece como `unknown` (las cohortes de
-  investigación no se marcan como oficiales).
+- Los volúmenes deben pertenecer al uid del usuario `node` del contenedor (1000).
+- Sin git dentro de la imagen, el commit aparece como `unknown`.
 - La configuración va dentro de la imagen: cambiar el YAML = reconstruir (o montar
   `config/` como volumen).
 
@@ -85,18 +85,13 @@ docker stop -t 30 micro-burst-bot
 | --- | ----- |
 | Salida de consola | `pm2 logs micro-burst-bot` (`~/.pm2/logs/`) o `docker logs` |
 | Log JSON diario | `logs/history-YYYY-MM-DD.log` (`logging.dir`, retención `logging.retain_days`) |
-| Historial de operaciones | `logs/trade-history/trades-*.jsonl`, `trade-events-*.jsonl`, `signals-*.jsonl`, `account-snapshots-*.jsonl` |
-| Shadow | `logs/micro-burst/shadow-signals/`, `logs/micro-burst/shadow/` |
-| Estado | `data/state/global.json` (riesgo del día), `data/state/symbols/<SYMBOL>.json` (por símbolo) |
-| Layout persistido | `data/.layout-version`, `data/migrations.log`, `data/legacy-backup/<id>/` (ver "Actualizar") |
-| Journals | `data/runtime/{entry,stop,close}-mutations-*.jsonl` (+ `.lock` mientras corre) |
-| Ledger de pérdidas | `data/runtime/micro-net-loss/*.sqlite` |
-| Black box | `data/strategy-blackbox/` |
+| Layout persistido | `data/.layout-version`, `data/migrations.log`, `data/legacy-backup/<id>/` y `logs/legacy-backup/<id>/` (estado retirado, p. ej. el de micro-burst; ver "Actualizar") |
 | Shadow de trend-ensemble | `data/trend-ensemble/` (`state.json`, `days.jsonl`, `market/`) |
+| Libro live de trend (testnet) | `data/<testnet-trend-live>/trend-ensemble/live/` (`state.json`, `orders.jsonl`, `tracking.jsonl`, `halt.json`) |
 | Shadow de funding-xs | `data/funding-xs/` (`state.json`, `days.jsonl`, `market/`) |
 | Combinación H6 | `data/combo-trend-funding/` (`state.json`, `days.jsonl`) |
 | Resúmenes semanales | `data/reports/weekly/YYYY-Www.md`, `.json`, `cron.log` |
-| Diagnóstico de mercado | `curl http://127.0.0.1:8010/diagnostics/market-data` |
+| Diagnóstico del runtime | `curl http://127.0.0.1:8010/diagnostics/runtime` |
 | Salud | `curl -i http://127.0.0.1:8010/health` y `curl -i http://127.0.0.1:8010/ready` |
 | Contador de arranques | `data/boot-history.json` (marcas de tiempo de los últimos arranques) |
 
@@ -108,7 +103,7 @@ El bot usa dos canales de Telegram con papeles distintos:
 
 | Canal | Variables (`.env` / fichero de `--env-file`) | Papel |
 | ----- | -------------------------------------------- | ----- |
-| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención. También recibe los comandos (`/status`, `/reset_risk`...). |
+| **alertas** (bot "Monitor") | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Solo lo que requiere atención. También recibe los comandos de solo lectura (`/status`, `/account`, `/config`, `/help`). |
 | **reportes** (bot "Logs") | `TELEGRAM_REPORTS_BOT_TOKEN`, `TELEGRAM_REPORTS_CHAT_ID` (opcionales) | Informativo. Sin estas variables va al bot de alertas (respaldo). |
 
 Tabla de enrutado completa:
@@ -118,9 +113,7 @@ Tabla de enrutado completa:
 | Aviso de arranque (`🟢 Berzerker iniciado` / `🔄 … reiniciado`, un solo mensaje) | bot | alertas | `telegram.notifications.startup` (on/off) |
 | Errores reenviados desde el log (`SYSTEM ERROR`) | bot | alertas | `telegram.notifications.system_errors` (on/off) |
 | Avisos de salud `🚨 ALERTA` / `🚨 SIGUE ACTIVA` / `✅ RESUELTA` (incluye `PORTFOLIO_DISABLED` / `PORTFOLIO_STALE` de trend, funding-xs y combo) | bot (AlertMonitor) | alertas | `alerts.telegram` |
-| Halts de riesgo, bloqueos de símbolo, posiciones sin protección, fallos de stop/brackets/break-even/cierre | bot | alertas | — (siempre) |
 | Trend live (testnet): stop de pérdida diaria, kill switch, stops de emergencia, distancia a liquidación | bot | alertas | — (siempre) |
-| Entradas, salidas, break-even activado, entradas bloqueadas | bot | reportes | `telegram.notifications.trades` |
 | Resumen diario de trend-ensemble (paper) y del ciclo live de testnet | bot | reportes | `telegram.notifications.trend_daily_summary` |
 | Resumen diario de funding-xs (rebalanceo, fills, costes, funding) | bot | reportes | `telegram.notifications.funding_daily_summary` |
 | Resumen diario de la combinación H6 (pesos de las patas, coste de reasignación) | bot | reportes | `telegram.notifications.combo_daily_summary` |
@@ -131,7 +124,7 @@ Tabla de enrutado completa:
 
 - Si faltan las variables de reportes (o solo hay una de las dos), los reportes van al bot
   de alertas (respaldo). `TELEGRAM_ALLOWED_USER_IDS` no cambia.
-- Las claves `telegram.notifications.trades` y `*_daily_summary` admiten `reports` (por
+- Las claves `telegram.notifications.*_daily_summary` admiten `reports` (por
   defecto), `alerts` u `off`; los booleanos antiguos siguen valiendo (`true` = `reports`,
   `false` = `off`). Ver [CONFIGURATION](CONFIGURATION.md#telegram). Las alertas no se pueden
   desviar a reportes ni silenciar con esas claves.
@@ -152,8 +145,9 @@ Todos los textos de Telegram están en español y usan una sola convención num�
 Dice `🔄 … reiniciado (arranque anterior hace …)` si `boot-history.json` tiene un arranque
 previo en las últimas 24 h. Sin llaves de Binance dice `cuenta sin llaves (solo datos
 públicos)`: el capital de papel de `execution.shadow_paper_equity_usdt` nunca se muestra como
-wallet. Solo aparecen las estrategias activas; micro-burst (símbolos y riesgo) solo si no
-está en `off`. Ejemplo del shadow de mainnet:
+wallet. Solo aparecen las estrategias activas. Con llaves, si la cuenta tiene posiciones
+fuera del libro live, se añade `⚠️ Posiciones externas (n): el bot no las gestiona ni les pone
+stop` con la lista. Ejemplo del shadow de mainnet:
 
 ```text
 🟢 Berzerker iniciado
@@ -172,9 +166,9 @@ Capital papel 10.000,00 USDT · desde 2026-12-18 · último día pendiente
 ```
 
 Con llaves (testnet live) la cabecera de cuenta pasa a `cuenta: wallet … · equity … ·
-disponible …`, se añade la sección `⚡ Micro-burst · live` con símbolos y la línea de riesgo,
-y al final `💼 Posiciones: ninguna` (o las posiciones abiertas). La consola y `--check`
-siguen imprimiendo el banner detallado en inglés (mismos datos).
+disponible …` y la sección de tendencia añade `Live TESTNET: 2.000,00 USDT asignados ·
+aislado 2× · kill switch 25 % DD`. La consola y `--check` siguen imprimiendo el banner
+detallado en inglés (mismos datos).
 
 **Resumen diario** (reportes), mismo formato para tendencia, funding y combo:
 
@@ -190,9 +184,9 @@ parte: `Coste de reasignación 0,01 % · desde 2026-12-18` y
 `Pesos: tendencia 55 % · funding 45 %` (o `día base (50/50)`); el funding indica
 `pagado`/`cobrado`.
 
-**Alertas de salud** (alertas): `🚨 ALERTA MARKET_DATA_STALE:BTCUSDT` + el detalle,
+**Alertas de salud** (alertas): `🚨 ALERTA PORTFOLIO_STALE:trend_ensemble` + el detalle,
 `🚨 SIGUE ACTIVA … (desde hace 1,0 h)` al repetirse y `✅ RESUELTA … tras 12 min`. La clave
-(`MARKET_DATA_STALE:…`) se mantiene en inglés porque es la misma que en el log.
+(`PORTFOLIO_STALE:…`) se mantiene en inglés porque es la misma que en el log.
 
 Para un CLI nuevo que envíe a Telegram, usa (como `ops:shadow:weekly` y el monitor mensual,
 vía el envoltorio `research/monitor/telegram.ts`) la API compartida `src/notifications/TelegramChannels.ts`:
@@ -227,31 +221,25 @@ Checks de `/ready` (umbrales en la sección [`alerts`](CONFIGURATION.md#alerts))
 
 | Check | Falla con | Significado |
 | ----- | --------- | ----------- |
-| `runtime` | `RUNTIME_STARTING`, `RUNTIME_FAILED`, ... | El arranque no ha terminado (journals, reconciliación, producers). Normal durante el primer minuto. |
-| `loop` | `LOOP_NOT_STARTED`, `LOOP_STALLED` | Bucle de supervisión sin tick en `loop_stalled_ms`. |
-| `market_data` / `market_data:<SYMBOL>` | `MARKET_DATA_NOT_INITIALIZED`, `NO_MARKET_DATA`, `MARKET_DATA_STALE` | Datos del símbolo más viejos que `ready_market_data_max_age_ms`. Solo los símbolos con stream suscrito. Con micro-burst en `off` (efectivo) el market data no es requisito: `NOT_REQUIRED_MICRO_BURST_OFF` (ok). |
-| `websocket` | `WEBSOCKET_NOT_OPEN` | Algún stream de mercado suscrito no está abierto (`detail.disconnected`). |
+| `runtime` | `RUNTIME_STARTING`, `RUNTIME_FAILED`, ... | El arranque no ha terminado (reloj, cuenta, aviso de arranque, carteras). Normal durante los primeros segundos. |
 | `clock` | `CLOCK_NOT_SYNCED`, `CLOCK_SYNC_STALE`, `CLOCK_OFFSET_TOO_LARGE` | Sincronización con la hora de Binance. `NOT_AVAILABLE` (ok) si el exchange no tiene reloj. |
-| `storage:journals` / `storage:logs` | `NOT_WRITABLE`, `LOW_DISK_SPACE` | `data_dir/runtime` (journals) o `logging.dir` no escribibles, o con menos de `disk_min_free_mb` libres. |
-| `strategy:<nombre>` (p. ej. `strategy:trend-ensemble`) | nunca (informativo) | Cartera diaria en shadow: `detail` con `lastRunStatus`, `lastRunAgeMs`, `lastProcessedDay` y `disabledReason` (`reason: DISABLED` si se desactivó). No bloquea `/ready`. |
+| `storage:data` / `storage:logs` | `NOT_WRITABLE`, `LOW_DISK_SPACE` | `runtime.data_dir` o `logging.dir` no escribibles, o con menos de `disk_min_free_mb` libres. |
+| `strategy:<nombre>` (p. ej. `strategy:trend_ensemble`) | nunca (informativo) | Cartera diaria en shadow: `detail` con `lastRunStatus`, `lastRunAgeMs`, `lastProcessedDay` y `disabledReason` (`reason: DISABLED` si se desactivó). No bloquea `/ready`. |
 
 `/ready` en `503` no para el bot: es una señal para el operador o el orquestador. Úsalo para
 saber si un arranque terminó bien (`curl -fsS .../ready && echo listo`); no lo uses como
-liveness (con mercado parado un rato fallaría sin que reiniciar ayude).
+liveness (un reloj sin sincronizar un rato lo haría fallar sin que reiniciar ayude).
 
 **Alertas.** Con `alerts.enabled` el `AlertMonitor` evalúa cada `check_interval_ms` (60 s):
 
 | Clave del aviso | Condición (default) |
 | --------------- | ------------------- |
-| `MARKET_DATA_STALE:<SYMBOL>` | Sin datos de mercado > 5 min (`market_data_stale_ms`), con el runtime en marcha. |
-| `WS_DISCONNECTED:<SYMBOL>` | WebSocket de mercado sin abrir > 5 min (`ws_disconnected_ms`). |
-| `LOOP_STALLED` | Bucle de supervisión sin tick > 60 s (`loop_stalled_ms`). El watchdog sale con código 1 a los 180 s. |
 | `CLOCK_OFFSET_TOO_LARGE` / `CLOCK_SYNC_STALE` / `CLOCK_NOT_SYNCED` | Desfase > 1000 ms o sin sincronizar > 10 min. |
-| `DISK_FREE_LOW:<journals\|logs>` / `DISK_USAGE_HIGH:<...>` | < 1024 MB libres o > 90 % usado. |
+| `DISK_FREE_LOW:<data\|logs>` / `DISK_USAGE_HIGH:<...>` | < 1024 MB libres o > 90 % usado. |
 | `DIRECTORY_SIZE_HIGH:<data_dir\|logs_dir>` | `data_dir` > 20000 MB o `logging.dir` > 10000 MB. |
-| `STORAGE_NOT_WRITABLE:<journals\|logs>` | El proceso no puede escribir ahí. |
+| `STORAGE_NOT_WRITABLE:<data\|logs>` | El proceso no puede escribir ahí. |
 | `RESTART_LOOP` | Más de 5 arranques en 30 min (`restart_max_boots` / `restart_window_ms`). |
-| `PORTFOLIO_DISABLED:<nombre>` | La cartera diaria (trend-ensemble) se desactivó sola (estado ilegible, definición incompatible...). |
+| `PORTFOLIO_DISABLED:<nombre>` | Una cartera diaria se desactivó sola (estado ilegible, definición incompatible...). |
 | `PORTFOLIO_STALE:<nombre>` | El último día procesado por la cartera diaria tiene > 3 días (se perdió al menos un rebalanceo), con el runtime en marcha. |
 
 Cada aviso se envía una vez (`🚨 ALERTA <clave>`), se reenvía cada `repeat_after_ms` (1 h)
@@ -265,55 +253,33 @@ El contador de arranques es `data/boot-history.json`: cada arranque añade su ho
 guardan las últimas 24 h). pm2 y Docker no exponen su contador de reinicios al proceso, por
 eso el bot lleva el suyo. Borrarlo solo pone el contador a cero.
 
-### Uso de disco de la black box
-
-Con `observability.decision_blackbox.mode: actionable` (por defecto) solo se guardan las
-decisiones accionables (intenciones, rechazos tardíos, casi-aciertos). Los `EARLY_FILTER`,
-que son la inmensa mayoría de las ~140 decisiones/min con 11 símbolos, solo se cuentan en
-la línea `decision_blackbox_summary` cada 5 min. Con la tasa histórica de micro
-(prácticamente cero intenciones) lo esperable es del orden de decenas de MB al día; el
-techo lo fija `max_total_mb` (5 GB) y la antigüedad, `retention_days` (14 días). Para
-vigilarlo: `du -sh data/strategy-blackbox data/strategy-telemetry` y las líneas
-`blackbox_retention_deleted` / `blackbox_retention_budget_exceeded` del log.
-
-**Pasar a `full` para investigación.** Pon `mode: full` en el YAML y reinicia (no hay
-recarga en caliente). Cada decisión se guarda con replay completo e instantánea: con 11
-símbolos son **~11 GB/día comprimidos** (~48 MB cada 6 min), además de más CPU
-(serialización y gzip). Sube `max_total_mb` en consecuencia o la retención borrará los
-rotados más antiguos en pocas horas, y vuelve a `actionable` al terminar. Una alternativa
-barata es `mode: sampled` con `hold_sample_rate: 0.01` (1 % de los `EARLY_FILTER`,
-compactos).
-
 ### Shadow sin claves
 
 Sin claves API para el entorno, shadow/off arranca con el exchange solo público: verás una
-única línea `account_reads_disabled_no_credentials` y ya no aparecen
-`position_external_position_ownership_read_failed`, `startup_wallet_balance_unavailable` ni
-`entry_account_snapshot_unavailable`. El balance que se muestra es el de papel
+única línea `account_reads_disabled_no_credentials`, no se leen posiciones y el aviso de
+arranque dice "cuenta sin llaves". El balance de `/account` es el de papel
 (`execution.shadow_paper_equity_usdt`).
 
 ## Shadow de trend-ensemble
 
 La cartera de papel de `ens-1d-LS` ([estrategia](strategies/trend-ensemble.md)) corre
-dentro del mismo proceso que micro-burst cuando `strategies.trend_ensemble.mode: shadow`
-y `bot.mode` no es `off`. Nunca envía órdenes y no necesita claves (solo datos públicos).
+cuando `strategies.trend_ensemble.mode: shadow` y `bot.mode` no es `off`. Nunca envía órdenes y no necesita claves (solo datos públicos).
 
 **Desplegar o actualizar** (el proceso de pm2 del shadow de mainnet se llama
 `micro-burst-shadow` y ejecuta `node dist/main.js --config config/bot.mainnet.yaml
 --env-file /dev/null`; ese alias sigue valiendo una versión, el nombre nuevo es
-`config/mainnet.yaml`). Desde 2026-12 `config/mainnet.yaml` lleva
-`strategies.micro_burst.mode: off` (micro-burst descartada, sin edge): el proceso solo
-ejecuta trend-ensemble, no abre streams de order book/aggTrades (solo velas de 5 m para
-proteger posiciones externas) y `/ready` no exige datos de mercado. El hash de config de
-mainnet cambió una vez por ello (`62d7969715fb…` → `bd4e505f791b…`).
+`config/mainnet.yaml`). Desde el ADR 0009 el proceso solo ejecuta las carteras (sin
+WebSockets de mercado ni user-data stream) y una config local con claves retiradas
+(`universe`, `strategies.micro_burst`, `protection`, ...) no arranca: límpiala antes de
+desplegar. El primer arranque aplica la migración de layout v3 (archiva el estado de
+micro-burst en `data/legacy-backup/`, ver "Actualizar").
 
 ```bash
 git pull                     # o el commit a desplegar
 npm ci && npm run check
 npm run build
 node dist/main.js --check --env-file /dev/null --config config/mainnet.yaml
-#   → debe mostrar "Strategy micro-burst: OFF (strategies.micro_burst.mode)"
-#     y "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
+#   → debe mostrar "Strategy trend-ensemble: SHADOW - paper portfolio 10000 USDT ..."
 pm2 restart micro-burst-shadow
 pm2 logs micro-burst-shadow --lines 200 | grep trend_ensemble
 ```
@@ -334,12 +300,12 @@ la apertura siguiente.
 | `trend_ensemble_daily_summary` | Cada día | Equity, retorno del día, drawdown, exposición, pesos. |
 | `trend_ensemble_data_not_ready` | 00:02–06:00 UTC | Binance aún no publicó la vela/funding: se reintenta cada 5 min. Normal si es puntual. |
 | `trend_ensemble_data_fallback` | ≥ 6 h tras el cierre | Faltó un dato y se aplicó el relleno de research (ver [estrategia](strategies/trend-ensemble.md#datos-que-faltan)). Revisar. |
-| `trend_ensemble_disabled` | Al arrancar | El estado guardado no cuadra con la config (otro `paper_equity_usdt`, otros símbolos) o no se puede leer. La estrategia queda parada; micro-burst sigue. |
+| `trend_ensemble_disabled` | Al arrancar | El estado guardado no cuadra con la config (otro `paper_equity_usdt`, otros símbolos) o no se puede leer. La estrategia queda parada; las demás siguen. |
 | `daily_portfolio_job_failed` | — | Error de red u otro; se reintenta cada 5 min. |
 | `daily_portfolio_job_result` | Cada ejecución | Resultado del trabajo (`status`), si es reintento y `nextRunAtMs`. `BUSY` se reintenta a los 15 s (doblando hasta 5 min); no debería verse en la práctica. |
 
 También: Telegram envía el resumen diario al canal de reportes según
-`telegram.notifications.trend_daily_summary` (`reports | alerts | off`), y `curl http://127.0.0.1:8010/diagnostics/market-data` incluye
+`telegram.notifications.trend_daily_summary` (`reports | alerts | off`), y `curl http://127.0.0.1:8010/diagnostics/runtime` incluye
 `portfolioStrategies.trend_ensemble` (equity, posiciones, últimos pesos, próximo run).
 
 **Caídas.** Al volver, el bot procesa los días perdidos en orden (cada día una sola vez,
@@ -459,7 +425,7 @@ queda en `cron.log` (`WEEKLY_STRICT_EXIT=1` lo propaga, útil con cron:
 
 `config/testnet-trend-live.yaml` envía órdenes reales del libro de trend-ensemble a
 **testnet** (en mainnet el esquema lo rechaza). Usa `data/testnet-trend-live/` y
-`logs/testnet-trend-live/`, diagnóstico en el puerto 8012, micro-burst en `off`.
+`logs/testnet-trend-live/`, diagnóstico en el puerto 8012.
 Sesiones guiadas en [TESTNET_VALIDATION.md](TESTNET_VALIDATION.md#sesiones-trend-ensemble-live).
 
 ```bash
@@ -492,60 +458,22 @@ posiciones en la web y **mover** (no borrar) `data/testnet-trend-live/trend-ense
 
 ## Validación en testnet
 
-La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: config
-`config/testnet-live.yaml` (testnet + live), inyección de fallos `testnet_faults`,
-entrada forzada (`npm run ops:testnet:force-entry`), informe PASS/FAIL/NOT-SEEN
-(`npm run ops:testnet:report`) y ocho sesiones con su lista final. La lista siguiente es el
-resumen de lo que esas sesiones comprueban (incluye dos puntos que siguen siendo manuales:
-el -1021 real y el ledger tras un cierre completo).
-
-- [ ] **Reloj:** desfasa el reloj del host ~2 s (o espera a que ocurra) y comprueba en el
-      log `server_clock_synced` con el offset medido; las peticiones firmadas siguen
-      funcionando.
-- [ ] **-1021 inyectado:** provoca un `-1021` (p. ej. adelantando el reloj más que
-      `recvWindow`): debe re-sincronizar, reintentar una vez lecturas/cancelaciones y
-      **no** reenviar órdenes nuevas (pasan a reconciliación por `clientOrderId`).
-- [ ] **Pre-warm:** al arrancar aparece `binance_prewarm_completed` con el apalancamiento
-      por símbolo; la cuenta queda en one-way e ISOLATED. Ninguna entrada posterior hace
-      `positionRisk` ni `leverage` si el valor en caché coincide.
-- [ ] **Formato de órdenes:** en DOGEUSDT (precio pequeño) y BTCUSDT (cantidad pequeña)
-      las cantidades y precios enviados son decimales sin exponente (`1e-7`) ni
-      artefactos de coma flotante.
-- [ ] **Stop rechazado (-2021):** fuerza un stop que se dispararía inmediatamente.
-      Esperado: cierre inmediato a mercado reduce-only, alerta en Telegram
-      (`UNPROTECTED_POSITION_CLOSED`), símbolo bloqueado
-      (`SYMBOL_BLOCKED_AFTER_STOP_FAILURE`) y desbloqueo con `npm run risk:reset` o `/reset_risk`
-      (`npm run risk:reset -- --status` lista el bloqueo). Tras el reset se admite una
-      entrada nueva (sin `STOP_MUTATION_PENDING`); la operación cerrada aparece en el
-      historial de operaciones.
-- [ ] **Stop que no llega:** bloquea la colocación del stop (p. ej. cortando la red justo
-      tras la entrada). Esperado: cierre tras ~`max_unprotected_ms` (3 s, contados desde
-      el fill) + bloqueo. Una confirmación que llega después del límite
-      (`initial_stop_confirmed_late`) también cierra y bloquea.
-- [ ] **User-data stream:** eventos `ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` llegan y
-      actualizan saldo y posiciones; keepalive del listenKey cada 30 min sin errores;
-      reconexión (`user_data_ws_reconnect_scheduled`, `user_data_ws_open`).
-- [ ] **Corte de red:** desconecta la red un minuto: `market_data_ws_reconnect_scheduled`
-      con esperas crecientes y aleatorias; al volver, los libros se resincronizan
-      escalonados y no hay ráfagas de 429.
-- [ ] **Stop algo disparado:** cuando salta un stop condicional, confirma que llega
-      `ORDER_TRADE_UPDATE` por el user-data stream y que la supervisión del símbolo se
-      ejecuta de inmediato (no espera al siguiente tick).
-- [ ] **Cierre completo:** tras cerrar una operación, el ledger registra el PnL neto
-      (`npm run risk:reset -- --status` muestra la racha) y desaparece la cuarentena
-      `PREVIOUS_CLOSE_PNL_UNVERIFIED`.
-- [ ] **Parada y reinicio con posición abierta:** `pm2 stop` / `pm2 start`; la posición
-      se reasocia, conserva su stop y se sigue gestionando.
+La guía paso a paso está en **[TESTNET_VALIDATION.md](TESTNET_VALIDATION.md)**: sesiones
+T1–T7 del libro live de trend-ensemble con `config/testnet-trend-live.yaml` (ciclo completo
+e idempotencia, ciclos de prueba y giros, `kill -9` a mitad de ciclo, stop de emergencia,
+kill switch + `risk:reset -- --trend`, margen insuficiente, `limit_ioc`). El kit de micro-burst
+(sesiones 1–8, `ops:testnet:force-entry`, `ops:testnet:report`) se retiró con la estrategia;
+sus resultados están en [history/testnet-validation-2026-12.md](history/testnet-validation-2026-12.md).
 
 ## Respaldo diario de `data/` y `logs/`
 
-El estado de las carteras en shadow, los journals y el ledger son la evidencia que decide
+El estado de las carteras en shadow y el journal del libro live son la evidencia que decide
 si una estrategia pasa a piloto: hay que respaldarlos.
 
 - `scripts/backup-data.sh` crea una instantánea en
   `~/Develop/archive/backups/bot-daily/<YYYYmmddTHHMMSSZ>/` con `rsync --link-dest`
   (los ficheros sin cambios son enlaces duros: cada copia solo ocupa lo que cambió).
-- Las bases SQLite (ledger de pérdidas, almacenes de research) se copian con la API de
+- Las bases SQLite (p. ej. las archivadas de micro-burst) se copian con la API de
   backup en línea de SQLite (`better-sqlite3`), nunca como fichero crudo: la copia es
   consistente aunque el bot esté escribiendo. Se excluyen los `.lock`.
 - Conserva las 30 instantáneas más recientes (`KEEP`); `BACKUP_ROOT` cambia el destino.
@@ -650,44 +578,37 @@ Al arrancar registra `server_monitor_started` con `telegram: {alerts: "configure
 
 ## Parada de emergencia
 
-1. **Para el proceso:** `pm2 stop micro-burst-bot` (o `docker stop`). Deja de abrir
-   operaciones de inmediato. La parada **no cierra posiciones**: cada posición del bot
-   conserva su stop en Binance.
-2. **Si quieres quedarte plano:** en la web/app de Binance Futures, cierra la posición a
-   mercado y cancela las órdenes abiertas/condicionales (stops) de ese símbolo. No dejes
-   stops huérfanos.
-3. **Si el bot no responde:** `pm2 kill` / `docker kill` y paso 2. Tras una parada no
-   ordenada queda un `.lock` en `data/runtime/`; el siguiente arranque lo recupera solo
-   si su proceso ya no existe (ver "Locks de journal tras un crash").
-4. **Antes de volver a arrancar:** pásalo a `mode: shadow` o `off` si no tienes claro el
-   motivo. Al arrancar, el bot reconcilia journals y posiciones con Binance; una posición
-   que cerraste a mano se detecta como cerrada y su liquidación pasa por el ledger: tras
-   ~30 s, `SettlementReconciler` atribuye el cierre a partir de tus fills de Binance
-   (`micro_burst_external_close_attributed`), verifica el PnL neto exacto (comisiones y
-   funding incluidos) y lo registra como `MICRO_EXTERNAL_CLOSE_VERIFIED`. Mientras tanto las
-   entradas siguen bloqueadas (`MICRO_SAFETY_RECONCILIATION_PENDING`). Si en ese intervalo
-   también abriste/cerraste otra posición del mismo símbolo, el cierre no es atribuible: a
-   los 30 min llega la alerta `MICRO EXTERNAL CLOSE NOT RECONCILED` y el bloqueo se mantiene
-   (pide revisión; no edites el estado a mano).
+1. **Para el proceso:** `pm2 stop <app>` (o `docker stop`). En shadow no hay órdenes que
+   parar. Con el libro live (testnet), la parada **no cierra posiciones**: cada posición
+   del libro conserva su stop de emergencia `te-sl-…` en Binance.
+2. **Si quieres quedarte plano** (libro live): en la web de Binance Futures cierra las
+   posiciones a mercado y cancela las órdenes condicionales `te-sl-…`. No dejes stops
+   huérfanos. Después mueve (no borres) `trend-ensemble/live/` si quieres empezar de cero.
+3. **Si el bot no responde:** `pm2 kill` / `docker kill` y paso 2. El journal del libro
+   (`orders.jsonl`) se reconcilia por `clientOrderId` en el siguiente arranque: ninguna
+   orden se reenvía con otro id.
+4. **Antes de volver a arrancar:** pásalo a `mode: shadow` u `off` si no tienes claro el
+   motivo, o deja el libro parado con el kill switch (no se libera sin `risk:reset`).
 
 ## Actualizar
 
-1. **Actualiza estando plano** (sin posiciones abiertas del bot): el formato de la
-   política congelada por operación (digest) cambió en la fase 3 del refactor, y una
-   posición abierta con código anterior puede no reconocerse como gestionable.
+1. Con el libro live, mejor **entre ciclos** (lejos de las 00:00 UTC + `rebalance_delay_ms`):
+   el journal reconcilia igualmente un ciclo interrumpido.
 2. `git pull` (o checkout del tag/commit), `npm ci`, `npm run check`, `npm run build`.
 3. `npm run config:check -- --config <yaml>` (claves renombradas o nuevas fallan aquí).
 4. Revisa la migración de layout (ver abajo) y haz copia de `data/` y `logs/`.
-5. `pm2 restart micro-burst-bot` y revisa el banner (commit y hash de config).
+5. `pm2 restart <app>` y revisa el banner (commit y hash de config) y `/ready`.
 
-### Migración del layout persistido (nombres de estado e historial)
+### Migración del layout persistido
 
-Desde el layout v2 el estado vive en `data/state/` y el historial en
-`logs/trade-history/` (tabla antiguo → nuevo en
-[ARCHITECTURE.md](ARCHITECTURE.md#migración-de-layout-v1--v2)). **La migración se aplica
-sola al arrancar**, antes de abrir estado, journals o ledger, y queda registrada en
-`data/migrations.log` (y en el log como `state_layout_migration` /
-`state_layout_migrated`). No borra nada: lo retirado va a `data/legacy-backup/<id>/`.
+Layout actual: **v3** (tablas en
+[ARCHITECTURE.md](ARCHITECTURE.md#migraciones-de-layout)). v2 renombró los ficheros de la
+era Aegis; **v3 archiva el estado de micro-burst** (estado por símbolo, journals, ledger,
+telemetría, black box, archivo de mercado, historial y logs de shadow) en
+`data/legacy-backup/<id>/` y `logs/legacy-backup/<id>/`. **La migración se aplica sola al
+arrancar**, antes de que nada abra `data_dir`, y queda registrada en `data/migrations.log`
+(y en el log como `state_layout_migration` / `state_layout_migrated`). No borra nada; un
+`data_dir` con estado de micro-burst arranca limpio.
 
 Antes de desplegar:
 
@@ -717,13 +638,17 @@ build o restaura la copia.
 
 ## Rollback
 
+- A micro-burst (último árbol con la estrategia): `git checkout archive/micro-burst-20261217`.
+  Su estado está en `data/legacy-backup/<id>/` (migración v3): devuélvelo a su sitio
+  deshaciendo los movimientos de `data/migrations.log` y pon `data/.layout-version` a `2`
+  (con una copia de `data/` y `logs/` antes); ese build rechaza un layout v3.
 - Al código anterior al refactor: `git checkout archive/pre-micro-core-20261216`. Usaba
   otro sistema de configuración (`regime_config.live.yaml`, variables de entorno) y
   ficheros de estado compatibles solo en parte: hazlo **plano** y con copia de `data/`.
 - A un commit anterior del refactor: checkout + `npm ci && npm run build` + reinicio,
   también plano.
 - Antes de cualquier rollback: copia `data/` y `logs/`.
-- A un build anterior al layout v2: ese código busca los nombres antiguos y no vería el
+- A un build anterior al layout v2 o v3: ese código busca los nombres antiguos y no vería el
   estado migrado. Restaura la copia de `data/` y `logs/` hecha antes de actualizar (o
   deshaz a mano los movimientos de `data/migrations.log`) y borra `data/.layout-version`.
 
@@ -731,72 +656,11 @@ build o restaura la copia.
 
 | Síntoma | Causa probable | Qué hacer |
 | ------- | -------------- | --------- |
-| `Invalid bot configuration ... unknown key(s)` | Clave mal escrita o eliminada | Corrige según [CONFIGURATION.md](CONFIGURATION.md). |
+| `Invalid bot configuration ... unknown key(s)` | Clave mal escrita o eliminada (p. ej. `universe`, `strategies.micro_burst`, `protection` tras el ADR 0009) | Corrige según [CONFIGURATION.md](CONFIGURATION.md). |
+| Aviso de arranque con `⚠️ Posiciones externas` / log `external_positions_unmanaged` | La cuenta tiene posiciones que no son del libro live | El bot no las toca ni les pone stop: protégelas o ciérralas a mano. |
+| `LAYOUT_MIGRATION_CONFLICT` / `LAYOUT_VERSION_UNSUPPORTED` al arrancar | Ficheros de layout ambiguos o `data/` escrito por un build más nuevo | Ver "Migración del layout persistido". |
 | `bot.mode is "live" but no Binance ... API key` | Faltan claves del entorno | Rellena `.env` o vuelve a `shadow`. |
-| Entradas denegadas `MICRO_NET_LOSS_LEDGER_UNAVAILABLE` | Sin clave API o ledger inaccesible | Revisa claves y permisos de `data/runtime/micro-net-loss`. |
-| `MICRO_NET_LOSS_STORAGE_NOT_OWNED` / `_NOT_PRIVATE` | Directorio del ledger de otro usuario o con permisos > 0700 | `chown` al usuario del proceso y `chmod 700`. |
-| Entradas denegadas `CONSECUTIVE_NET_LOSSES_LATCHED` (antes `MICRO_THREE_NET_LOSSES_LATCHED`) | Halt por pérdidas consecutivas | Analiza las pérdidas; luego `npm run risk:reset -- --reason "..."`. |
-| `SYMBOL_BLOCKED_AFTER_STOP_FAILURE` | Fallo del stop protector | Investiga el log; `npm run risk:reset -- --status` muestra el bloqueo; espera la caducidad o `npm run risk:reset -- --reason "..."` / `/reset_risk`. |
-| Entradas denegadas `STOP_MUTATION_PENDING` | Una mutación de stop sigue sin resolver: el bot espera confirmar en Binance que el stop se canceló, expiró, se ejecutó o nunca existió (un rechazo -2021 se retira solo en la siguiente reconciliación) | Si aparece `stop_retirement_lookup_failed` la consulta del stop falla (red, claves, límite): se reintenta con espera creciente; con la alerta `stop_retirement_lookup_escalated` (5 fallos seguidos) revisa conectividad/credenciales y el stop en Binance. No borres el journal. |
-| `PREVIOUS_CLOSE_PNL_UNVERIFIED` | La liquidación del último cierre no se pudo verificar | Revisa `SettlementReconciler` en el log; suele resolverse solo al reconciliar. |
-| Entradas denegadas `MICRO_SAFETY_RECONCILIATION_PENDING` tras cerrar a mano | Cierre externo pendiente de atribuir (≥ 30 s) | Espera `micro_burst_external_close_attributed` / `_net_settlement_verified`; si llega `micro_burst_external_close_unattributed` (alerta), el cierre no se pudo atribuir: pide revisión. |
-| Error `micro_close_identity_mismatch` / alerta `MICRO CLOSE REFUSED` | El bot quiso cerrar pero la posición de Binance ya no coincide (cantidad u otra operación) | La posición **sigue abierta**: comprueba en Binance que tiene stop; ciérrala a mano si hace falta. La supervisión reintenta. |
-| Aviso `micro_entry_risk_evidence_missing` | La evidencia de riesgo de la entrada falta (`reason`: apalancamiento/margen, posición abierta, saldo, metadatos) | Informativo si es puntual; si se repite con `LEVERAGE_OR_MARGIN_MISMATCH`, revisa el apalancamiento del símbolo en Binance. |
-| Arranque falla con `JOURNAL_WRITER_LOCKED` | Otro proceso vivo usa el mismo `data_dir`, o el `.lock` no se puede verificar (otro host, formato desconocido, `.lock.takeover` huérfano) | Ver "Locks de journal tras un crash". |
-| Log `journal_stale_lock_taken_over` al arrancar | La ejecución anterior murió sin cerrar (crash, SIGKILL, OOM) | Informativo: el lock se recuperó. Revisa por qué murió el proceso anterior. |
-| `JOURNAL_TRUNCATED` / `JOURNAL_CORRUPT_*` | Journal dañado (disco, corte de luz) | No borrar: copia `data/`, investiga la última línea; pide revisión antes de editar. |
-| `BOT_STATE_LOAD_FAILED` | JSON de estado ilegible | Restaura copia de `data/`; no arranques en live sin entender el estado. |
 | Errores `-1021` frecuentes | Reloj del host muy desviado o red lenta | Sincroniza NTP; revisa `server_clock_synced`. |
-| Muchos `market_data_ws_reconnect_scheduled` | Red inestable | El backoff lo gestiona; si persiste, revisa conectividad. |
 | `/ready` responde `503` | Algún check falla | Mira `checks[].reason` en la respuesta; ver "Salud, readiness y alertas". |
-| Aviso `RESTART_LOOP` | El proceso se reinicia en bucle (crash al arrancar, OOM, watchdog) | `pm2 logs` / `docker logs`: busca el error previo a cada arranque. |
-| `system_deadlock_detected` y salida con código 1 | La supervisión no progresó en 180 s | pm2 reinicia; revisa qué símbolo/llamada se colgó en el log. |
+| Aviso `RESTART_LOOP` | El proceso se reinicia en bucle (crash al arrancar, OOM) | `pm2 logs` / `docker logs`: busca el error previo a cada arranque. |
 | Telegram no envía | `telegram.enabled` sin `TELEGRAM_BOT_TOKEN`/`CHAT_ID`, o `--env-file` apunta a un fichero inexistente | `config:check` lo avisa; en el log, `telegram_channels` con `enabled:false` o `env_file_not_found`. Ver [Telegram: dos bots](#telegram-dos-bots-alertas-y-reportes). |
-
-## Locks de journal tras un crash
-
-Cada journal (`data/runtime/{entry,stop,close}-mutations-*.jsonl`) tiene un `.lock` que
-guarda el pid, el hostname, un id de la encarnación del proceso y su hora de arranque. Al
-arrancar, si el `.lock` ya existe:
-
-- **Proceso muerto en este host** (`process.kill(pid, 0)` → `ESRCH`, o el mismo pid pero
-  de una ejecución anterior, p. ej. pid 1 tras reiniciar un contenedor): el bot toma el
-  lock y registra `journal_stale_lock_taken_over` (warning). Así un crash o un SIGKILL no
-  provoca un bucle de reinicios en pm2. Los `.lock` del formato anterior (`<pid>:<uuid>`)
-  se tratan igual, asumiendo que son de este host.
-- **Proceso vivo** (o `EPERM`, de otro usuario): falla con `JOURNAL_WRITER_LOCKED`, como
-  siempre. Hay otro bot usando el mismo `data_dir`: páralo.
-- **No verificable** (hostname distinto, fichero vacío o con formato desconocido, o un
-  `<journal>.lock.takeover` que quedó de una recuperación interrumpida): falla con
-  `JOURNAL_WRITER_LOCKED`. Usa `ops:unlock-journals` (abajo); no borres los ficheros a mano.
-
-Con Docker, recrear el contenedor cambia el hostname: un `.lock` de un contenedor anterior
-se considera de otro host y el bot no lo toma solo.
-
-### `npm run ops:unlock-journals`
-
-Con el bot **parado**, como el usuario del bot y en el host/contenedor que monta el volumen
-de datos:
-
-```bash
-npm run ops:unlock-journals -- --config config/mainnet.yaml            # dry run: qué haría
-npm run ops:unlock-journals -- --config config/mainnet.yaml --apply    # borra los seguros
-# Docker (imagen sin ts-node): mismo volumen, contenedor de un solo uso
-docker run --rm -v bot-data:/app/data --entrypoint node <imagen> \
-  dist/ops/UnlockJournalsCli.js --config config/mainnet.yaml --apply --confirm-owner-stopped
-```
-
-Para cada `*.jsonl.lock` / `*.jsonl.lock.takeover` de `data_dir/runtime` indica un veredicto:
-
-| Veredicto | Significado | Se borra |
-| --------- | ----------- | -------- |
-| `STALE` | El pid dueño no existe en este host (o es un `.takeover` huérfano). | Con `--apply`. |
-| `UNVERIFIABLE` | Escrito en otro hostname (otro contenedor) o formato desconocido. | Con `--apply --confirm-owner-stopped`, tras comprobar que ningún otro bot, host o contenedor usa ese `data_dir`. |
-| `OWNER_ALIVE` | El pid dueño está vivo en este host. | Nunca: para ese bot primero. |
-| `HELD_OPEN` | Algún proceso de este host tiene abierto el `.lock` o el journal (`/proc/<pid>/fd`; un bot vivo los mantiene abiertos). | Nunca. |
-| `CANNOT_CHECK_HANDLES` | Sin `/proc` (no Linux) no se pueden listar ficheros abiertos. | Nunca: revisa a mano. |
-
-Antes de borrar vuelve a leer el `.lock` y no lo toca si cambió; un `.takeover` solo se
-borra si su `.lock` también se borra (o ya no existe). Nunca modifica los journals. Con
-`--apply` sale con código 1 si queda algún lock. Ejecutado como otro usuario no ve los
-ficheros abiertos de los procesos del bot: hazlo como el usuario del bot (o root).

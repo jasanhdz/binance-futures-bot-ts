@@ -354,7 +354,7 @@ export class FakeBinanceExchange implements ExchangeAccountReadPort, PortfolioTr
     for (const key of Object.keys(this.calls)) delete this.calls[key];
   }
 
-  // ── session / user-data stream ─────────────────────────────────────────────
+  // ── session ────────────────────────────────────────────────────────────────
 
   async startSession(): Promise<void> {
     this.count('startSession');

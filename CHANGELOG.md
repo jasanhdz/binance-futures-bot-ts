@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased — micro-burst archivada: el bot solo ejecuta estrategias de cartera
+
+Micro-burst no tiene ventaja bruta (H0) y el ejecutor live de trend-ensemble ya pasó las
+sesiones T1–T7 de testnet, así que se retira todo lo que solo servía a micro-burst
+([ADR 0009](docs/decisions/0009-archive-micro-burst.md), con el inventario de lo eliminado y
+lo compartido). El árbol completo queda en la etiqueta git **`archive/micro-burst-20261217`**.
+
+**Cambios incompatibles**
+
+- **Configuración** (esquema estricto: las claves retiradas son errores de arranque; limpia
+  tus `config/*.local.yaml`): desaparecen `universe`, `protection`, `market_data`,
+  `user_data_stream`, `observability`, `strategies.micro_burst`, `risk.*` salvo
+  `risk.portfolio`, `execution.confirmation_attempts` / `confirmation_delays_ms` /
+  `block_symbol_after_stop_failure_ms` / `unprotected_check_interval_ms` /
+  `max_unprotected_ms` / `account_state_max_age_ms`, `runtime.tick_interval_ms` /
+  `adoption_scan_interval_ms` / `supervision_concurrency` / `trade_history_label`,
+  `telegram.notifications.trades`, `alerts.market_data_stale_ms` /
+  `ready_market_data_max_age_ms` / `ws_disconnected_ms` / `loop_stalled_ms` y los
+  `testnet_faults` salvo `clock_skew_ms`. Un YAML vacío es ahora válido (testnet, shadow,
+  estrategias en `off`). Los hashes de config cambian.
+- **Ficheros de config:** se eliminan `config/testnet-live.yaml` y su alias
+  `config/bot.testnet-live.yaml` (kit de micro). Quedan `testnet.yaml`, `mainnet.yaml`,
+  `testnet-trend-live.yaml` y los alias `bot.yaml` / `bot.mainnet.yaml`.
+- **Comandos retirados:** `ops:testnet:force-entry`, `ops:testnet:report`,
+  `ops:unlock-journals`, `bench:market-data*`, `research:record:*`, `research:replay:*`,
+  `research:analyze:signals` / `:trades`, `research:audit:account`. `risk:reset` solo libera el
+  latch del libro live y exige `--trend` (sin él falla en vez de tocar nada).
+- **Telegram:** quedan `/help`, `/status`, `/account` y `/config` (todos de solo lectura);
+  `/positions`, `/trade`, `/trades`, `/risk`, `/brackets` y `/reset_risk` se retiran (si llega
+  uno, responde la ayuda). Sin mensajes de entradas/salidas.
+- **Posiciones externas/manuales:** el bot ya **no las adopta ni las protege** (brackets de
+  `protection:`). Al arrancar con llaves las lista en el log (`external_positions_unmanaged`)
+  y en el aviso de arranque ("el bot no las gestiona ni les pone stop").
+- **Diagnóstico y salud:** `GET /diagnostics/runtime` (progreso del runtime y carteras) sustituye
+  a `/diagnostics/market-data`, que queda como alias obsoleto. `/ready` comprueba `runtime`,
+  `clock`, `storage:data` y `storage:logs` (ya no `loop`, `market_data:*` ni `websocket`);
+  desaparecen las alertas `MARKET_DATA_STALE`, `WS_DISCONNECTED` y `LOOP_STALLED` y el
+  watchdog de supervisión.
+- **Estado persistido:** layout **v3**. La migración automática archiva en
+  `legacy-backup/<id>/` (nunca borra) el estado de micro-burst: `data/state/`, journals
+  `data/runtime/{entry,stop,close}-mutations-*`, ledger `data/runtime/micro-net-loss/`,
+  `data/runtime/strategy-loss/`, `data/strategy-telemetry/`, `data/strategy-blackbox/`,
+  `data/micro-burst/`, `logs/trade-history/` y `logs/micro-burst/`. Las carteras no se tocan.
+  Un `data_dir` v1 llega a v3 en un arranque (cada migración se re-planifica tras la
+  anterior). Un build anterior no arranca sobre un layout v3 (`LAYOUT_VERSION_UNSUPPORTED`):
+  ver RUNBOOK, "Rollback".
+
+**Qué se conserva** (compartido por las carteras, el libro live o el monitor del servidor):
+el cliente Binance propio, `ServerClock`, `RequestQueue`, el rate limit compartido,
+`PublicOnlyExchange`, el `PortfolioTradingPort` del adaptador (más `readOpenPositions`), las
+carteras y su programador, `risk.portfolio`, la configuración en capas, las migraciones,
+Telegram en dos canales, salud/alertas/diagnóstico y `ops:migrate-state` /
+`ops:server-monitor`. User-data stream y `AccountState` se retiran: el libro live siempre lee
+la cuenta por REST. Se elimina la dependencia `ws`.
+
+**Research:** se eliminan `research/record`, `replay`, `analyze`, `bench` y `audit` (importaban
+micro o su estado). El estudio H0 sigue siendo reproducible con `research/edge` +
+`research/signals`, que nunca importaron `src/`. Docs: `docs/strategies/micro-burst.md` y los
+resultados del kit de testnet de micro pasan a `docs/history/`.
+
 ## Unreleased — Berzerker: mensajes de Telegram en español y aviso de arranque único
 
 - **Nombre:** `bot.name` pasa de `micro-burst` a `berzerker` (`config/base.yaml`, default del
@@ -127,7 +187,7 @@
 ## Unreleased — correcciones de la tercera ejecución en testnet (T-1)
 
 Detalle y mapa a commits en
-[testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-tercera-ejecución).
+[testnet-validation-2026-12.md](docs/history/testnet-validation-2026-12.md#correcciones-tercera-ejecución).
 
 - **T-1:** un ciclo de rebalanceo de trend-ensemble live que coincidía con el monitor
   devolvía `BUSY` sin registrar nada y se perdía hasta el periodo siguiente (en modo diario,
@@ -163,7 +223,7 @@ Detalle y mapa a commits en
 ## Unreleased — correcciones de la segunda ejecución en testnet (N1–N5)
 
 Detalle y mapa a commits en
-[testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-segunda-ejecución).
+[testnet-validation-2026-12.md](docs/history/testnet-validation-2026-12.md#correcciones-segunda-ejecución).
 
 - **N1 (bloqueante):** un stop rechazado (-2021) ya no deja `STOP_MUTATION_PENDING` para
   siempre. La consulta del stop que Binance contesta con `400 -2013 Order does not exist`
@@ -272,7 +332,7 @@ Detalle y mapa a commits en
   (`cae466200f50…`) conservan su hash. **El de mainnet cambia una vez**
   (`62d7969715fb…` → `bd4e505f791b…`) por el punto siguiente.
 - **Micro-burst off en mainnet (decisión del propietario).** Descartada como estrategia
-  (sin ventaja, ver [micro-burst.md](docs/strategies/micro-burst.md#evidencia-y-estado)):
+  (sin ventaja, ver [micro-burst.md](docs/history/micro-burst.md#evidencia-y-estado)):
   `config/mainnet.yaml` fija `strategies.micro_burst.mode: off`; trend-ensemble sigue en
   `shadow`. Con micro en off no se crea su runtime ni se abren streams de order book
   (depth + snapshots REST) ni aggTrades: el proceso de mainnet solo mantiene las velas de
@@ -283,7 +343,7 @@ Detalle y mapa a commits en
 
 ## Unreleased — correcciones de la validación en testnet (2026-12)
 
-Ver [docs/testnet-validation-2026-12.md](docs/testnet-validation-2026-12.md#correcciones-rama-integrateclient-and-testnet).
+Ver [docs/history/testnet-validation-2026-12.md](docs/history/testnet-validation-2026-12.md#correcciones-rama-integrateclient-and-testnet).
 
 - **Reloj (F3):** la evidencia de riesgo sellada con la hora del servidor se envejece con el
   reloj del exchange (`exchangeNow()`), no con `Date.now()`: con el servidor adelantado se

@@ -13,7 +13,12 @@ referencia vigente:
 - El árbol completo de aquella época está en la etiqueta git
   `archive/pre-micro-core-20261216` (`git checkout archive/pre-micro-core-20261216`).
 - Ningún documento de aquí demuestra rentabilidad. El resumen honesto de la evidencia
-  está en [../strategies/micro-burst.md](../strategies/micro-burst.md#evidencia-y-estado).
+  está en [micro-burst.md](micro-burst.md#evidencia-y-estado).
+
+Desde el 2026-12-17 micro-burst está **archivada** ([ADR 0009](../decisions/0009-archive-micro-burst.md)):
+su código vive en la etiqueta git `archive/micro-burst-20261217`, y su documentación vigente
+de entonces se movió aquí ([micro-burst.md](micro-burst.md),
+[testnet-validation-2026-12.md](testnet-validation-2026-12.md)).
 
 La documentación vigente empieza en [../README.md](../README.md).
 
@@ -31,4 +36,5 @@ La documentación vigente empieza en [../README.md](../README.md).
 | [research/](research/) | Black box de decisiones V2 (modelo y almacenamiento) y la evidencia de replay `micro-observer-v7/` (JSON originales). |
 | [evidence/](evidence/) | Evidencia conservada: [resultados live y shadow de 2026](evidence/live-and-shadow-results-2026.md) (cifras verificadas) y forense de huecos de aggTrade M3.2.6.5. |
 | `micro-*.md`, `MICRO_MOMENTUM_RUNTIME_FIXES.md` | Informes sueltos de micro-burst: revisión de pérdidas (29-09-2026), latencia de entrada, observabilidad de inputs, forense offline, experimento de patrones, captura shadow, preparación del colector, replay pareado, reconciliaciones históricas, pullback-continuation v1. |
+| [micro-burst.md](micro-burst.md), [testnet-validation-2026-12.md](testnet-validation-2026-12.md) | Referencia de la estrategia micro-burst y resultados de las sesiones 1–8 de su kit de testnet, archivados por el ADR 0009 (etiqueta `archive/micro-burst-20261217`). |
 | [AEGIS_TS_INTEGRATION_PLAN.md](AEGIS_TS_INTEGRATION_PLAN.md), [CODEX_PHASE1_MIGRATION_HANDOFF.es.md](CODEX_PHASE1_MIGRATION_HANDOFF.es.md) | Plan de integración de Aegis (estrategia eliminada) y traspaso de la fase 1 del runtime V2. |
