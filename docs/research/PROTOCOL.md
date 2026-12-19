@@ -79,6 +79,12 @@ Reglas específicas para ML:
   barajadas.
 - Las features de entrenamiento y de producción se calculan con el mismo código.
 
+Las piezas ya implementadas siguen estas reglas: regresión logística L2 y gradient boosting
+de tocones deterministas, walk-forward purgado con embargo y controles de etiquetas barajadas
+y multiplicadores al azar. Están en `research/metalabel/` y se ejecutan con
+`research:backtest:metalabel-study`. Se usaron por primera vez en el
+[estudio H5 v1](reports/2026-12-metalabeling-h5-v1.md).
+
 ## Plantilla de informe
 
 Cada estudio vive en `docs/research/reports/AAAA-MM-<nombre>-vN.md` con estas secciones:
