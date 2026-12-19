@@ -20,6 +20,7 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | H6 | Combinación 50/50 equilibrada por riesgo de `ens-1d-LS` y `xs-7d-r1d` | `PRE-REGISTRADA` (evaluación solo hacia delante, desde 2026-12-18) | [pre-registro combo v1](reports/2026-12-combo-trend-funding-v1-prereg.md) |
 | H7 | Sentimiento de mercado en extremos (Fear & Greed, funding, OI, ratios long/short, flujo taker) | `DESCARTADA` | [sentimiento v1](reports/2026-12-sentiment-h7-v1.md) |
 | H8 | Continuación tras rachas de velas de 5 m con volumen (primer bot) | `DESCARTADA` | [rachas de velas v1](reports/2026-12-candle-run-h8-v1.md) |
+| S1 | Búsqueda amplia v1: 15 familias nuevas, 57 celdas (estacionalidad, funding, ruptura de apertura, compresión de volatilidad, BTC→altcoins, pares, prima del perpetuo, picos de volumen, mechas, fin de semana, baja volatilidad, reversión corta, rangos, scalping de 1 m, continuación intradía) | `DESCARTADA` (etapa 1, sin supervivientes) | [pre-registro](reports/2026-12-broad-search-v1-prereg.md) · [filtro](reports/2026-12-broad-search-v1-screening.md) |
 
 Las candidatas congeladas `ens-1d-LS` (H1) y `xs-7d-r1d` (H3) se vuelven a medir cada mes,
 sin reajustes, con el [monitor mensual](MONITORING.md).
@@ -162,6 +163,12 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
 - **Idea (primer bot, ago-2025):** tras 2–3 velas de 5 m del mismo color con volumen creciente, siguen la 3.ª a 5.ª; brackets y stop que se mueve para asegurar ganancia. Reglas reconstruidas del código original (commit `3a6dbc3`).
 - **Resultado v1:** no hay continuación: tras 2 velas con volumen la 3.ª sigue el 44,6 % de las veces frente al 48,8 % en momentos al azar (−4,2 pp [−6,9; −1,6]); 3.ª, 4.ª y 5.ª juntas, 7,8 % frente a 11,2 %. Como estrategia, bruto ≈ 0 y neto −10 a −14 bps por operación (fuera de muestra). En ago–sep 2025 la regla literal no abre ninguna operación en XRP. Con el montaje original (100x, 85 % del saldo) la probabilidad de caer a ≤ 10 % del capital en 50 operaciones es ≥ 99 %.
 - **Decisión:** descartada. Lo que funcionó en su momento fue mercado + apalancamiento, no la regla.
+
+### S1 — Búsqueda amplia v1 (`DESCARTADA` en la etapa 1)
+
+- **Método:** lista cerrada de 15 familias y 57 celdas pre-registrada; filtro solo en 2020–2023 (ventaja bruta con corrección de Holm, ≥ p95 de controles al azar, ventaja ≥ 1,5 × coste, ≥ 2 de 4 años). 2024–2026 quedó sellado (nunca calculado).
+- **Resultado:** ninguna celda pasa. Los horizontes cortos (BTC→altcoins de 5 m, scalping de 1 m) tienen ventaja bruta ≈ 0 frente a ~16 bps de coste: ningún apalancamiento lo arregla. La más cercana, **F8-m5-rev** (desvanecer picos de volumen de 1 h, 4 h de tenencia): +20,1 bps brutos [7,3; 31,9], significativa tras Holm y positiva los 4 años, pero solo 1,43 × el coste (< 1,5 ×). Reversiones de horas a días (pares, rangos, reversión de 3 días) pierden.
+- **Decisión:** sin supervivientes. F8-m5-rev queda como **observación**: solo podría volver como hipótesis nueva, pre-registrada y evaluada con datos posteriores a 2026-12 (no con el periodo sellado, para no ajustar a posteriori).
 
 ## Cómo añadir una hipótesis
 

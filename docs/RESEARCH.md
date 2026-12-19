@@ -71,6 +71,7 @@ archivó ([evidencia](history/micro-burst.md#evidencia-y-estado)).
 | 2026-12 | [Sentimiento de mercado H7 (v1)](research/reports/2026-12-sentiment-h7-v1.md) | Descartada. Operar contra la euforia o el pánico pierde OOS (−71,5 %, Sharpe −0,61) y usarlo como filtro empeora `ens-1d-LS` (−4,0 %/año, IC [−8,1; −0,3]). |
 | 2026-12 | [Meta-labeling ML sobre la tendencia H5 (v1)](research/reports/2026-12-metalabeling-h5-v1.md) | Descartada. OOS Sharpe 0,60 frente a 0,97 de la base (Δ −0,37 [−1,32; 0,44]); rango 0,38 frente a etiquetas barajadas; AUC 0,46. |
 | 2026-12 | [Rachas de velas con volumen H8 (v1)](research/reports/2026-12-candle-run-h8-v1.md) | Descartada. Sin continuación (44,6 % frente a 48,8 % al azar), bruto ≈ 0, neto −10 a −14 bps por operación; a 100x la ruina es casi segura (≥ 99 % en 50 operaciones). |
+| 2026-12 | [Búsqueda amplia v1, etapa 1](research/reports/2026-12-broad-search-v1-screening.md) | 15 familias, 57 celdas, solo 2020–2023 con Holm: ninguna superviviente. Horizontes cortos sin ventaja bruta; la mejor (desvanecer picos de volumen de 1 h, +20 bps) es significativa pero no cubre 1,5 × el coste. |
 
 Las candidatas congeladas (`ens-1d-LS`, `xs-7d-r1d`) se vuelven a medir cada mes sin reajustes: [monitor mensual](research/MONITORING.md).
 

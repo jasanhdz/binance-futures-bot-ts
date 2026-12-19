@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Búsqueda amplia v1 (2026-12), etapa 1:** arnés de filtrado genérico (`research/search/`, `research:search:screen`, rechaza fechas posteriores a 2023), ajuste de Holm y test de media agrupada por día/semana en `research/lib/stats.ts`, descarga mensual de `premiumIndexKlines`. Sin supervivientes: [filtro](docs/research/reports/2026-12-broad-search-v1-screening.md).
+
 - **Estudio H8 (2026-12):** continuación tras rachas de velas de 5 m con volumen, la regla del primer bot reconstruida desde `3a6dbc3` (`research:backtest:candle-run-study`). Descartada: [informe](docs/research/reports/2026-12-candle-run-h8-v1.md).
 
 - **Estudios H7 y H5 (2026-12):** sentimiento de mercado en extremos (`research:backtest:sentiment-study`, caché del índice Fear & Greed de alternative.me) y meta-labeling con ML sobre `ens-1d-LS` (`research:backtest:metalabel-study`, regresión logística y árboles de un nivel en TS, walk-forward purgado con embargo, gancho `weightOverlay` en el motor). Ambos descartados: [H7](docs/research/reports/2026-12-sentiment-h7-v1.md), [H5](docs/research/reports/2026-12-metalabeling-h5-v1.md).
