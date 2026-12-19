@@ -23,7 +23,8 @@ the git tag `archive/micro-burst-20261217`. The H0 edge study is still reproduci
 | `backtest/` | Generic multi-symbol candle backtester (next-bar execution, fees/slippage/funding, vol targeting, leverage cap, controls, walk-forward) and the pre-registered studies. |
 | `monitor/` | Monthly re-run of the frozen candidates on new public data (no retuning); report, history and optional Telegram summary. |
 | `shadow/`  | `npm run ops:shadow:trend-report`: evaluation of the bot's trend-ensemble shadow (paper performance + tracking against this engine on the public archives). `npm run ops:shadow:weekly`: weekly summary of the three shadow portfolios (trend, funding-xs, combo H6) with the same tracking. |
-| `lib/`     | Statistics (day-block bootstrap, PF, multiple testing, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding).                              |
+| `lib/`     | Statistics (day-block bootstrap, PF, multiple testing incl. Holm, cluster-robust mean test, probabilistic/deflated Sharpe) and the cost model (fees, slippage, funding). |
+| `search/`  | Broad search v1 screening harness: pre-registered families (signal → trades), matched random controls, gross stats and the stage-1 gate; in-sample only. |
 | `shared/`  | Small CLI helpers.                                                                                                                                              |
 
 ## Commands
@@ -60,6 +61,12 @@ npm run research:backtest:reversal-study         # pre-registered reversal v1
 npm run research:backtest:sentiment-study        # pre-registered market-sentiment H7 v1
 npm run research:backtest:metalabel-study        # pre-registered ML meta-labeling H5 v1
 npm run research:backtest:candle-run-study       # pre-registered candle-run continuation H8 v1
+
+# Broad search v1, stage 1: in-sample-only screening of 15 families / 57 cells (refuses 2024+ dates)
+npm run research:data:download -- --kind klines --interval 5m --monthly --symbols $S --from 2020-01-01 --to 2023-12-31
+npm run research:data:download -- --kind klines --interval 1m --monthly --symbols BTCUSDT,ETHUSDT --from 2020-01-01 --to 2023-12-31
+npm run research:data:download -- --kind premiumIndexKlines --interval 1h --monthly --symbols $S --from 2020-01-01 --to 2023-12-31
+npm run research:search:screen                   # all cells; --families F1,F5 for a subset
 
 # Monthly monitor of the frozen candidates ens-1d-LS and xs-7d-r1d (no retuning)
 npm run research:monitor:candidates              # downloads what is missing, evaluates the last full month
