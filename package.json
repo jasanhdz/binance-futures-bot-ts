@@ -36,7 +36,8 @@
     "research:backtest:xsmom-study": "ts-node -P research/tsconfig.json research/backtest/XsMomentumStudyCli.ts",
     "research:monitor:candidates": "ts-node -P research/tsconfig.json research/monitor/CandidateMonitorCli.ts",
     "research:backtest:trend-spot-history": "ts-node -P research/tsconfig.json research/backtest/TrendSpotHistoryCli.ts",
-    "research:backtest:reversal-study": "ts-node -P research/tsconfig.json research/backtest/ReversalStudyCli.ts"
+    "research:backtest:reversal-study": "ts-node -P research/tsconfig.json research/backtest/ReversalStudyCli.ts",
+    "research:backtest:metalabel-study": "ts-node -P research/tsconfig.json research/metalabel/MetalabelStudyCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
