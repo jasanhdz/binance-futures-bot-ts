@@ -39,7 +39,8 @@
     "research:backtest:reversal-study": "ts-node -P research/tsconfig.json research/backtest/ReversalStudyCli.ts",
     "research:backtest:sentiment-study": "ts-node -P research/tsconfig.json research/backtest/SentimentStudyCli.ts",
     "research:backtest:candle-run-study": "ts-node -P research/tsconfig.json research/backtest/CandleRunStudyCli.ts",
-    "research:backtest:metalabel-study": "ts-node -P research/tsconfig.json research/metalabel/MetalabelStudyCli.ts"
+    "research:backtest:metalabel-study": "ts-node -P research/tsconfig.json research/metalabel/MetalabelStudyCli.ts",
+    "research:search:screen": "ts-node -P research/tsconfig.json research/search/BroadSearchScreenCli.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",

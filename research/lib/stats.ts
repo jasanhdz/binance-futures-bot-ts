@@ -340,3 +340,67 @@ export function expectedMaxSharpe(trials: number, variance: number): number {
       gamma * normalQuantile(1 - 1 / (trials * Math.E)))
   );
 }
+
+// ---------------------------------------------------------------------------
+// Multiple testing and cluster-robust mean tests
+
+/**
+ * Holm step-down adjusted p-values (family-wise error control under any dependence).
+ * Returns adjusted p-values in the input order; reject H_i at level alpha iff
+ * `adjusted[i] < alpha`. Non-finite p-values are treated as 1.
+ */
+export function holmAdjust(pValues: readonly number[]): number[] {
+  const m = pValues.length;
+  const order = pValues
+    .map((p, index) => ({ p: Number.isFinite(p) ? p : 1, index }))
+    .sort((a, b) => a.p - b.p || a.index - b.index);
+  const adjusted = new Array<number>(m).fill(1);
+  let running = 0;
+  order.forEach(({ p, index }, rank) => {
+    running = Math.max(running, Math.min(1, (m - rank) * p));
+    adjusted[index] = running;
+  });
+  return adjusted;
+}
+
+export interface ClusteredMeanTest {
+  readonly mean: number;
+  readonly standardError: number;
+  readonly z: number;
+  /** One-sided p-value of H1: mean > 0 (normal approximation). */
+  readonly pOneSided: number;
+  readonly clusters: number;
+  readonly n: number;
+}
+
+/**
+ * Mean with a cluster-robust (block) standard error: observations in the same block may
+ * be correlated, blocks are treated as independent. Uses the CR1 small-sample factor
+ * G/(G−1). With fewer than 2 blocks the test is undefined (p = NaN).
+ */
+export function clusteredMeanTest(values: readonly BlockedValue[]): ClusteredMeanTest {
+  const n = values.length;
+  const groups = groupByBlock(values);
+  const g = groups.length;
+  const m = n === 0 ? Number.NaN : values.reduce((sum, v) => sum + v.value, 0) / n;
+  if (g < 2 || n === 0) {
+    return {
+      mean: m,
+      standardError: Number.NaN,
+      z: Number.NaN,
+      pOneSided: Number.NaN,
+      clusters: g,
+      n,
+    };
+  }
+  let sumSquares = 0;
+  for (const group of groups) {
+    let residual = 0;
+    for (const value of group) residual += value - m;
+    sumSquares += residual * residual;
+  }
+  const standardError = Math.sqrt(((g / (g - 1)) * sumSquares) / (n * n));
+  const z = standardError > 0 ? m / standardError : Number.NaN;
+  const pOneSided = Number.isFinite(z) ? normalCdf(-z) : Number.NaN;
+  return { mean: m, standardError, z, pOneSided, clusters: g, n };
+}

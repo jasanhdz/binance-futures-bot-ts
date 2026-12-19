@@ -61,7 +61,12 @@ export function archiveCadence(ref: ArchiveRef): 'daily' | 'monthly' {
 
 export function archivePath(ref: ArchiveRef): string {
   const cadence = archiveCadence(ref);
-  if (cadence === 'monthly' && ref.kind !== 'fundingRate' && ref.kind !== 'klines') {
+  if (
+    cadence === 'monthly' &&
+    ref.kind !== 'fundingRate' &&
+    ref.kind !== 'klines' &&
+    ref.kind !== 'premiumIndexKlines'
+  ) {
     throw new Error(`${ref.kind} has no monthly archives in this tool`);
   }
   const needsInterval = ref.kind === 'klines' || ref.kind === 'premiumIndexKlines';
@@ -452,6 +457,23 @@ export function loadKlinesMonth(
     interval,
     cadence: 'monthly',
     ...(market === 'spot' ? { market } : {}),
+  });
+  return csv === undefined ? undefined : parseKlinesCsv(csv);
+}
+
+/** Premium index klines of one month from a cached monthly archive (`period` = `YYYY-MM`). */
+export function loadPremiumIndexMonth(
+  cacheDir: string,
+  symbol: string,
+  month: string,
+  interval = '1h',
+): Kline[] | undefined {
+  const csv = readArchiveCsv(cacheDir, {
+    kind: 'premiumIndexKlines',
+    symbol,
+    period: month,
+    interval,
+    cadence: 'monthly',
   });
   return csv === undefined ? undefined : parseKlinesCsv(csv);
 }

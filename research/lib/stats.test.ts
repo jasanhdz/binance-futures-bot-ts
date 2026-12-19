@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   blockBootstrapCi,
   blockBootstrapDifferenceCi,
+  clusteredMeanTest,
   expectedMaxSharpe,
+  holmAdjust,
   mean,
   normalCdf,
   normalQuantile,
@@ -146,5 +148,54 @@ describe('Sharpe inference', () => {
     expect(ten).toBeCloseTo(1.57, 1);
     expect(expectedMaxSharpe(100, 1)).toBeGreaterThan(ten);
     expect(expectedMaxSharpe(10, 4)).toBeCloseTo(2 * ten, 12);
+  });
+});
+
+describe('holmAdjust', () => {
+  it('matches the textbook step-down example', () => {
+    // m = 4, sorted p 0.01, 0.02, 0.03, 0.5 -> 0.04, 0.06, 0.06, 0.5
+    const adjusted = holmAdjust([0.03, 0.01, 0.5, 0.02]);
+    expect(adjusted[1]).toBeCloseTo(0.04, 12);
+    expect(adjusted[3]).toBeCloseTo(0.06, 12);
+    expect(adjusted[0]).toBeCloseTo(0.06, 12);
+    expect(adjusted[2]).toBeCloseTo(0.5, 12);
+  });
+
+  it('is monotone, capped at 1 and never below the raw p-value', () => {
+    const raw = [0.001, 0.2, 0.04, 0.9, Number.NaN, 0.0001];
+    const adjusted = holmAdjust(raw);
+    raw.forEach((p, i) => {
+      if (Number.isFinite(p)) expect(adjusted[i]).toBeGreaterThanOrEqual(p);
+      expect(adjusted[i]).toBeLessThanOrEqual(1);
+    });
+    expect(adjusted[4]).toBe(1);
+    expect(adjusted[5]).toBeLessThanOrEqual(adjusted[0]);
+  });
+
+  it('rejects fewer hypotheses than unadjusted testing', () => {
+    expect(holmAdjust([0.01, 0.02, 0.03, 0.04]).filter((p) => p < 0.05)).toHaveLength(1);
+  });
+});
+
+describe('clusteredMeanTest', () => {
+  it('equals the i.i.d. test when every observation is its own block', () => {
+    const values = [1, 2, 3, 4, 5, 6].map((value, i) => ({ block: `d${i}`, value }));
+    const test = clusteredMeanTest(values);
+    expect(test.mean).toBeCloseTo(3.5, 12);
+    expect(test.standardError).toBeCloseTo(Math.sqrt(17.5 / 5) / Math.sqrt(6), 12);
+    expect(test.pOneSided).toBeLessThan(0.01);
+  });
+
+  it('does not shrink the error when observations are copied inside their block', () => {
+    const base = [1, -0.5, 2, 0.3, 1.1, -0.2].map((value, i) => ({ block: `d${i}`, value }));
+    const copied = base.flatMap((v) => [v, v, v]);
+    expect(clusteredMeanTest(copied).standardError).toBeCloseTo(
+      clusteredMeanTest(base).standardError,
+      12,
+    );
+  });
+
+  it('is undefined with a single block', () => {
+    expect(clusteredMeanTest([{ block: 'a', value: 1 }]).pOneSided).toBeNaN();
   });
 });
