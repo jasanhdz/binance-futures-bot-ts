@@ -109,6 +109,12 @@ export interface BacktestConfig {
    * orders are sent, so positions drift with prices.
    */
   readonly rebalanceAt?: (closeTimeMs: number) => boolean;
+  /**
+   * Optional overlay on the final target weights decided at the close of bar `index`
+   * (after vol targeting, portfolio scaling and the gross cap), e.g. a meta-labeling
+   * multiplier. Mutates `weights` in place; without it the backtest is unchanged.
+   */
+  readonly weightOverlay?: (index: number, weights: Record<string, number>) => void;
 }
 
 /**
@@ -523,6 +529,7 @@ export function runBacktest(config: BacktestConfig): BacktestResult {
         signals[symbol][t] = Number.isFinite(value) ? value : 0;
       }
       pending = targetWeights(t, raw);
+      config.weightOverlay?.(t, pending);
     }
   }
 
