@@ -7,7 +7,9 @@ import {
   EXITS_ORIGINAL,
   activeStop,
   barSeries,
+  DayAggregate,
   cutCondition,
+  dayBootstrapCi,
   detectFirstTriggers,
   entryCondition,
   fundingIndex,
@@ -244,5 +246,25 @@ describe('event measures, funding and sizing', () => {
     const ruin = ruinMonteCarlo([0.5, 1.2], 50, 500, seededRandom(1));
     expect(ruin.ruinProbability).toBeGreaterThan(0.5);
     expect(ruinMonteCarlo([1.01], 10, 10, seededRandom(1)).ruinProbability).toBe(0);
+  });
+});
+
+describe('day-aggregated bootstrap', () => {
+  it('estimates the pooled mean and brackets it', () => {
+    const agg = new DayAggregate();
+    for (let d = 1; d <= 28; d += 1) {
+      const day = `2024-02-${String(d).padStart(2, '0')}`;
+      agg.add(day, d % 2 === 0 ? 2 : 0);
+      agg.add(day, 1);
+    }
+    const entries = agg.slice('2024-02-01', '2024-02-28');
+    const ci = dayBootstrapCi(entries, seededRandom(1));
+    expect(ci.mean).toBeCloseTo(1, 10);
+    expect(ci.n).toBe(56);
+    expect(ci.low).toBeLessThan(1);
+    expect(ci.high).toBeGreaterThan(1);
+    const diff = dayBootstrapCi(entries, seededRandom(1), { b: entries });
+    expect(diff.mean).toBeCloseTo(0, 10);
+    expect(agg.slice('2024-02-10', '2024-02-11')).toHaveLength(2);
   });
 });

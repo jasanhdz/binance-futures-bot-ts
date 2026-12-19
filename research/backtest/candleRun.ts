@@ -650,3 +650,85 @@ export function ruinMonteCarlo(
     medianFinal: finals[Math.floor(finals.length / 2)],
   };
 }
+
+// ---------------------------------------------------------------- day-aggregated statistics
+
+/**
+ * Running sums per UTC day for large samples (millions of events or control trades): the
+ * day-block bootstrap of a mean only needs each day's sum and count.
+ */
+export class DayAggregate {
+  private readonly days = new Map<string, [number, number]>();
+
+  add(day: string, value: number): void {
+    const entry = this.days.get(day);
+    if (entry) {
+      entry[0] += value;
+      entry[1] += 1;
+    } else this.days.set(day, [value, 1]);
+  }
+
+  /** Day entries within [from, to] (inclusive `YYYY-MM-DD`). */
+  slice(from: string, to: string): [number, number][] {
+    const out: [number, number][] = [];
+    for (const [day, entry] of this.days) if (day >= from && day <= to) out.push(entry);
+    return out;
+  }
+}
+
+export interface DayCi {
+  readonly mean: number;
+  readonly low: number;
+  readonly high: number;
+  readonly n: number;
+  readonly days: number;
+}
+
+function resampledMean(entries: readonly [number, number][], random: () => number): number {
+  let sum = 0;
+  let count = 0;
+  for (let d = 0; d < entries.length; d += 1) {
+    const entry = entries[Math.floor(random() * entries.length)];
+    sum += entry[0];
+    count += entry[1];
+  }
+  return count === 0 ? Number.NaN : sum / count;
+}
+
+function totals(entries: readonly [number, number][]): { sum: number; n: number } {
+  let sum = 0;
+  let n = 0;
+  for (const [s, c] of entries) {
+    sum += s;
+    n += c;
+  }
+  return { sum, n };
+}
+
+/** Day-block bootstrap CI of the mean (or of mean(a) − mean(b) when `b` is given). */
+export function dayBootstrapCi(
+  a: readonly [number, number][],
+  random: () => number,
+  options: { iterations?: number; confidence?: number; b?: readonly [number, number][] } = {},
+): DayCi {
+  const iterations = options.iterations ?? 2000;
+  const confidence = options.confidence ?? 0.95;
+  const ta = totals(a);
+  const tb = options.b ? totals(options.b) : undefined;
+  const estimate = ta.sum / ta.n - (tb ? tb.sum / tb.n : 0);
+  if (a.length < 2 || (options.b && options.b.length < 2)) {
+    return { mean: estimate, low: Number.NaN, high: Number.NaN, n: ta.n, days: a.length };
+  }
+  const samples: number[] = [];
+  for (let i = 0; i < iterations; i += 1) {
+    const value = resampledMean(a, random) - (options.b ? resampledMean(options.b, random) : 0);
+    if (Number.isFinite(value)) samples.push(value);
+  }
+  samples.sort((x, y) => x - y);
+  const alpha = (1 - confidence) / 2;
+  const at = (q: number): number =>
+    samples.length === 0
+      ? Number.NaN
+      : samples[Math.min(samples.length - 1, Math.floor(q * samples.length))];
+  return { mean: estimate, low: at(alpha), high: at(1 - alpha), n: ta.n, days: a.length };
+}
