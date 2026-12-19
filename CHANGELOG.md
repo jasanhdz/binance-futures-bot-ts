@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Estudio H8 (2026-12):** continuación tras rachas de velas de 5 m con volumen, la regla del primer bot reconstruida desde `3a6dbc3` (`research:backtest:candle-run-study`). Descartada: [informe](docs/research/reports/2026-12-candle-run-h8-v1.md).
+
 - **Estudios H7 y H5 (2026-12):** sentimiento de mercado en extremos (`research:backtest:sentiment-study`, caché del índice Fear & Greed de alternative.me) y meta-labeling con ML sobre `ens-1d-LS` (`research:backtest:metalabel-study`, regresión logística y árboles de un nivel en TS, walk-forward purgado con embargo, gancho `weightOverlay` en el motor). Ambos descartados: [H7](docs/research/reports/2026-12-sentiment-h7-v1.md), [H5](docs/research/reports/2026-12-metalabeling-h5-v1.md).
 
 Todo lo hecho desde la etiqueta `archive/pre-micro-core-20261216` (aún sin versión

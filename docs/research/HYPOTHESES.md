@@ -19,6 +19,7 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | H5 | Meta-labeling con ML sobre la estrategia que pase | `DESCARTADA` (v1 sobre `ens-1d-LS`) | [meta-labeling v1](reports/2026-12-metalabeling-h5-v1.md) |
 | H6 | Combinación 50/50 equilibrada por riesgo de `ens-1d-LS` y `xs-7d-r1d` | `PRE-REGISTRADA` (evaluación solo hacia delante, desde 2026-12-18) | [pre-registro combo v1](reports/2026-12-combo-trend-funding-v1-prereg.md) |
 | H7 | Sentimiento de mercado en extremos (Fear & Greed, funding, OI, ratios long/short, flujo taker) | `DESCARTADA` | [sentimiento v1](reports/2026-12-sentiment-h7-v1.md) |
+| H8 | Continuación tras rachas de velas de 5 m con volumen (primer bot) | `DESCARTADA` | [rachas de velas v1](reports/2026-12-candle-run-h8-v1.md) |
 
 Las candidatas congeladas `ens-1d-LS` (H1) y `xs-7d-r1d` (H3) se vuelven a medir cada mes,
 sin reajustes, con el [monitor mensual](MONITORING.md).
@@ -155,6 +156,12 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
 - **Idea:** la euforia o el pánico extremos de la multitud (índice Fear & Greed, funding medio, cambio del open interest, ratio long/short de los grandes traders, desequilibrio del flujo taker; z-score compuesto sin ajuste) anticipan reversiones.
 - **Resultado v1:** (A) operar contra los extremos pierde fuera de muestra (`A-COMP-U12-q20-h7` −71,5 %, Sharpe −0,61 [−1,74; 0,44], DD 79,4 %; 23 de 24 celdas con Sharpe negativo): en cripto la posición contraria es anti-tendencia (correlación −0,53 con `ens-1d-LS`). (B) como filtro, empeora a `ens-1d-LS` (−4,0 %/año, IC pareado [−8,1; −0,3], peor los tres años). Hueco de datos de ratios en 2022 en los ficheros públicos de Binance.
 - **Decisión:** descartada. Seguir a la multitud equivale a la tendencia que `ens-1d-LS` ya captura.
+
+### H8 — Continuación tras rachas de velas con volumen (`DESCARTADA`, v1)
+
+- **Idea (primer bot, ago-2025):** tras 2–3 velas de 5 m del mismo color con volumen creciente, siguen la 3.ª a 5.ª; brackets y stop que se mueve para asegurar ganancia. Reglas reconstruidas del código original (commit `3a6dbc3`).
+- **Resultado v1:** no hay continuación: tras 2 velas con volumen la 3.ª sigue el 44,6 % de las veces frente al 48,8 % en momentos al azar (−4,2 pp [−6,9; −1,6]); 3.ª, 4.ª y 5.ª juntas, 7,8 % frente a 11,2 %. Como estrategia, bruto ≈ 0 y neto −10 a −14 bps por operación (fuera de muestra). En ago–sep 2025 la regla literal no abre ninguna operación en XRP. Con el montaje original (100x, 85 % del saldo) la probabilidad de caer a ≤ 10 % del capital en 50 operaciones es ≥ 99 %.
+- **Decisión:** descartada. Lo que funcionó en su momento fue mercado + apalancamiento, no la regla.
 
 ## Cómo añadir una hipótesis
 
