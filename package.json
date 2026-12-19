@@ -43,7 +43,7 @@
     "research:search:screen": "ts-node -P research/tsconfig.json research/search/BroadSearchScreenCli.ts"
   },
   "dependencies": {
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "13.2.0",
     "cli-table3": "^0.6.3",
     "dotenv": "^17.2.1",
     "js-yaml": "^4.3.2",
