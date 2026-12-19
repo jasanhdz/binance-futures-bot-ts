@@ -66,6 +66,15 @@ describe('archive layout', () => {
         cadence: 'monthly',
       }),
     ).toBe('data/futures/um/monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2020-01.zip');
+    expect(
+      archivePath({
+        kind: 'premiumIndexKlines',
+        symbol: 'BTCUSDT',
+        period: '2020-01',
+        interval: '1h',
+        cadence: 'monthly',
+      }),
+    ).toBe('data/futures/um/monthly/premiumIndexKlines/BTCUSDT/1h/BTCUSDT-1h-2020-01.zip');
     expect(() =>
       archivePath({ kind: 'aggTrades', symbol: 'X', period: '2020-01', cadence: 'monthly' }),
     ).toThrow();

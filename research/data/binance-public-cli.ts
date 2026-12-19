@@ -25,7 +25,7 @@ Kinds:
   aggTrades            daily aggregated trades (price, qty, time, aggressor side)
   klines               klines; needs --interval (default 1m); daily files, or one file per
                        month with --monthly (period = months touched by the range)
-  premiumIndexKlines   daily premium index klines; needs --interval
+  premiumIndexKlines   premium index klines; needs --interval; daily files, or monthly with --monthly
   bookTicker           daily best bid/ask (Binance stopped publishing it for USD-M; mostly 404)
   fundingRate          monthly funding rates (months touched by the date range)
   metrics              daily 5-minute open interest, long/short ratios and taker volume ratio
@@ -39,7 +39,7 @@ Options:
   --to <YYYY-MM-DD>      last day (inclusive)
   --dates <list>         explicit comma-separated days instead of --from/--to
   --interval <i>         kline interval (default 1m)
-  --monthly              klines only: fetch monthly archives instead of daily ones
+  --monthly              klines / premiumIndexKlines: fetch monthly archives instead of daily ones
   --market <m>           futures-um (default) or spot (klines only; data/spot/... archives)
   --cache-dir <dir>      cache root (default research/data/cache/binance-public, gitignored)
   --concurrency <n>      parallel downloads (default 4)
@@ -62,7 +62,8 @@ function buildRefs(argv: readonly string[]): ArchiveRef[] {
   if (!kind || symbols.length === 0) throw new Error('--kind and --symbols are required');
   const interval = optionValue(argv, '--interval') ?? '1m';
   const monthlyKlines = argv.includes('--monthly');
-  if (monthlyKlines && kind !== 'klines') throw new Error('--monthly is only supported for klines');
+  if (monthlyKlines && kind !== 'klines' && kind !== 'premiumIndexKlines')
+    throw new Error('--monthly is only supported for klines and premiumIndexKlines');
   const market = (optionValue(argv, '--market') ?? 'futures-um') as Market;
   if (market !== 'futures-um' && market !== 'spot') throw new Error(`unknown --market ${market}`);
   if (market === 'spot' && kind !== 'klines') throw new Error('--market spot supports klines only');
