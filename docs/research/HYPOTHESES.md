@@ -16,8 +16,9 @@ Estados: `PENDIENTE` · `PRE-REGISTRADA` · `EN CURSO` · `DESCARTADA` · `PASA 
 | H2 | Momentum entre activos (cross-sectional) | `DESCARTADA` | [xsmom v1](reports/2026-12-xsmom-v1.md) |
 | H3 | Carry de funding | `EN SHADOW — pendiente de despliegue` (`xs-7d-r1d` no pasa la etapa 4 —falla C4— y corre en shadow solo para acumular datos hacia delante; filtro y cash-and-carry descartados) | [funding carry v1](reports/2026-12-funding-carry-v1.md), [estrategia](../strategies/funding-xs.md) |
 | H4 | Reversión tras extremos (liquidaciones, funding u open interest) | `DESCARTADA` (v1; el flush de open interest queda solo como observación) | [reversión v1](reports/2026-12-reversal-v1.md) |
-| H5 | Meta-labeling con ML sobre la estrategia que pase | `PENDIENTE` (requiere una base que pase la etapa 4) | — |
+| H5 | Meta-labeling con ML sobre la estrategia que pase | `DESCARTADA` (v1 sobre `ens-1d-LS`) | [meta-labeling v1](reports/2026-12-metalabeling-h5-v1.md) |
 | H6 | Combinación 50/50 equilibrada por riesgo de `ens-1d-LS` y `xs-7d-r1d` | `PRE-REGISTRADA` (evaluación solo hacia delante, desde 2026-12-18) | [pre-registro combo v1](reports/2026-12-combo-trend-funding-v1-prereg.md) |
+| H7 | Sentimiento de mercado en extremos (Fear & Greed, funding, OI, ratios long/short, flujo taker) | `DESCARTADA` | [sentimiento v1](reports/2026-12-sentiment-h7-v1.md) |
 
 Las candidatas congeladas `ens-1d-LS` (H1) y `xs-7d-r1d` (H3) se vuelven a medir cada mes,
 sin reajustes, con el [monitor mensual](MONITORING.md).
@@ -121,7 +122,11 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
 - **Datos:** la parte pública de Binance incluye métricas de open interest y long/short; hay
   que verificar la cobertura histórica antes de pre-registrar.
 
-### H5 — Meta-labeling con ML
+### H5 — Meta-labeling con ML (`DESCARTADA`, v1)
+
+- **Resultado v1:** regresión logística (y árboles de un nivel como alternativa) que escalaba cada posición de `ens-1d-LS` por 0, ½ o 1, con walk-forward purgado y embargo. Fuera de muestra (2024-01 → 2026-11): Sharpe 0,60 frente a 0,97 de la base (Δ −0,37 [−1,32; 0,44]), rentabilidad +30,0 % frente a +75,5 %, peor que la base los tres años, rango 0,38 frente a 200 semillas con etiquetas barajadas y AUC 0,46 (peor que el azar). 27.659 posiciones base.
+- **Decisión:** no se añade ninguna capa de ML a `ens-1d-LS`, ni siquiera en shadow.
+
 
 - **Requisito:** una estrategia base que haya pasado la etapa 4.
 - **Idea:** un modelo simple estima, con features disponibles al decidir, la probabilidad de
@@ -144,6 +149,12 @@ sin reajustes, con el [monitor mensual](MONITORING.md).
   hipótesis de seguimiento, no dispara ninguna decisión por sí sola.
 - **No es evidencia:** el Sharpe 1,44 de la combinación informativa del monitor mensual es
   post hoc (mismo periodo con el que se congelaron las candidatas) y no cuenta.
+
+### H7 — Sentimiento de mercado en extremos (`DESCARTADA`, v1)
+
+- **Idea:** la euforia o el pánico extremos de la multitud (índice Fear & Greed, funding medio, cambio del open interest, ratio long/short de los grandes traders, desequilibrio del flujo taker; z-score compuesto sin ajuste) anticipan reversiones.
+- **Resultado v1:** (A) operar contra los extremos pierde fuera de muestra (`A-COMP-U12-q20-h7` −71,5 %, Sharpe −0,61 [−1,74; 0,44], DD 79,4 %; 23 de 24 celdas con Sharpe negativo): en cripto la posición contraria es anti-tendencia (correlación −0,53 con `ens-1d-LS`). (B) como filtro, empeora a `ens-1d-LS` (−4,0 %/año, IC pareado [−8,1; −0,3], peor los tres años). Hueco de datos de ratios en 2022 en los ficheros públicos de Binance.
+- **Decisión:** descartada. Seguir a la multitud equivale a la tendencia que `ens-1d-LS` ya captura.
 
 ## Cómo añadir una hipótesis
 
